@@ -20,7 +20,7 @@ struct ContainerConfig {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-struct Project {
+struct Property {
     name: String,
     domain: String,
     template: String,
@@ -40,17 +40,19 @@ struct AppState {
     templates: Vec<String>,
     custom_params: String,
     focus_field: usize, // 0: name, 1: domain, 2: template, 3: params, 4: create btn
-    projects: Vec<Project>,
-    selected_project: usize, // index of selected project
+    properties: Vec<Property>,
+    selected_property: usize, // index of selected property
     show_deployment_key_modal: bool, // New modal state
     deployment_key_value: String,     // Holds the generated key for modal
     show_help_modal: bool,            // Help modal state
+    show_edit_modal: bool,            // Edit modal state
+    edit_name_input: String,          // Input for editing name
 }
 
 impl Default for AppState {
     fn default() -> Self {
-        let mut projects = load_projects();
-        update_all_projects_container_names(&mut projects);
+        let mut properties = load_properties();
+        update_all_properties_container_names(&mut properties);
         Self {
             show_create_modal: false,
             show_delete_modal: false,
@@ -61,29 +63,40 @@ impl Default for AppState {
             templates: vec!["ubuntu:22.04".to_string(), "alpine:3.18".to_string(), "debian:12".to_string()],
             custom_params: String::new(),
             focus_field: 0,
-            projects,
-            selected_project: 0,
+            properties,
+            selected_property: 0,
             show_deployment_key_modal: false,
             deployment_key_value: String::new(),
             show_help_modal: false,
+            show_edit_modal: false,
+            edit_name_input: String::new(),
         }
     }
 }
 
-fn load_projects() -> Vec<Project> {
-    let path = "projects.json";
+fn load_properties() -> Vec<Property> {
+    let path = "config.json";
     if let Ok(data) = fs::read_to_string(path) {
-        serde_json::from_str(&data).unwrap_or_default()
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&data) {
+            if let Some(props) = json.get("properties") {
+                serde_json::from_value(props.clone()).unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        }
     } else {
         Vec::new()
     }
 }
 
-fn save_projects(projects: &[Project]) {
-    let path = "projects.json";
-    if let Ok(json) = serde_json::to_string_pretty(projects) {
-        let _ = fs::write(path, json);
-    }
+fn save_properties(properties: &[Property]) {
+    let path = "config.json";
+    let mut obj = serde_json::Map::new();
+    obj.insert("properties".to_string(), serde_json::to_value(properties).unwrap_or_default());
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).unwrap();
+    let _ = fs::write(path, json);
 }
 
 fn main() {
@@ -145,7 +158,7 @@ fn run_tui() -> Result<(), io::Error> {
             ]))
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
-            let menu = Paragraph::new("[h] Help   [c] Create Project   [d] Delete Project   [q] Quit")
+            let menu = Paragraph::new("[h] Help   [c] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit")
                 .block(Block::default().borders(Borders::ALL).title("Menu"));
             let menu_logo_chunks = Layout::default()
                 .direction(Direction::Horizontal)
@@ -157,7 +170,7 @@ fn run_tui() -> Result<(), io::Error> {
             f.render_widget(logo, menu_logo_chunks[0]);
             f.render_widget(menu, menu_logo_chunks[1]);
 
-            // Main content (projects/containers/details)
+            // Main content (properties/containers/details)
             let chunks = Layout::default()
                 .direction(Direction::Horizontal)
                 .constraints([
@@ -166,57 +179,57 @@ fn run_tui() -> Result<(), io::Error> {
                 ])
                 .split(top_chunks[1]);
 
-            // Show projects from app.projects, highlight selected
-            let project_items: Vec<ListItem> = if app.projects.is_empty() {
-                vec![ListItem::new("No projects").style(tui::style::Style::default().fg(tui::style::Color::DarkGray))]
+            // Show properties from app.properties, highlight selected
+            let property_items: Vec<ListItem> = if app.properties.is_empty() {
+                vec![ListItem::new("No properties").style(tui::style::Style::default().fg(tui::style::Color::DarkGray))]
             } else {
-                app.projects.iter().enumerate().map(|(i, p)| {
+                app.properties.iter().enumerate().map(|(i, p)| {
                     let mut item = ListItem::new(format!("{} ({}, {})", p.name, p.domain, p.template));
-                    if i == app.selected_project {
+                    if i == app.selected_property {
                         item = item.style(tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD));
                     }
                     item
                 }).collect()
             };
-            let projects = List::new(project_items)
-                .block(Block::default().borders(Borders::ALL).title("Projects"));
-            f.render_widget(projects, chunks[0]);
+            let properties = List::new(property_items)
+                .block(Block::default().borders(Borders::ALL).title("Properties"));
+            f.render_widget(properties, chunks[0]);
 
-            // Show details of selected project on the right
+            // Show details of selected property on the right
             // Split right column into: details, containers, deployments, guide
             let right_chunks = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Length(7), // Project details
+                    Constraint::Length(7), // Property details
                     Constraint::Min(7),   // Containers list
                     Constraint::Length(5), // Deployments
                     Constraint::Length(3), // Guide
                 ])
                 .split(chunks[1]);
 
-            // Project details
-            let details = if app.projects.is_empty() {
-                Paragraph::new("No project selected.")
-                    .block(Block::default().borders(Borders::ALL).title("Project Details"))
+            // Property details
+            let details = if app.properties.is_empty() {
+                Paragraph::new("No property selected.")
+                    .block(Block::default().borders(Borders::ALL).title("Property Details"))
             } else {
-                let p = &app.projects[app.selected_project];
+                let p = &app.properties[app.selected_property];
                 let text = format!(
                     "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
                     p.name, p.domain, p.template, p.custom_params
                 );
                 Paragraph::new(text)
-                    .block(Block::default().borders(Borders::ALL).title("Project Details"))
+                    .block(Block::default().borders(Borders::ALL).title("Property Details"))
             };
             f.render_widget(details, right_chunks[0]);
 
             // Containers sub-screen
-            let containers = if app.projects.is_empty() {
-                Paragraph::new("No project selected.")
+            let containers = if app.properties.is_empty() {
+                Paragraph::new("No property selected.")
                     .block(Block::default().borders(Borders::ALL).title("Active Containers"))
             } else {
-                let p = &app.projects[app.selected_project];
+                let p = &app.properties[app.selected_property];
                 if p.containers.is_empty() {
-                    Paragraph::new("No active containers for this project.")
+                    Paragraph::new("No active containers for this property.")
                         .block(Block::default().borders(Borders::ALL).title("Active Containers"))
                 } else {
                     let output = Command::new("incus")
@@ -267,7 +280,7 @@ fn run_tui() -> Result<(), io::Error> {
                         }
                     }
                     if lines.is_empty() {
-                        Paragraph::new("No active containers for this project.")
+                        Paragraph::new("No active containers for this property.")
                             .block(Block::default().borders(Borders::ALL).title("Active Containers"))
                     } else {
                         Paragraph::new(lines.join("\n\n"))
@@ -290,10 +303,10 @@ fn run_tui() -> Result<(), io::Error> {
                 .block(Block::default().borders(Borders::ALL).title("Deployments"));
             f.render_widget(deployments, right_chunks[2]);
 
-            let guide_text = if app.projects.is_empty() {
+            let guide_text = if app.properties.is_empty() {
                 "[Up/Down] Navigate | [Enter] Select".to_string()
             } else {
-                "[Up/Down] Navigate | [Enter] Select | [k] Create Deployment Key".to_string()
+                "[Up/Down] Navigate | [Enter] Select | [k] Get Deployment Key".to_string()
             };
             let guide = Paragraph::new(guide_text)
                 .block(Block::default().borders(Borders::ALL).title("Guide"));
@@ -308,7 +321,7 @@ fn run_tui() -> Result<(), io::Error> {
                     height: 15,
                 };
                 f.render_widget(Clear, area);
-                let modal = Block::default().borders(Borders::ALL).title("Create Container");
+                let modal = Block::default().borders(Borders::ALL).title("Add Propety");
                 f.render_widget(modal, area);
 
                 // Improved field labels and clickable/selectable highlighting
@@ -363,8 +376,8 @@ fn run_tui() -> Result<(), io::Error> {
                 f.render_widget(create_btn, tui::layout::Rect { x: area.x + 2, y, width: 16, height: 1 });
             }
 
-            // Modal for deleting project
-            if app.show_delete_modal && !app.projects.is_empty() {
+            // Modal for deleting property
+            if app.show_delete_modal && !app.properties.is_empty() {
                 let area = tui::layout::Rect {
                     x: f.size().width / 4,
                     y: f.size().height / 3,
@@ -372,9 +385,9 @@ fn run_tui() -> Result<(), io::Error> {
                     height: 10, // Increased height for better visibility
                 };
                 f.render_widget(Clear, area);
-                let modal = Block::default().borders(Borders::ALL).title("Delete Project");
+                let modal = Block::default().borders(Borders::ALL).title("Delete Property");
                 f.render_widget(modal, area);
-                let p = &app.projects[app.selected_project];
+                let p = &app.properties[app.selected_property];
                 let msg = format!(
                     "Type the domain '{}' to confirm deletion:",
                     p.domain
@@ -437,7 +450,56 @@ fn run_tui() -> Result<(), io::Error> {
                 f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + 8, width: area.width - 4, height: 1 });
             }
 
-            // Render help modal if needed
+            // Modal for editing property name
+            if app.show_edit_modal && !app.properties.is_empty() {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 4,
+                    y: f.size().height / 4,
+                    width: f.size().width / 2,
+                    height: 11,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Edit Property Name");
+                f.render_widget(modal, area);
+                let p = &app.properties[app.selected_property];
+                // Name (editable)
+                let name_field = Spans::from(vec![
+                    Span::styled("▶ Name:", tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD)),
+                    Span::raw(" "),
+                    Span::styled(&app.edit_name_input, tui::style::Style::default().fg(tui::style::Color::White)),
+                ]);
+                f.render_widget(Paragraph::new(name_field), tui::layout::Rect { x: area.x + 2, y: area.y + 2, width: area.width - 4, height: 1 });
+                // Domain (read only)
+                let domain_field = Spans::from(vec![
+                    Span::styled("Domain:", tui::style::Style::default().fg(tui::style::Color::Gray)),
+                    Span::raw(" "),
+                    Span::styled(&p.domain, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
+                ]);
+                f.render_widget(Paragraph::new(domain_field), tui::layout::Rect { x: area.x + 2, y: area.y + 4, width: area.width - 4, height: 1 });
+                // Template (read only)
+                let template_field = Spans::from(vec![
+                    Span::styled("Template:", tui::style::Style::default().fg(tui::style::Color::Gray)),
+                    Span::raw(" "),
+                    Span::styled(&p.template, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
+                ]);
+                f.render_widget(Paragraph::new(template_field), tui::layout::Rect { x: area.x + 2, y: area.y + 6, width: area.width - 4, height: 1 });
+                // Custom Params (read only)
+                let params_field = Spans::from(vec![
+                    Span::styled("Custom Params:", tui::style::Style::default().fg(tui::style::Color::Gray)),
+                    Span::raw(" "),
+                    Span::styled(&p.custom_params, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
+                ]);
+                f.render_widget(Paragraph::new(params_field), tui::layout::Rect { x: area.x + 2, y: area.y + 8, width: area.width - 4, height: 1 });
+                // Save/Cancel buttons
+                let btns = Spans::from(vec![
+                    Span::styled("[Enter] Save", tui::style::Style::default().fg(tui::style::Color::Green).add_modifier(tui::style::Modifier::BOLD)),
+                    Span::raw("  "),
+                    Span::styled("[Esc] Cancel", tui::style::Style::default().fg(tui::style::Color::Red)),
+                ]);
+                f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + 9, width: area.width - 4, height: 1 });
+            }
+
+            // Help modal
             if app.show_help_modal {
                 let area = tui::layout::Rect {
                     x: f.size().width / 6,
@@ -452,9 +514,10 @@ fn run_tui() -> Result<(), io::Error> {
                     Spans::from("VestaCP Lite Help Menu"),
                     Spans::from(""),
                     Spans::from("[h] Show/Hide this help"),
-                    Spans::from("[c] Create Project"),
-                    Spans::from("[d] Delete Project"),
-                    Spans::from("[k] Create Deployment Key"),
+                    Spans::from("[c] Add Property"),
+                    Spans::from("[d] Delete Property"),
+                    Spans::from("[e] Edit Property Name"),
+                    Spans::from("[k] Get Deployment Key"),
                     Spans::from("[q] Quit"),
                     Spans::from("[Up/Down] Navigate"),
                     Spans::from("[Enter] Select/Confirm"),
@@ -512,8 +575,8 @@ fn run_tui() -> Result<(), io::Error> {
                         }
                         KeyCode::Enter => {
                             if app.focus_field == 4 {
-                                // Save project to projects.json
-                                let project = Project {
+                                // Save property to projects.json
+                                let property = Property {
                                     name: app.container_name.clone(),
                                     domain: app.domain_name.clone(),
                                     template: app.templates[app.template_idx].clone(),
@@ -521,8 +584,8 @@ fn run_tui() -> Result<(), io::Error> {
                                     containers: vec![], // Initialize with empty containers
                                     deployment_key: None, // Initialize with no deployment key
                                 };
-                                app.projects.push(project.clone());
-                                save_projects(&app.projects);
+                                app.properties.push(property.clone());
+                                save_properties(&app.properties);
                                 // Reset modal fields
                                 app.container_name.clear();
                                 app.domain_name.clear();
@@ -534,7 +597,7 @@ fn run_tui() -> Result<(), io::Error> {
                         }
                         _ => {}
                     }
-                } else if app.show_delete_modal && !app.projects.is_empty() {
+                } else if app.show_delete_modal && !app.properties.is_empty() {
                     match key.code {
                         KeyCode::Esc => {
                             app.show_delete_modal = false;
@@ -547,13 +610,13 @@ fn run_tui() -> Result<(), io::Error> {
                             app.delete_input.pop();
                         },
                         KeyCode::Enter => {
-                            let domain = &app.projects[app.selected_project].domain;
+                            let domain = &app.properties[app.selected_property].domain;
                             if app.delete_input == *domain {
-                                app.projects.remove(app.selected_project);
-                                if app.selected_project > 0 && app.selected_project >= app.projects.len() {
-                                    app.selected_project -= 1;
+                                app.properties.remove(app.selected_property);
+                                if app.selected_property > 0 && app.selected_property >= app.properties.len() {
+                                    app.selected_property -= 1;
                                 }
-                                save_projects(&app.projects);
+                                save_properties(&app.properties);
                                 app.show_delete_modal = false;
                                 app.delete_input.clear();
                             }
@@ -563,16 +626,16 @@ fn run_tui() -> Result<(), io::Error> {
                 } else if app.show_deployment_key_modal {
                     match key.code {
                         KeyCode::Enter => {
-                            // Save the hash of the key to the project
-                            if !app.projects.is_empty() {
-                                if let Some(proj) = app.projects.get_mut(app.selected_project) {
+                            // Save the hash of the key to the property
+                            if !app.properties.is_empty() {
+                                if let Some(proj) = app.properties.get_mut(app.selected_property) {
                                     use sha2::{Sha512, Digest};
                                     let mut hasher = Sha512::new();
                                     hasher.update(app.deployment_key_value.as_bytes());
                                     let hash = hasher.finalize();
                                     let hash_hex = hash.iter().map(|b| format!("{:02x}", b)).collect::<String>();
                                     proj.deployment_key = Some(hash_hex);
-                                    save_projects(&app.projects);
+                                    save_properties(&app.properties);
                                 }
                             }
                             app.show_deployment_key_modal = false;
@@ -585,18 +648,40 @@ fn run_tui() -> Result<(), io::Error> {
                         },
                         _ => {}
                     }
+                } else if app.show_edit_modal && !app.properties.is_empty() {
+                    match key.code {
+                        KeyCode::Esc => {
+                            app.show_edit_modal = false;
+                            app.edit_name_input.clear();
+                        },
+                        KeyCode::Char(c) => {
+                            app.edit_name_input.push(c);
+                        },
+                        KeyCode::Backspace => {
+                            app.edit_name_input.pop();
+                        },
+                        KeyCode::Enter => {
+                            if let Some(prop) = app.properties.get_mut(app.selected_property) {
+                                prop.name = app.edit_name_input.clone();
+                                save_properties(&app.properties);
+                            }
+                            app.show_edit_modal = false;
+                            app.edit_name_input.clear();
+                        },
+                        _ => {}
+                    }
                 } else {
                     match key.code {
                         KeyCode::Char('q') => break,
                         KeyCode::Char('c') => app.show_create_modal = true,
                         KeyCode::Char('d') => {
-                            if !app.projects.is_empty() {
+                            if !app.properties.is_empty() {
                                 app.show_delete_modal = true;
                                 app.delete_input.clear();
                             }
                         },
                         KeyCode::Char('k') => {
-                            if !app.projects.is_empty() {
+                            if !app.properties.is_empty() {
                                 // Generate 32-byte hex key and show in modal, but do not save yet
                                 let mut bytes = [0u8; 32];
                                 rand::rng().fill_bytes(&mut bytes);
@@ -605,15 +690,21 @@ fn run_tui() -> Result<(), io::Error> {
                                 app.show_deployment_key_modal = true;
                             }
                         },
+                        KeyCode::Char('e') => {
+                            if !app.properties.is_empty() {
+                                app.show_edit_modal = true;
+                                app.edit_name_input = app.properties[app.selected_property].name.clone();
+                            }
+                        },
                         KeyCode::Char('h') => app.show_help_modal = true,
                         KeyCode::Up => {
-                            if app.selected_project > 0 {
-                                app.selected_project -= 1;
+                            if app.selected_property > 0 {
+                                app.selected_property -= 1;
                             }
                         }
                         KeyCode::Down => {
-                            if app.selected_project + 1 < app.projects.len() {
-                                app.selected_project += 1;
+                            if app.selected_property + 1 < app.properties.len() {
+                                app.selected_property += 1;
                             }
                         }
                         _ => {}
@@ -626,7 +717,7 @@ fn run_tui() -> Result<(), io::Error> {
     Ok(())
 }
 
-fn update_all_projects_container_names(projects: &mut [Project]) {
+fn update_all_properties_container_names(properties: &mut [Property]) {
     let output = Command::new("incus")
         .arg("list")
         .arg("--format")
@@ -637,19 +728,19 @@ fn update_all_projects_container_names(projects: &mut [Project]) {
     } else {
         None
     };
-    for project in projects.iter_mut() {
+    for property in properties.iter_mut() {
         let mut names = vec![];
         if let Some(json) = &containers_json {
             if let Some(arr) = json.as_array() {
                 for c in arr {
                     let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                    if name.contains(&project.name) || name.contains(&project.domain) {
+                    if name.contains(&property.name) || name.contains(&property.domain) {
                         names.push(name.to_string());
                     }
                 }
             }
         }
-        project.containers = names;
+        property.containers = names;
     }
-    save_projects(projects);
+    save_properties(properties);
 }

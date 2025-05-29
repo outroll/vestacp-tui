@@ -14,4 +14,4 @@ Cargo.lock
 *.pdb
 
 # Project files
-projects.json
+config.json
