@@ -7,6 +7,9 @@ use tui::widgets::{Block, Borders, List, ListItem, Paragraph, Clear};
 use tui::text::{Span, Spans};
 use tui::layout::{Layout, Constraint, Direction};
 use crossterm::event::{self, Event, KeyCode};
+use rand::RngCore;
+use base64::engine::general_purpose;
+use base64::Engine as _;
 
 #[derive(Debug, Deserialize)]
 #[allow(dead_code)]
@@ -24,6 +27,7 @@ struct Project {
     template: String,
     custom_params: String,
     containers: Vec<String>, // Only container names
+    deployment_key: Option<String>, // New field for deployment key
 }
 
 // Add UI state for modal
@@ -39,6 +43,8 @@ struct AppState {
     focus_field: usize, // 0: name, 1: domain, 2: template, 3: params, 4: create btn
     projects: Vec<Project>,
     selected_project: usize, // index of selected project
+    show_deployment_key_modal: bool, // New modal state
+    deployment_key_value: String,     // Holds the generated key for modal
 }
 
 impl Default for AppState {
@@ -57,6 +63,8 @@ impl Default for AppState {
             focus_field: 0,
             projects,
             selected_project: 0,
+            show_deployment_key_modal: false,
+            deployment_key_value: String::new(),
         }
     }
 }
@@ -278,7 +286,12 @@ fn run_tui() -> Result<(), io::Error> {
                 .block(Block::default().borders(Borders::ALL).title("Deployments"));
             f.render_widget(deployments, right_chunks[2]);
 
-            let guide = Paragraph::new("[Up/Down] Navigate | [Enter] Select")
+            let guide_text = if app.projects.is_empty() {
+                "[Up/Down] Navigate | [Enter] Select".to_string()
+            } else {
+                "[Up/Down] Navigate | [Enter] Select | [k] Create Deployment Key".to_string()
+            };
+            let guide = Paragraph::new(guide_text)
                 .block(Block::default().borders(Borders::ALL).title("Guide"));
             f.render_widget(guide, right_chunks[3]);
 
@@ -378,6 +391,47 @@ fn run_tui() -> Result<(), io::Error> {
                 let btn = Paragraph::new(Spans::from(vec![Span::styled("[Enter] Confirm | [Esc] Cancel", tui::style::Style::default().fg(tui::style::Color::Gray))]));
                 f.render_widget(btn, tui::layout::Rect { x: area.x + 2, y: area.y + 7, width: area.width - 4, height: 1 });
             }
+
+            // Modal for deployment key
+            if app.show_deployment_key_modal {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 8,
+                    y: f.size().height / 3,
+                    width: f.size().width * 3 / 4,
+                    height: 11,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Deployment Key");
+                f.render_widget(modal, area);
+                let msg = "Deployment key generated. Save this key securely.";
+                f.render_widget(Paragraph::new(msg), tui::layout::Rect { x: area.x + 2, y: area.y + 1, width: area.width - 4, height: 1 });
+                // Key in a multi-line bordered box
+                let key_box = Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(tui::style::Style::default().fg(tui::style::Color::Yellow))
+                    .title("Key (Ctrl+C to copy)");
+                let key_y = area.y + 3;
+                let key_x = area.x + 2;
+                let key_w = area.width - 4;
+                let key_h = 3;
+                f.render_widget(key_box, tui::layout::Rect { x: key_x, y: key_y, width: key_w, height: key_h });
+                use tui::widgets::Wrap;
+                f.render_widget(
+                    Paragraph::new(app.deployment_key_value.as_str())
+                        .style(tui::style::Style::default().fg(tui::style::Color::Yellow))
+                        .wrap(Wrap { trim: false }),
+                    tui::layout::Rect { x: key_x + 1, y: key_y + 1, width: key_w - 2, height: key_h - 2 }
+                );
+                // Save/Cancel buttons
+                let btns = Spans::from(vec![
+                    Span::styled("[Enter] Save", tui::style::Style::default().fg(tui::style::Color::Green).add_modifier(tui::style::Modifier::BOLD)),
+                    Span::raw("  "),
+                    Span::styled("[Esc] Cancel", tui::style::Style::default().fg(tui::style::Color::Red)),
+                    Span::raw("  "),
+                    Span::styled("[Ctrl+C] Copy", tui::style::Style::default().fg(tui::style::Color::Gray)),
+                ]);
+                f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + 8, width: area.width - 4, height: 1 });
+            }
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
@@ -422,6 +476,7 @@ fn run_tui() -> Result<(), io::Error> {
                                     template: app.templates[app.template_idx].clone(),
                                     custom_params: app.custom_params.clone(),
                                     containers: vec![], // Initialize with empty containers
+                                    deployment_key: None, // Initialize with no deployment key
                                 };
                                 app.projects.push(project.clone());
                                 save_projects(&app.projects);
@@ -462,6 +517,26 @@ fn run_tui() -> Result<(), io::Error> {
                         },
                         _ => {}
                     }
+                } else if app.show_deployment_key_modal {
+                    match key.code {
+                        KeyCode::Enter => {
+                            // Save the key to the project
+                            if !app.projects.is_empty() {
+                                if let Some(proj) = app.projects.get_mut(app.selected_project) {
+                                    proj.deployment_key = Some(app.deployment_key_value.clone());
+                                    save_projects(&app.projects);
+                                }
+                            }
+                            app.show_deployment_key_modal = false;
+                            app.deployment_key_value.clear();
+                        },
+                        KeyCode::Esc => {
+                            // Cancel: do not save the key
+                            app.show_deployment_key_modal = false;
+                            app.deployment_key_value.clear();
+                        },
+                        _ => {}
+                    }
                 } else {
                     match key.code {
                         KeyCode::Char('q') => break,
@@ -470,6 +545,16 @@ fn run_tui() -> Result<(), io::Error> {
                             if !app.projects.is_empty() {
                                 app.show_delete_modal = true;
                                 app.delete_input.clear();
+                            }
+                        },
+                        KeyCode::Char('k') => {
+                            if !app.projects.is_empty() {
+                                // Generate 40-byte base64 key and show in modal, but do not save yet
+                                let mut bytes = [0u8; 40];
+                                rand::rng().fill_bytes(&mut bytes);
+                                let key = general_purpose::STANDARD.encode(&bytes);
+                                app.deployment_key_value = key;
+                                app.show_deployment_key_modal = true;
                             }
                         },
                         KeyCode::Up => {
