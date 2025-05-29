@@ -45,6 +45,7 @@ struct AppState {
     selected_project: usize, // index of selected project
     show_deployment_key_modal: bool, // New modal state
     deployment_key_value: String,     // Holds the generated key for modal
+    show_help_modal: bool,            // Help modal state
 }
 
 impl Default for AppState {
@@ -65,6 +66,7 @@ impl Default for AppState {
             selected_project: 0,
             show_deployment_key_modal: false,
             deployment_key_value: String::new(),
+            show_help_modal: false,
         }
     }
 }
@@ -125,6 +127,9 @@ fn run_tui() -> Result<(), io::Error> {
 
     loop {
         terminal.draw(|f| {
+            // Set the whole app background color to rgb(14, 0, 11)
+            let bg_block = Block::default().style(tui::style::Style::default().bg(tui::style::Color::Rgb(14, 0, 11)));
+            f.render_widget(bg_block, f.size());
             // Top menu bar and logo
             let top_chunks = Layout::default()
                 .direction(Direction::Vertical)
@@ -141,7 +146,7 @@ fn run_tui() -> Result<(), io::Error> {
             ]))
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
-            let menu = Paragraph::new("[F1] Help   [c] Create Project   [d] Delete Project   [q] Quit")
+            let menu = Paragraph::new("[h] Help   [c] Create Project   [d] Delete Project   [q] Quit")
                 .block(Block::default().borders(Borders::ALL).title("Menu"));
             let menu_logo_chunks = Layout::default()
                 .direction(Direction::Horizontal)
@@ -432,11 +437,50 @@ fn run_tui() -> Result<(), io::Error> {
                 ]);
                 f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + 8, width: area.width - 4, height: 1 });
             }
+
+            // Render help modal if needed
+            if app.show_help_modal {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 6,
+                    y: f.size().height / 6,
+                    width: f.size().width * 2 / 3,
+                    height: f.size().height * 2 / 3,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Help");
+                f.render_widget(modal, area);
+                let help_lines = vec![
+                    Spans::from("VestaCP Lite Help Menu"),
+                    Spans::from(""),
+                    Spans::from("[h] Show/Hide this help"),
+                    Spans::from("[c] Create Project"),
+                    Spans::from("[d] Delete Project"),
+                    Spans::from("[k] Create Deployment Key"),
+                    Spans::from("[q] Quit"),
+                    Spans::from("[Up/Down] Navigate"),
+                    Spans::from("[Enter] Select/Confirm"),
+                    Spans::from("[Esc] Cancel/Close Modal"),
+                ];
+                let help = Paragraph::new(help_lines)
+                    .block(Block::default())
+                    .alignment(tui::layout::Alignment::Left);
+                f.render_widget(help, tui::layout::Rect {
+                    x: area.x + 2,
+                    y: area.y + 2,
+                    width: area.width - 4,
+                    height: area.height - 4,
+                });
+            }
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
             if let Event::Key(key) = event::read()? {
-                if app.show_create_modal {
+                if app.show_help_modal {
+                    match key.code {
+                        KeyCode::Char('h') | KeyCode::Esc => app.show_help_modal = false,
+                        _ => {}
+                    }
+                } else if app.show_create_modal {
                     match key.code {
                         KeyCode::Esc => app.show_create_modal = false,
                         KeyCode::Tab => app.focus_field = (app.focus_field + 1) % 5,
@@ -557,6 +601,7 @@ fn run_tui() -> Result<(), io::Error> {
                                 app.show_deployment_key_modal = true;
                             }
                         },
+                        KeyCode::Char('h') => app.show_help_modal = true,
                         KeyCode::Up => {
                             if app.selected_project > 0 {
                                 app.selected_project -= 1;
