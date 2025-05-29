@@ -158,7 +158,7 @@ fn run_tui() -> Result<(), io::Error> {
             ]))
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
-            let menu = Paragraph::new("[h] Help   [c] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit")
+            let menu = Paragraph::new("[h] Help   [a] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit")
                 .block(Block::default().borders(Borders::ALL).title("Menu"));
             let menu_logo_chunks = Layout::default()
                 .direction(Direction::Horizontal)
@@ -673,7 +673,7 @@ fn run_tui() -> Result<(), io::Error> {
                 } else {
                     match key.code {
                         KeyCode::Char('q') => break,
-                        KeyCode::Char('c') => app.show_create_modal = true,
+                        KeyCode::Char('a') => app.show_create_modal = true,
                         KeyCode::Char('d') => {
                             if !app.properties.is_empty() {
                                 app.show_delete_modal = true;
