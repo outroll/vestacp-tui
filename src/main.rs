@@ -47,6 +47,8 @@ struct AppState {
     show_help_modal: bool,            // Help modal state
     show_edit_modal: bool,            // Edit modal state
     edit_name_input: String,          // Input for editing name
+    show_container_status_modal: bool, // Modal for container creation status
+    container_status_output: String,  // Output of container creation
 }
 
 impl Default for AppState {
@@ -70,6 +72,8 @@ impl Default for AppState {
             show_help_modal: false,
             show_edit_modal: false,
             edit_name_input: String::new(),
+            show_container_status_modal: false,
+            container_status_output: String::new(),
         }
     }
 }
@@ -127,6 +131,29 @@ fn list_containers(backend: &str) {
         Command::new("lxc").arg("list").output().expect("Failed to execute lxc")
     };
     println!("{}", String::from_utf8_lossy(&output.stdout));
+}
+
+// Returns (output, error)
+fn create_container_with_output(cfg: &ContainerConfig, backend: &str) -> (String, String) {
+    let output = if backend == "incus" {
+        Command::new("incus")
+            .args(["launch", &cfg.image, &cfg.name])
+            .output()
+    } else {
+        Command::new("lxc")
+            .args(["launch", &cfg.image, &cfg.name])
+            .output()
+    };
+    match output {
+        Ok(output) => (
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        ),
+        Err(e) => (
+            String::new(),
+            format!("Failed to execute {}: {}", backend, e),
+        ),
+    }
 }
 
 fn run_tui() -> Result<(), io::Error> {
@@ -542,11 +569,48 @@ fn run_tui() -> Result<(), io::Error> {
                     height: area.height - 4,
                 });
             }
+
+            // Modal for container creation status
+            if app.show_container_status_modal {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 6,
+                    y: f.size().height / 4,
+                    width: f.size().width * 2 / 3,
+                    height: f.size().height / 2,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Container Creation Status");
+                f.render_widget(modal, area);
+                use tui::widgets::Wrap;
+                f.render_widget(
+                    Paragraph::new(app.container_status_output.as_str())
+                        .style(tui::style::Style::default().fg(tui::style::Color::Yellow))
+                        .wrap(Wrap { trim: false }),
+                    tui::layout::Rect {
+                        x: area.x + 2,
+                        y: area.y + 2,
+                        width: area.width - 4,
+                        height: area.height - 4,
+                    },
+                );
+                let btns = Spans::from(vec![
+                    Span::styled("[Enter/Esc] Close", tui::style::Style::default().fg(tui::style::Color::Green)),
+                ]);
+                f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + area.height - 2, width: area.width - 4, height: 1 });
+            }
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
             if let Event::Key(key) = event::read()? {
-                if app.show_help_modal {
+                if app.show_container_status_modal {
+                    match key.code {
+                        KeyCode::Enter | KeyCode::Esc => {
+                            app.show_container_status_modal = false;
+                            app.container_status_output.clear();
+                        },
+                        _ => {}
+                    }
+                } else if app.show_help_modal {
                     match key.code {
                         KeyCode::Char('h') | KeyCode::Esc => app.show_help_modal = false,
                         _ => {}
@@ -608,9 +672,22 @@ fn run_tui() -> Result<(), io::Error> {
                                     domain: app.domain_name.clone(),
                                     template: app.templates[app.template_idx].clone(),
                                     custom_params: app.custom_params.clone(),
-                                    containers: vec![], // Initialize with empty containers
-                                    deployment_key: None, // Initialize with no deployment key
+                                    containers: vec![],
+                                    deployment_key: None,
                                 };
+                                // Create container and capture output
+                                let cfg = ContainerConfig {
+                                    name: app.container_name.clone(),
+                                    image: app.templates[app.template_idx].clone(),
+                                    project: None,
+                                };
+                                let (out, err) = create_container_with_output(&cfg, "incus");
+                                app.container_status_output = if err.trim().is_empty() {
+                                    out
+                                } else {
+                                    format!("{}\n{}", out, err)
+                                };
+                                app.show_container_status_modal = true;
                                 app.properties.push(property.clone());
                                 save_properties(&app.properties);
                                 // Reset modal fields
@@ -696,9 +773,12 @@ fn run_tui() -> Result<(), io::Error> {
                             app.edit_name_input.pop();
                         },
                         KeyCode::Enter => {
-                            if let Some(prop) = app.properties.get_mut(app.selected_property) {
-                                prop.name = app.edit_name_input.clone();
-                                save_properties(&app.properties);
+                            // Save the new name to the property
+                            if !app.properties.is_empty() {
+                                if let Some(proj) = app.properties.get_mut(app.selected_property) {
+                                    proj.name = app.edit_name_input.clone();
+                                    save_properties(&app.properties);
+                                }
                             }
                             app.show_edit_modal = false;
                             app.edit_name_input.clear();
@@ -707,31 +787,10 @@ fn run_tui() -> Result<(), io::Error> {
                     }
                 } else {
                     match key.code {
-                        KeyCode::Char('q') => break,
-                        KeyCode::Char('a') => app.show_create_modal = true,
-                        KeyCode::Char('d') => {
-                            if !app.properties.is_empty() {
-                                app.show_delete_modal = true;
-                                app.delete_input.clear();
-                            }
-                        },
-                        KeyCode::Char('k') => {
-                            if !app.properties.is_empty() {
-                                // Generate 32-byte hex key and show in modal, but do not save yet
-                                let mut bytes = [0u8; 32];
-                                rand::rng().fill_bytes(&mut bytes);
-                                let key = bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-                                app.deployment_key_value = key;
-                                app.show_deployment_key_modal = true;
-                            }
-                        },
-                        KeyCode::Char('e') => {
-                            if !app.properties.is_empty() {
-                                app.show_edit_modal = true;
-                                app.edit_name_input = app.properties[app.selected_property].name.clone();
-                            }
-                        },
-                        KeyCode::Char('h') => app.show_help_modal = true,
+                        KeyCode::Char('q') => {
+                            // Quit application
+                            break;
+                        }
                         KeyCode::Up => {
                             if app.selected_property > 0 {
                                 app.selected_property -= 1;
@@ -742,40 +801,82 @@ fn run_tui() -> Result<(), io::Error> {
                                 app.selected_property += 1;
                             }
                         }
+                        KeyCode::Enter => {
+                            // Select property or open modals
+                            if app.properties.is_empty() {
+                                // No properties, do nothing
+                            } else if app.show_deployment_key_modal {
+                                // In deployment key modal, Enter saves the key
+                                // (handled above in deployment key modal section)
+                            } else if app.show_edit_modal {
+                                // In edit modal, Enter saves the name
+                                // (handled above in edit modal section)
+                            } else {
+                                // Normally, Enter selects the property
+                                let _ = &app.properties[app.selected_property];
+                                // Open deployment key modal if not empty
+                                if let Some(key) = &app.properties[app.selected_property].deployment_key {
+                                    app.deployment_key_value = key.clone();
+                                    app.show_deployment_key_modal = true;
+                                }
+                            }
+                        }
+                        KeyCode::Char('a') => {
+                            // Add property (open create modal)
+                            app.show_create_modal = true;
+                        }
+                        KeyCode::Char('d') => {
+                            // Delete property (open delete modal)
+                            if !app.properties.is_empty() {
+                                app.show_delete_modal = true;
+                                app.delete_input.clear();
+                                // Do not pre-fill with domain
+                            }
+                        }
+                        KeyCode::Char('e') => {
+                            // Edit property name (open edit modal)
+                            if !app.properties.is_empty() {
+                                app.show_edit_modal = true;
+                                app.edit_name_input = app.properties[app.selected_property].name.clone();
+                            }
+                        }
+                        KeyCode::Char('h') => {
+                            // Toggle help modal
+                            app.show_help_modal = !app.show_help_modal;
+                        }
                         _ => {}
                     }
                 }
             }
         }
     }
+
     crossterm::terminal::disable_raw_mode()?;
     Ok(())
 }
 
-fn update_all_properties_container_names(properties: &mut [Property]) {
+// Update all properties with their corresponding container names
+fn update_all_properties_container_names(properties: &mut Vec<Property>) {
     let output = Command::new("incus")
         .arg("list")
         .arg("--format")
         .arg("json")
         .output();
-    let containers_json = if let Ok(output) = output {
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).ok()
-    } else {
-        None
-    };
-    for property in properties.iter_mut() {
-        let mut names = vec![];
-        if let Some(json) = &containers_json {
+    if let Ok(output) = output {
+        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
             if let Some(arr) = json.as_array() {
-                for c in arr {
-                    let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                    if name.contains(&property.name) || name.contains(&property.domain) {
-                        names.push(name.to_string());
+                for p in properties {
+                    let mut container_names = vec![];
+                    for c in arr {
+                        let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                        if status == "Running" {
+                            container_names.push(name.to_string());
+                        }
                     }
+                    p.containers = container_names;
                 }
             }
         }
-        property.containers = names;
     }
-    save_properties(properties);
 }
