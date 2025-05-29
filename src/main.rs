@@ -8,8 +8,6 @@ use tui::text::{Span, Spans};
 use tui::layout::{Layout, Constraint, Direction};
 use crossterm::event::{self, Event, KeyCode};
 use rand::RngCore;
-use base64::engine::general_purpose;
-use base64::Engine as _;
 
 #[derive(Debug, Deserialize)]
 #[allow(dead_code)]
@@ -400,9 +398,9 @@ fn run_tui() -> Result<(), io::Error> {
             // Modal for deployment key
             if app.show_deployment_key_modal {
                 let area = tui::layout::Rect {
-                    x: f.size().width / 8,
+                    x: f.size().width / 12, // narrower margin
                     y: f.size().height / 3,
-                    width: f.size().width * 3 / 4,
+                    width: f.size().width * 5 / 6, // wider modal
                     height: 11,
                 };
                 f.render_widget(Clear, area);
@@ -593,10 +591,10 @@ fn run_tui() -> Result<(), io::Error> {
                         },
                         KeyCode::Char('k') => {
                             if !app.projects.is_empty() {
-                                // Generate 40-byte base64 key and show in modal, but do not save yet
-                                let mut bytes = [0u8; 40];
+                                // Generate 32-byte hex key and show in modal, but do not save yet
+                                let mut bytes = [0u8; 32];
                                 rand::rng().fill_bytes(&mut bytes);
-                                let key = general_purpose::STANDARD.encode(&bytes);
+                                let key = bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>();
                                 app.deployment_key_value = key;
                                 app.show_deployment_key_modal = true;
                             }
