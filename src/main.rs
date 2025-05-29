@@ -8,6 +8,7 @@ use tui::text::{Span, Spans};
 use tui::layout::{Layout, Constraint, Direction};
 use crossterm::event::{self, Event, KeyCode};
 use rand::RngCore;
+use sha2::{Sha512, Digest};
 
 #[derive(Debug, Deserialize)]
 #[allow(dead_code)]
@@ -562,10 +563,15 @@ fn run_tui() -> Result<(), io::Error> {
                 } else if app.show_deployment_key_modal {
                     match key.code {
                         KeyCode::Enter => {
-                            // Save the key to the project
+                            // Save the hash of the key to the project
                             if !app.projects.is_empty() {
                                 if let Some(proj) = app.projects.get_mut(app.selected_project) {
-                                    proj.deployment_key = Some(app.deployment_key_value.clone());
+                                    use sha2::{Sha512, Digest};
+                                    let mut hasher = Sha512::new();
+                                    hasher.update(app.deployment_key_value.as_bytes());
+                                    let hash = hasher.finalize();
+                                    let hash_hex = hash.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+                                    proj.deployment_key = Some(hash_hex);
                                     save_projects(&app.projects);
                                 }
                             }
