@@ -60,7 +60,7 @@ impl Default for AppState {
             container_name: String::new(),
             domain_name: String::new(),
             template_idx: 0,
-            templates: vec!["ubuntu:22.04".to_string(), "alpine:3.18".to_string(), "debian:12".to_string()],
+            templates: vec!["ubuntu:22.04".to_string(), "alpine:3.18".to_string(), "debian:12".to_string(), "custom".to_string()],
             custom_params: String::new(),
             focus_field: 0,
             properties,
@@ -325,7 +325,7 @@ fn run_tui() -> Result<(), io::Error> {
                 f.render_widget(modal, area);
 
                 // Improved field labels and clickable/selectable highlighting
-                let fields = vec![
+                let mut fields = vec![
                     Spans::from(vec![
                         Span::styled(
                             if app.focus_field == 0 {"▶ Name:"} else {"  Name:"},
@@ -350,22 +350,23 @@ fn run_tui() -> Result<(), io::Error> {
                         Span::raw(" "),
                         Span::styled(&app.templates[app.template_idx], tui::style::Style::default().fg(tui::style::Color::White)),
                     ]),
-                    Spans::from(vec![
-                        Span::styled(
-                            if app.focus_field == 3 {"▶ Custom Params:"} else {"  Custom Params:"},
-                            if app.focus_field == 3 { tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD) } else { tui::style::Style::default().fg(tui::style::Color::Gray) }
-                        ),
-                    ]),
-                    Spans::from(vec![
-                        Span::styled(&app.custom_params, tui::style::Style::default().fg(tui::style::Color::White)),
-                    ]),
                 ];
+                // Always show custom params field
+                fields.push(Spans::from(vec![
+                    Span::styled(
+                        if app.focus_field == 3 {"▶ Custom Template:"} else {"  Custom Template:"},
+                        if app.focus_field == 3 { tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD) } else { tui::style::Style::default().fg(tui::style::Color::Gray) }
+                    ),
+                ]));
+                fields.push(Spans::from(vec![
+                    Span::styled(&app.custom_params, tui::style::Style::default().fg(tui::style::Color::White)),
+                ]));
                 let mut y = area.y + 2;
                 for line in fields.iter() {
                     f.render_widget(Paragraph::new(line.clone()), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
                     y += 2;
                 }
-                // Create button
+                // Create and Cancel buttons
                 let create_btn = Paragraph::new(Spans::from(vec![
                     Span::styled(
                         if app.focus_field == 4 {"▶ [Create]"} else {"  [Create]"},
@@ -373,7 +374,15 @@ fn run_tui() -> Result<(), io::Error> {
                     )
                 ]))
                 .block(Block::default());
+                let cancel_btn = Paragraph::new(Spans::from(vec![
+                    Span::styled(
+                        if app.focus_field == 5 {"▶ [Cancel]"} else {"  [Cancel]"},
+                        if app.focus_field == 5 { tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD) } else { tui::style::Style::default().fg(tui::style::Color::Gray) }
+                    )
+                ]))
+                .block(Block::default());
                 f.render_widget(create_btn, tui::layout::Rect { x: area.x + 2, y, width: 16, height: 1 });
+                f.render_widget(cancel_btn, tui::layout::Rect { x: area.x + 20, y, width: 16, height: 1 });
             }
 
             // Modal for deleting property
@@ -545,8 +554,14 @@ fn run_tui() -> Result<(), io::Error> {
                 } else if app.show_create_modal {
                     match key.code {
                         KeyCode::Esc => app.show_create_modal = false,
-                        KeyCode::Tab => app.focus_field = (app.focus_field + 1) % 5,
-                        KeyCode::BackTab => app.focus_field = (app.focus_field + 4) % 5,
+                        KeyCode::Tab => {
+                            let max_field = if app.templates[app.template_idx] == "custom" { 6 } else { 5 };
+                            app.focus_field = (app.focus_field + 1) % max_field;
+                        }
+                        KeyCode::BackTab => {
+                            let max_field = if app.templates[app.template_idx] == "custom" { 6 } else { 5 };
+                            app.focus_field = (app.focus_field + max_field - 1) % max_field;
+                        }
                         KeyCode::Up => {
                             if app.focus_field == 2 && app.template_idx > 0 {
                                 app.template_idx -= 1;
@@ -561,7 +576,15 @@ fn run_tui() -> Result<(), io::Error> {
                             match app.focus_field {
                                 0 => app.container_name.push(c),
                                 1 => app.domain_name.push(c),
-                                3 => app.custom_params.push(c),
+                                2 => {}, // template is changed with Up/Down
+                                3 => {
+                                    app.custom_params.push(c);
+                                    // If any text is added, set template to custom
+                                    if !app.custom_params.is_empty() {
+                                        let custom_idx = app.templates.iter().position(|t| t == "custom").unwrap_or(app.templates.len() - 1);
+                                        app.template_idx = custom_idx;
+                                    }
+                                },
                                 _ => {}
                             }
                         }
@@ -569,7 +592,11 @@ fn run_tui() -> Result<(), io::Error> {
                             match app.focus_field {
                                 0 => { app.container_name.pop(); },
                                 1 => { app.domain_name.pop(); },
-                                3 => { app.custom_params.pop(); },
+                                2 => {},
+                                3 => {
+                                    app.custom_params.pop();
+                                    // If text is removed and now empty, optionally reset template (not required by user)
+                                },
                                 _ => {}
                             }
                         }
@@ -593,6 +620,14 @@ fn run_tui() -> Result<(), io::Error> {
                                 app.custom_params.clear();
                                 app.focus_field = 0;
                                 app.show_create_modal = false;
+                            } else if app.focus_field == 5 {
+                                // Cancel button
+                                app.show_create_modal = false;
+                                app.container_name.clear();
+                                app.domain_name.clear();
+                                app.template_idx = 0;
+                                app.custom_params.clear();
+                                app.focus_field = 0;
                             }
                         }
                         _ => {}
