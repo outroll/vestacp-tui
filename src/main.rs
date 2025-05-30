@@ -844,6 +844,20 @@ fn run_tui() -> Result<(), io::Error> {
                             // Toggle help modal
                             app.show_help_modal = !app.show_help_modal;
                         }
+                        KeyCode::Char('k') => {
+                            // Get deployment key
+                            if !app.properties.is_empty() {
+                                if let Some(proj) = app.properties.get(app.selected_property) {
+                                    if proj.deployment_key.is_some() {
+                                        app.deployment_key_value = proj.deployment_key.clone().unwrap();
+                                        app.show_deployment_key_modal = true;
+                                    } else {
+                                        app.deployment_key_value.clear();
+                                        app.show_deployment_key_modal = false;
+                                    }
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
