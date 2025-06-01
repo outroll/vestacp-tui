@@ -298,11 +298,24 @@ fn run_tui() -> Result<(), io::Error> {
                     for name in &p.containers {
                         if let Some(c) = incus_map.get(name) {
                             let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                            let ips = c.get("state").and_then(|s| s.get("network")).and_then(|n| n.as_object()).map(|net| {
-                                net.values().flat_map(|iface| iface.get("addresses").and_then(|a| a.as_array()).map(|addrs| {
-                                    addrs.iter().filter_map(|addr| addr.get("address").and_then(|ip| ip.as_str())).collect::<Vec<_>>()
-                                })).flatten().collect::<Vec<_>>()
-                            }).unwrap_or_default();
+                            // Only show the first IPv4 address
+                            let first_ipv4 = c.get("state")
+                                .and_then(|s| s.get("network"))
+                                .and_then(|n| n.as_object())
+                                .and_then(|net| {
+                                    net.values().flat_map(|iface| iface.get("addresses").and_then(|a| a.as_array()).map(|addrs| {
+                                        addrs.iter().filter_map(|addr| {
+                                            let family = addr.get("family").and_then(|f| f.as_str());
+                                            let ip = addr.get("address").and_then(|ip| ip.as_str());
+                                            if family == Some("inet") && ip != Some("127.0.0.1") {
+                                                ip
+                                            } else {
+                                                None
+                                            }
+                                        }).next()
+                                    })).find(|ip| ip.is_some()).flatten()
+                                })
+                                .unwrap_or("");
                             let mut stats = String::new();
                             if let Some(state) = c.get("state") {
                                 if let Some(cpu) = state.get("cpu") {
@@ -326,7 +339,7 @@ fn run_tui() -> Result<(), io::Error> {
                                     }
                                 }
                             }
-                            let mut item = ListItem::new(format!("{} [{}] {}\n    {}", name, status, ips.join(", "), stats.trim()));
+                            let mut item = ListItem::new(format!("{} [{}] {}\n    {}", name, status, first_ipv4, stats.trim()));
                             if app.container_list_focused && app.selected_container == container_items.len() {
                                 item = item.style(tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD));
                             }
