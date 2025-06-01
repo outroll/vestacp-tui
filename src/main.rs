@@ -814,11 +814,6 @@ fn run_tui() -> Result<(), io::Error> {
                             } else {
                                 // Normally, Enter selects the property
                                 let _ = &app.properties[app.selected_property];
-                                // Open deployment key modal if not empty
-                                if let Some(key) = &app.properties[app.selected_property].deployment_key {
-                                    app.deployment_key_value = key.clone();
-                                    app.show_deployment_key_modal = true;
-                                }
                             }
                         }
                         KeyCode::Char('a') => {
