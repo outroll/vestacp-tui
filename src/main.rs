@@ -49,6 +49,10 @@ struct AppState {
     edit_name_input: String,          // Input for editing name
     show_container_status_modal: bool, // Modal for container creation status
     container_status_output: String,  // Output of container creation
+    container_list_focused: bool,     // true if containers list is focused
+    selected_container: usize,        // index of selected container when focused
+    show_bash_modal: bool,            // Modal for bash prompt
+    bash_output: String,              // Output of incus exec
 }
 
 impl Default for AppState {
@@ -74,6 +78,10 @@ impl Default for AppState {
             edit_name_input: String::new(),
             show_container_status_modal: false,
             container_status_output: String::new(),
+            container_list_focused: false,
+            selected_container: 0,
+            show_bash_modal: false,
+            bash_output: String::new(),
         }
     }
 }
@@ -185,7 +193,15 @@ fn run_tui() -> Result<(), io::Error> {
             ]))
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
-            let menu = Paragraph::new("[h] Help   [a] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit")
+            let menu_text = if app.container_list_focused && !app.properties.is_empty() && !app.properties[app.selected_property].containers.is_empty() {
+                let mut text = String::from("[r] Restart Container   [s] Stop Container   [x] Delete Container   [Tab] Back to Properties   [q] Quit");
+                // Add Bash into Container menu item
+                text.push_str("   [b] Bash into Container");
+                text
+            } else {
+                "[h] Help   [a] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit".to_string()
+            };
+            let menu = Paragraph::new(menu_text)
                 .block(Block::default().borders(Borders::ALL).title("Menu"));
             let menu_logo_chunks = Layout::default()
                 .direction(Direction::Horizontal)
@@ -212,7 +228,7 @@ fn run_tui() -> Result<(), io::Error> {
             } else {
                 app.properties.iter().enumerate().map(|(i, p)| {
                     let mut item = ListItem::new(format!("{} ({}, {})", p.name, p.domain, p.template));
-                    if i == app.selected_property {
+                    if i == app.selected_property && !app.container_list_focused {
                         item = item.style(tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD));
                     }
                     item
@@ -251,68 +267,85 @@ fn run_tui() -> Result<(), io::Error> {
 
             // Containers sub-screen
             let containers = if app.properties.is_empty() {
-                Paragraph::new("No property selected.")
-                    .block(Block::default().borders(Borders::ALL).title("Active Containers"))
+                List::new(vec![ListItem::new("No property selected.").style(tui::style::Style::default().fg(tui::style::Color::DarkGray))])
+                    .block(Block::default().borders(Borders::ALL).title("Containers"))
             } else {
                 let p = &app.properties[app.selected_property];
                 if p.containers.is_empty() {
-                    Paragraph::new("No active containers for this property.")
-                        .block(Block::default().borders(Borders::ALL).title("Active Containers"))
+                    List::new(vec![ListItem::new("No active containers for this property.").style(tui::style::Style::default().fg(tui::style::Color::DarkGray))])
+                        .block(Block::default().borders(Borders::ALL).title("Containers"))
                 } else {
                     let output = Command::new("incus")
                         .arg("list")
                         .arg("--format")
                         .arg("json")
                         .output();
-                    let mut lines = vec![];
+                    let mut container_items = vec![];
+                    let mut incus_names = std::collections::HashSet::new();
+                    let mut incus_map = std::collections::HashMap::new();
                     if let Ok(output) = output {
                         if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
                             if let Some(arr) = json.as_array() {
                                 for c in arr {
-                                    let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                                    if p.containers.contains(&name.to_string()) {
-                                        let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                                        let ips = c.get("state").and_then(|s| s.get("network")).and_then(|n| n.as_object()).map(|net| {
-                                            net.values().flat_map(|iface| iface.get("addresses").and_then(|a| a.as_array()).map(|addrs| {
-                                                addrs.iter().filter_map(|addr| addr.get("address").and_then(|ip| ip.as_str())).collect::<Vec<_>>()
-                                            })).flatten().collect::<Vec<_>>()
-                                        }).unwrap_or_default();
-                                        let mut stats = String::new();
-                                        if let Some(state) = c.get("state") {
-                                            if let Some(cpu) = state.get("cpu") {
-                                                if let Some(usage) = cpu.get("usage") {
-                                                    let usage_sec = usage.as_u64().unwrap_or(0) as f64 / 1_000_000_000.0;
-                                                    stats += &format!("CPU: {:.2}s ", usage_sec);
-                                                }
-                                            }
-                                            if let Some(memory) = state.get("memory") {
-                                                if let Some(usage) = memory.get("usage") {
-                                                    let usage_mb = usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0;
-                                                    stats += &format!("RAM: {:.1}MB ", usage_mb);
-                                                }
-                                            }
-                                            if let Some(disk) = state.get("disk") {
-                                                if let Some(root) = disk.get("root") {
-                                                    if let Some(usage) = root.get("usage") {
-                                                        let usage_gb = usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0 / 1024.0;
-                                                        stats += &format!("Disk: {:.2}GB", usage_gb);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        lines.push(format!("{} [{}] {}\n    {}", name, status, ips.join(", "), stats.trim()));
+                                    if let Some(name) = c.get("name").and_then(|v| v.as_str()) {
+                                        incus_names.insert(name.to_string());
+                                        incus_map.insert(name.to_string(), c.clone());
                                     }
                                 }
                             }
                         }
                     }
-                    if lines.is_empty() {
-                        Paragraph::new("No active containers for this property.")
-                            .block(Block::default().borders(Borders::ALL).title("Active Containers"))
-                    } else {
-                        Paragraph::new(lines.join("\n\n"))
-                            .block(Block::default().borders(Borders::ALL).title("Active Containers"))
+                    for name in &p.containers {
+                        if let Some(c) = incus_map.get(name) {
+                            let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                            let ips = c.get("state").and_then(|s| s.get("network")).and_then(|n| n.as_object()).map(|net| {
+                                net.values().flat_map(|iface| iface.get("addresses").and_then(|a| a.as_array()).map(|addrs| {
+                                    addrs.iter().filter_map(|addr| addr.get("address").and_then(|ip| ip.as_str())).collect::<Vec<_>>()
+                                })).flatten().collect::<Vec<_>>()
+                            }).unwrap_or_default();
+                            let mut stats = String::new();
+                            if let Some(state) = c.get("state") {
+                                if let Some(cpu) = state.get("cpu") {
+                                    if let Some(usage) = cpu.get("usage") {
+                                        let usage_sec = usage.as_u64().unwrap_or(0) as f64 / 1_000_000_000.0;
+                                        stats += &format!("CPU: {:.2}s ", usage_sec);
+                                    }
+                                }
+                                if let Some(memory) = state.get("memory") {
+                                    if let Some(usage) = memory.get("usage") {
+                                        let usage_mb = usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0;
+                                        stats += &format!("RAM: {:.1}MB ", usage_mb);
+                                    }
+                                }
+                                if let Some(disk) = state.get("disk") {
+                                    if let Some(root) = disk.get("root") {
+                                        if let Some(usage) = root.get("usage") {
+                                            let usage_gb = usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0 / 1024.0;
+                                            stats += &format!("Disk: {:.2}GB", usage_gb);
+                                        }
+                                    }
+                                }
+                            }
+                            let mut item = ListItem::new(format!("{} [{}] {}\n    {}", name, status, ips.join(", "), stats.trim()));
+                            if app.container_list_focused && app.selected_container == container_items.len() {
+                                item = item.style(tui::style::Style::default().fg(tui::style::Color::Yellow).add_modifier(tui::style::Modifier::BOLD));
+                            }
+                            container_items.push(item);
+                        } else {
+                            // Not found in incus, show error
+                            let mut item = ListItem::new(format!("{} [NOT FOUND]", name))
+                                .style(tui::style::Style::default().fg(tui::style::Color::Red).add_modifier(tui::style::Modifier::BOLD));
+                            if app.container_list_focused && app.selected_container == container_items.len() {
+                                item = item.style(tui::style::Style::default().bg(tui::style::Color::Yellow));
+                            }
+                            container_items.push(item);
+                        }
                     }
+                    if container_items.is_empty() {
+                        container_items.push(ListItem::new("No containers for this property.").style(tui::style::Style::default().fg(tui::style::Color::DarkGray)));
+                    }
+                    List::new(container_items)
+                        .block(Block::default().borders(Borders::ALL).title("Containers"))
                 }
             };
             f.render_widget(containers, right_chunks[1]);
@@ -598,6 +631,35 @@ fn run_tui() -> Result<(), io::Error> {
                 ]);
                 f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + area.height - 2, width: area.width - 4, height: 1 });
             }
+
+            // Modal for bash prompt
+            if app.show_bash_modal {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 8,
+                    y: f.size().height / 8,
+                    width: f.size().width * 3 / 4,
+                    height: f.size().height * 3 / 4,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Bash into Container");
+                f.render_widget(modal, area);
+                use tui::widgets::Wrap;
+                f.render_widget(
+                    Paragraph::new(app.bash_output.as_str())
+                        .style(tui::style::Style::default().fg(tui::style::Color::Yellow))
+                        .wrap(Wrap { trim: false }),
+                    tui::layout::Rect {
+                        x: area.x + 2,
+                        y: area.y + 2,
+                        width: area.width - 4,
+                        height: area.height - 6,
+                    },
+                );
+                let btns = Spans::from(vec![
+                    Span::styled("[Esc] Exit Bash", tui::style::Style::default().fg(tui::style::Color::Green)),
+                ]);
+                f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + area.height - 3, width: area.width - 4, height: 1 });
+            }
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
@@ -785,35 +847,71 @@ fn run_tui() -> Result<(), io::Error> {
                         },
                         _ => {}
                     }
+                } else if app.show_bash_modal {
+                    match key.code {
+                        KeyCode::Esc => {
+                            app.show_bash_modal = false;
+                            app.bash_output.clear();
+                        },
+                        _ => {}
+                    }
                 } else {
                     match key.code {
                         KeyCode::Char('q') => {
                             // Quit application
                             break;
                         }
+                        KeyCode::Tab => {
+                            if !app.properties.is_empty() {
+                                if app.container_list_focused {
+                                    app.container_list_focused = false;
+                                } else if !app.properties[app.selected_property].containers.is_empty() {
+                                    app.container_list_focused = true;
+                                    app.selected_container = 0;
+                                }
+                            }
+                        }
+                        KeyCode::BackTab => {
+                            if app.container_list_focused {
+                                app.container_list_focused = false;
+                            }
+                        }
                         KeyCode::Up => {
-                            if app.selected_property > 0 {
+                            if app.container_list_focused {
+                                if app.selected_container > 0 {
+                                    app.selected_container -= 1;
+                                }
+                            } else if app.selected_property > 0 {
                                 app.selected_property -= 1;
                             }
                         }
                         KeyCode::Down => {
-                            if app.selected_property + 1 < app.properties.len() {
+                            if app.container_list_focused {
+                                let p = &app.properties[app.selected_property];
+                                if app.selected_container + 1 < p.containers.len() {
+                                    app.selected_container += 1;
+                                }
+                            } else if app.selected_property + 1 < app.properties.len() {
                                 app.selected_property += 1;
                             }
                         }
                         KeyCode::Enter => {
-                            // Select property or open modals
-                            if app.properties.is_empty() {
-                                // No properties, do nothing
-                            } else if app.show_deployment_key_modal {
-                                // In deployment key modal, Enter saves the key
-                                // (handled above in deployment key modal section)
-                            } else if app.show_edit_modal {
-                                // In edit modal, Enter saves the name
-                                // (handled above in edit modal section)
+                            if app.container_list_focused {
+                                // Placeholder: could show container details or actions
                             } else {
-                                // Normally, Enter selects the property
-                                let _ = &app.properties[app.selected_property];
+                                // Select property or open modals
+                                if app.properties.is_empty() {
+                                    // No properties, do nothing
+                                } else if app.show_deployment_key_modal {
+                                    // In deployment key modal, Enter saves the key
+                                    // (handled above in deployment key modal section)
+                                } else if app.show_edit_modal {
+                                    // In edit modal, Enter saves the name
+                                    // (handled above in edit modal section)
+                                } else {
+                                    // Normally, Enter selects the property
+                                    let _ = &app.properties[app.selected_property];
+                                }
                             }
                         }
                         KeyCode::Char('a') => {
@@ -853,6 +951,28 @@ fn run_tui() -> Result<(), io::Error> {
                                 }
                             }
                         }
+                        KeyCode::Char('b') => {
+                            if app.container_list_focused && !app.properties.is_empty() {
+                                let p = &app.properties[app.selected_property];
+                                if !p.containers.is_empty() && app.selected_container < p.containers.len() {
+                                    let container_name = &p.containers[app.selected_container];
+                                    // Run incus exec <container> /bin/sh -c 'echo BASH PROMPT; exec /bin/sh -i -c exit'
+                                    let output = Command::new("incus")
+                                        .arg("exec")
+                                        .arg(container_name)
+                                        .arg("--")
+                                        .arg("/bin/sh")
+                                        .arg("-c")
+                                        .arg("echo BASH PROMPT; exec /bin/sh -i -c exit")
+                                        .output();
+                                    app.bash_output = match output {
+                                        Ok(out) => String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr),
+                                        Err(e) => format!("Failed to exec bash: {}", e),
+                                    };
+                                    app.show_bash_modal = true;
+                                }
+                            }
+                        },
                         _ => {}
                     }
                 }
@@ -866,26 +986,6 @@ fn run_tui() -> Result<(), io::Error> {
 
 // Update all properties with their corresponding container names
 fn update_all_properties_container_names(properties: &mut Vec<Property>) {
-    let output = Command::new("incus")
-        .arg("list")
-        .arg("--format")
-        .arg("json")
-        .output();
-    if let Ok(output) = output {
-        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-            if let Some(arr) = json.as_array() {
-                for p in properties {
-                    let mut container_names = vec![];
-                    for c in arr {
-                        let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                        let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                        if status == "Running" {
-                            container_names.push(name.to_string());
-                        }
-                    }
-                    p.containers = container_names;
-                }
-            }
-        }
-    }
+    // No filtering: keep all containers from config.json
+    // We'll handle missing containers in the UI rendering
 }
