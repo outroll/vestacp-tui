@@ -53,6 +53,8 @@ struct AppState {
     selected_container: usize,        // index of selected container when focused
     show_bash_modal: bool,            // Modal for bash prompt
     bash_output: String,              // Output of incus exec
+    show_screen_too_small_modal: bool, // New state for screen size modal
+    shown_screen_too_small_modal: bool, // Track if modal was already shown
 }
 
 impl Default for AppState {
@@ -82,6 +84,8 @@ impl Default for AppState {
             selected_container: 0,
             show_bash_modal: false,
             bash_output: String::new(),
+            show_screen_too_small_modal: false,
+            shown_screen_too_small_modal: false,
         }
     }
 }
@@ -174,6 +178,14 @@ fn run_tui() -> Result<(), io::Error> {
 
     loop {
         terminal.draw(|f| {
+            // Check terminal size and show modal if too small (only once per execution)
+            let min_width = 100;
+            let min_height = 30;
+            if (f.size().width < min_width || f.size().height < min_height) && !app.shown_screen_too_small_modal {
+                app.show_screen_too_small_modal = true;
+                app.shown_screen_too_small_modal = true;
+            }
+
             // Set the whole app background color to rgb(14, 0, 11)
             let bg_block = Block::default().style(tui::style::Style::default().bg(tui::style::Color::Rgb(14, 0, 11)));
             f.render_widget(bg_block, f.size());
@@ -678,6 +690,32 @@ fn run_tui() -> Result<(), io::Error> {
                 f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + area.height - 3, width: area.width - 4, height: 1 });
             }
 
+            // Show screen too small modal if needed
+            if app.show_screen_too_small_modal {
+                let area = tui::layout::Rect {
+                    x: f.size().width / 6,
+                    y: f.size().height / 3,
+                    width: f.size().width * 2 / 3,
+                    height: 9,
+                };
+                f.render_widget(Clear, area);
+                let modal = Block::default().borders(Borders::ALL).title("Screen Too Small");
+                f.render_widget(modal, area);
+                let msg = "Your terminal is too small to display all features.\n\nPlease resize to at least 100x30.\n\n[Enter/Esc] to continue.";
+                use tui::widgets::Wrap;
+                f.render_widget(
+                    Paragraph::new(msg)
+                        .style(tui::style::Style::default().fg(tui::style::Color::Red))
+                        .wrap(Wrap { trim: false }),
+                    tui::layout::Rect {
+                        x: area.x + 2,
+                        y: area.y + 2,
+                        width: area.width - 4,
+                        height: area.height - 4,
+                    },
+                );
+                return; // Prevent drawing rest of UI
+            }
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
@@ -1070,11 +1108,24 @@ fn run_tui() -> Result<(), io::Error> {
                                 }
                             }
                         },
-                        // ...existing code...
                         _ => {}
                     }
                 }
             }
+        }
+
+        if app.show_screen_too_small_modal {
+            if event::poll(std::time::Duration::from_millis(200))? {
+                if let Event::Key(key) = event::read()? {
+                    match key.code {
+                        KeyCode::Enter | KeyCode::Esc => {
+                            app.show_screen_too_small_modal = false;
+                        },
+                        _ => {}
+                    }
+                }
+            }
+            continue; // Skip all other input handling while modal is shown
         }
     }
 
