@@ -194,14 +194,19 @@ fn run_tui() -> Result<(), io::Error> {
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
             let menu_text = if app.container_list_focused && !app.properties.is_empty() && !app.properties[app.selected_property].containers.is_empty() {
-                let mut text = String::from("[r] Restart Container   [s] Stop Container   [t] Start Container   [Tab] Back to Properties   [q] Quit");
-                text.push_str("   [b] Bash into Container");
+                let mut text = String::from("[r] Restart   [s] Stop   [t] Start   [Tab] Back to Properties   [q] Quit");
+                text.push_str("   [b] Run Command");
                 text
             } else {
                 "[h] Help   [a] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit".to_string()
             };
+            let menu_title = if app.container_list_focused && !app.properties.is_empty() && !app.properties[app.selected_property].containers.is_empty() {
+                "Container Menu"
+            } else {
+                "Menu"
+            };
             let menu = Paragraph::new(menu_text)
-                .block(Block::default().borders(Borders::ALL).title("Menu"));
+                .block(Block::default().borders(Borders::ALL).title(menu_title));
             let menu_logo_chunks = Layout::default()
                 .direction(Direction::Horizontal)
                 .constraints([
