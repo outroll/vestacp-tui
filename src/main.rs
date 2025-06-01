@@ -194,8 +194,7 @@ fn run_tui() -> Result<(), io::Error> {
             .block(Block::default().borders(Borders::ALL).title(""))
             .alignment(tui::layout::Alignment::Center);
             let menu_text = if app.container_list_focused && !app.properties.is_empty() && !app.properties[app.selected_property].containers.is_empty() {
-                let mut text = String::from("[r] Restart Container   [s] Stop Container   [x] Delete Container   [Tab] Back to Properties   [q] Quit");
-                // Add Bash into Container menu item
+                let mut text = String::from("[r] Restart Container   [s] Stop Container   [t] Start Container   [Tab] Back to Properties   [q] Quit");
                 text.push_str("   [b] Bash into Container");
                 text
             } else {
@@ -673,6 +672,7 @@ fn run_tui() -> Result<(), io::Error> {
                 ]);
                 f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + area.height - 3, width: area.width - 4, height: 1 });
             }
+
         })?;
 
         if event::poll(std::time::Duration::from_millis(200))? {
@@ -986,6 +986,86 @@ fn run_tui() -> Result<(), io::Error> {
                                 }
                             }
                         },
+                        KeyCode::Char('r') => {
+                            if app.container_list_focused && !app.properties.is_empty() {
+                                let p = &app.properties[app.selected_property];
+                                if !p.containers.is_empty() && app.selected_container < p.containers.len() {
+                                    let container_name = &p.containers[app.selected_container];
+                                    let output = Command::new("incus")
+                                        .arg("restart")
+                                        .arg(container_name)
+                                        .output();
+                                    let (success, msg) = match output {
+                                        Ok(out) => {
+                                            let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                                            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                                            if out.status.success() {
+                                                (true, format!("Container '{}' restarted successfully.\n{}{}", container_name, stdout, stderr))
+                                            } else {
+                                                (false, format!("Failed to restart container '{}':\n{}{}", container_name, stdout, stderr))
+                                            }
+                                        },
+                                        Err(e) => (false, format!("Failed to restart container '{}': {}", container_name, e)),
+                                    };
+                                    app.container_status_output = msg;
+                                    app.show_container_status_modal = true;
+                                }
+                            }
+                        },
+                        KeyCode::Char('s') => {
+                            if app.container_list_focused && !app.properties.is_empty() {
+                                let p = &app.properties[app.selected_property];
+                                if !p.containers.is_empty() && app.selected_container < p.containers.len() {
+                                    let container_name = &p.containers[app.selected_container];
+                                    let output = Command::new("incus")
+                                        .arg("stop")
+                                        .arg(container_name)
+                                        .output();
+                                    let (success, msg) = match output {
+                                        Ok(out) => {
+                                            let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                                            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                                            if out.status.success() {
+                                                (true, format!("Container '{}' stopped successfully.\n{}{}", container_name, stdout, stderr))
+                                            } else {
+                                                (false, format!("Failed to stop container '{}':\n{}{}", container_name, stdout, stderr))
+                                            }
+                                        },
+                                        Err(e) => (false, format!("Failed to stop container '{}': {}", container_name, e)),
+                                    };
+                                    app.container_status_output = msg;
+                                    app.show_container_status_modal = true;
+                                }
+                            }
+                        },
+                        KeyCode::Char('t') => {
+                            // Start container
+                            if app.container_list_focused && !app.properties.is_empty() {
+                                let p = &app.properties[app.selected_property];
+                                if !p.containers.is_empty() && app.selected_container < p.containers.len() {
+                                    let container_name = &p.containers[app.selected_container];
+                                    let output = Command::new("incus")
+                                        .arg("start")
+                                        .arg(container_name)
+                                        .output();
+                                    let (success, msg) = match output {
+                                        Ok(out) => {
+                                            let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                                            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+                                            if out.status.success() {
+                                                (true, format!("Container '{}' started successfully.\n{}{}", container_name, stdout, stderr))
+                                            } else {
+                                                (false, format!("Failed to start container '{}':\n{}{}", container_name, stdout, stderr))
+                                            }
+                                        },
+                                        Err(e) => (false, format!("Failed to start container '{}': {}", container_name, e)),
+                                    };
+                                    app.container_status_output = msg;
+                                    app.show_container_status_modal = true;
+                                }
+                            }
+                        },
+                        // ...existing code...
                         _ => {}
                     }
                 }
