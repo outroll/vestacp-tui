@@ -1,0 +1,30 @@
+[
+  {
+    "name": "LAMP",
+    "description": "Linux, Apache, MySQL, PHP stack.",
+    "containers": ["apache", "mysql", "php"],
+    "ports": [80, 443, 3306],
+    "download_url": "https://get.vestacp.com/templates/lamp.json"
+  },
+  {
+    "name": "php8.3-nginx",
+    "description": "PHP 8.3 with Nginx web server.",
+    "containers": ["nginx", "php8.3"],
+    "ports": [80, 443],
+    "download_url": "https://get.vestacp.com/templates/php8.3-nginx.json"
+  },
+  {
+    "name": "php7.4-nginx",
+    "description": "PHP 7.4 with Nginx web server.",
+    "containers": ["nginx", "php7.4"],
+    "ports": [80, 443],
+    "download_url": "https://get.vestacp.com/templates/php7.4-nginx.json"
+  },
+  {
+    "name": "nodejs",
+    "description": "Node.js runtime environment.",
+    "containers": ["nodejs"],
+    "ports": [3000],
+    "download_url": "https://get.vestacp.com/templates/nodejs.json"
+  }
+]

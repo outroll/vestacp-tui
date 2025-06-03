@@ -68,7 +68,7 @@ impl Default for AppState {
             container_name: String::new(),
             domain_name: String::new(),
             template_idx: 0,
-            templates: vec!["ubuntu:22.04".to_string(), "alpine:3.18".to_string(), "debian:12".to_string(), "custom".to_string()],
+            templates: load_templates(),
             custom_params: String::new(),
             focus_field: 0,
             properties,
@@ -113,6 +113,25 @@ fn save_properties(properties: &[Property]) {
     obj.insert("properties".to_string(), serde_json::to_value(properties).unwrap_or_default());
     let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).unwrap();
     let _ = fs::write(path, json);
+}
+
+#[derive(Debug, Deserialize)]
+struct TemplateEntry {
+    name: String,
+    description: String,
+    containers: Vec<String>,
+    ports: Vec<u16>,
+    download_url: String,
+}
+
+fn load_templates() -> Vec<String> {
+    let path = "templates.json";
+    if let Ok(data) = fs::read_to_string(path) {
+        if let Ok(entries) = serde_json::from_str::<Vec<TemplateEntry>>(&data) {
+            return entries.into_iter().map(|t| t.name).collect();
+        }
+    }
+    vec!["ubuntu:22.04".to_string(), "alpine:3.18".to_string(), "debian:12".to_string(), "custom".to_string()]
 }
 
 fn main() {
@@ -407,7 +426,7 @@ fn run_tui() -> Result<(), io::Error> {
                     x: f.size().width / 4,
                     y: f.size().height / 4,
                     width: f.size().width / 2,
-                    height: 15,
+                    height: 17, // Increased height to fit all fields and description
                 };
                 f.render_widget(Clear, area);
                 let modal = Block::default().borders(Borders::ALL).title("Add Propety");
@@ -440,6 +459,12 @@ fn run_tui() -> Result<(), io::Error> {
                         Span::styled(&app.templates[app.template_idx], tui::style::Style::default().fg(tui::style::Color::White)),
                     ]),
                 ];
+                // Template Description (read only)
+                let template_desc = get_template_description(&app.templates[app.template_idx]);
+                fields.push(Spans::from(vec![
+                    Span::raw("  "),
+                    Span::styled(&template_desc, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
+                ]));
                 // Always show custom params field
                 fields.push(Spans::from(vec![
                     Span::styled(
@@ -550,11 +575,18 @@ fn run_tui() -> Result<(), io::Error> {
 
             // Modal for editing property name
             if app.show_edit_modal && !app.properties.is_empty() {
+                // Clamp modal height and position to fit terminal
+                let modal_height = 13.min(f.size().height as u16); // Increased height to fit all fields and description
+                let modal_y = if f.size().height > modal_height {
+                    f.size().height / 4
+                } else {
+                    0
+                };
                 let area = tui::layout::Rect {
                     x: f.size().width / 4,
-                    y: f.size().height / 4,
+                    y: modal_y,
                     width: f.size().width / 2,
-                    height: 11,
+                    height: modal_height,
                 };
                 f.render_widget(Clear, area);
                 let modal = Block::default().borders(Borders::ALL).title("Edit Property Name");
@@ -566,35 +598,51 @@ fn run_tui() -> Result<(), io::Error> {
                     Span::raw(" "),
                     Span::styled(&app.edit_name_input, tui::style::Style::default().fg(tui::style::Color::White)),
                 ]);
-                f.render_widget(Paragraph::new(name_field), tui::layout::Rect { x: area.x + 2, y: area.y + 2, width: area.width - 4, height: 1 });
+                let mut y = area.y + 2;
+                f.render_widget(Paragraph::new(name_field), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
+                y += 2;
                 // Domain (read only)
                 let domain_field = Spans::from(vec![
                     Span::styled("Domain:", tui::style::Style::default().fg(tui::style::Color::Gray)),
                     Span::raw(" "),
                     Span::styled(&p.domain, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
                 ]);
-                f.render_widget(Paragraph::new(domain_field), tui::layout::Rect { x: area.x + 2, y: area.y + 4, width: area.width - 4, height: 1 });
+                f.render_widget(Paragraph::new(domain_field), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
+                y += 2;
                 // Template (read only)
                 let template_field = Spans::from(vec![
                     Span::styled("Template:", tui::style::Style::default().fg(tui::style::Color::Gray)),
                     Span::raw(" "),
                     Span::styled(&p.template, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
                 ]);
-                f.render_widget(Paragraph::new(template_field), tui::layout::Rect { x: area.x + 2, y: area.y + 6, width: area.width - 4, height: 1 });
+                f.render_widget(Paragraph::new(template_field), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
+                y += 1;
+                // Template Description (read only)
+                let template_desc = get_template_description(&p.template);
+                let template_desc_field = Spans::from(vec![
+                    Span::styled("Description:", tui::style::Style::default().fg(tui::style::Color::Gray)),
+                    Span::raw(" "),
+                    Span::styled(&template_desc, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
+                ]);
+                f.render_widget(Paragraph::new(template_desc_field), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
+                y += 1;
                 // Custom Params (read only)
                 let params_field = Spans::from(vec![
                     Span::styled("Custom Params:", tui::style::Style::default().fg(tui::style::Color::Gray)),
                     Span::raw(" "),
                     Span::styled(&p.custom_params, tui::style::Style::default().fg(tui::style::Color::DarkGray)),
                 ]);
-                f.render_widget(Paragraph::new(params_field), tui::layout::Rect { x: area.x + 2, y: area.y + 8, width: area.width - 4, height: 1 });
-                // Save/Cancel buttons
-                let btns = Spans::from(vec![
-                    Span::styled("[Enter] Save", tui::style::Style::default().fg(tui::style::Color::Green).add_modifier(tui::style::Modifier::BOLD)),
-                    Span::raw("  "),
-                    Span::styled("[Esc] Cancel", tui::style::Style::default().fg(tui::style::Color::Red)),
-                ]);
-                f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: area.y + 9, width: area.width - 4, height: 1 });
+                f.render_widget(Paragraph::new(params_field), tui::layout::Rect { x: area.x + 2, y, width: area.width - 4, height: 1 });
+                y += 1;
+                // Save/Cancel buttons (only if fits)
+                if y + 1 < area.y + area.height {
+                    let btns = Spans::from(vec![
+                        Span::styled("[Enter] Save", tui::style::Style::default().fg(tui::style::Color::Green).add_modifier(tui::style::Modifier::BOLD)),
+                        Span::raw("  "),
+                        Span::styled("[Esc] Cancel", tui::style::Style::default().fg(tui::style::Color::Red)),
+                    ]);
+                    f.render_widget(Paragraph::new(btns), tui::layout::Rect { x: area.x + 2, y: y + 1, width: area.width - 4, height: 1 });
+                }
             }
 
             // Help modal
@@ -1137,4 +1185,19 @@ fn run_tui() -> Result<(), io::Error> {
 fn update_all_properties_container_names(properties: &mut Vec<Property>) {
     // No filtering: keep all containers from config.json
     // We'll handle missing containers in the UI rendering
+}
+
+// Helper function to get template description
+fn get_template_description(template: &str) -> String {
+    let path = "templates.json";
+    if let Ok(data) = fs::read_to_string(path) {
+        if let Ok(entries) = serde_json::from_str::<Vec<TemplateEntry>>(&data) {
+            for entry in entries {
+                if entry.name == template {
+                    return entry.description;
+                }
+            }
+        }
+    }
+    "No description available".to_string()
 }
