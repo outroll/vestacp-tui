@@ -1,0 +1,51 @@
+use std::fs;
+use crate::models::{Property, TemplateEntry};
+
+pub fn load_properties() -> Vec<Property> {
+    let path = "config.json";
+    if let Ok(data) = fs::read_to_string(path) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&data) {
+            if let Some(props) = json.get("properties") {
+                serde_json::from_value(props.clone()).unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    }
+}
+
+pub fn save_properties(properties: &[Property]) {
+    let path = "config.json";
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "properties".to_string(),
+        serde_json::to_value(properties).unwrap_or_default(),
+    );
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).unwrap();
+    let _ = fs::write(path, json);
+}
+
+pub fn load_templates() -> Vec<String> {
+    let path = "templates.json";
+    if let Ok(data) = fs::read_to_string(path) {
+        if let Ok(entries) = serde_json::from_str::<Vec<TemplateEntry>>(&data) {
+            return entries.into_iter().map(|t| t.name).collect();
+        }
+    }
+    vec![
+        "ubuntu:22.04".to_string(),
+        "alpine:3.18".to_string(),
+        "debian:12".to_string(),
+        "custom".to_string(),
+    ]
+}
+
+// Update all properties with their corresponding container names
+pub fn update_all_properties_container_names(_properties: &mut Vec<Property>) {
+    // No filtering: keep all containers from config.json
+    // We'll handle missing containers in the UI rendering
+}
