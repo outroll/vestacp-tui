@@ -1,7 +1,11 @@
+use ratatui::DefaultTerminal;
+
 use crate::config::{load_properties, load_templates, update_all_properties_container_names};
 use crate::models::Property;
+use crate::ui::handle_events;
 
-pub struct AppState {
+#[derive(Debug, Default)]
+pub struct App {
     pub show_create_modal: bool,
     pub show_delete_modal: bool,
     pub delete_input: String,
@@ -26,42 +30,51 @@ pub struct AppState {
     pub bash_output: String,                // Output of incus exec
     pub show_screen_too_small_modal: bool,  // New state for screen size modal
     pub shown_screen_too_small_modal: bool, // Track if modal was already shown
+    pub exit: bool,                         // Flag to exit the app
 }
 
-impl Default for AppState {
-    fn default() -> Self {
+impl App {
+    pub fn load() -> Self {
         let mut properties = load_properties();
         update_all_properties_container_names(&mut properties);
         Self {
-            show_create_modal: false,
-            show_delete_modal: false,
-            delete_input: String::new(),
-            container_name: String::new(),
-            domain_name: String::new(),
-            template_idx: 0,
             templates: load_templates(),
-            custom_params: String::new(),
-            focus_field: 0,
             properties,
-            selected_property: 0,
-            show_deployment_key_modal: false,
-            deployment_key_value: String::new(),
-            show_help_modal: false,
-            show_edit_modal: false,
-            edit_name_input: String::new(),
-            show_container_status_modal: false,
-            container_status_output: String::new(),
-            container_list_focused: false,
-            selected_container: 0,
-            show_bash_modal: false,
-            bash_output: String::new(),
-            show_screen_too_small_modal: false,
-            shown_screen_too_small_modal: false,
+            ..Default::default()
         }
     }
-}
 
-impl AppState {
+    pub fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+        while !self.exit {
+            terminal.draw(|frame| self.draw(frame))?;
+            self.handle_events()?;
+        }
+
+        Ok(())
+    }
+
+    fn handle_events(&mut self) -> std::io::Result<()> {
+        use crossterm::event::{self, Event};
+
+        if let Event::Key(key) = event::read()? {
+            handle_events(self, key);
+        }
+
+        // Handle screen too small modal separately
+        if self.show_screen_too_small_modal {
+            if let Event::Key(key) = event::read()? {
+                use crossterm::event::KeyCode;
+                match key.code {
+                    KeyCode::Enter | KeyCode::Esc => {
+                        self.show_screen_too_small_modal = false;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn reset_create_modal_fields(&mut self) {
         self.container_name.clear();
         self.domain_name.clear();

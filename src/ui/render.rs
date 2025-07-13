@@ -1,33 +1,38 @@
 use std::collections::HashMap;
 use std::process::Command;
 
+use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, RatatuiLogoSize, Wrap};
 
 use crate::models::Property;
 use crate::templates::get_template_description;
-use crate::ui::AppState;
+use crate::ui::App;
+use crate::ui::widgets::logo::Logo;
+use crate::ui::widgets::menu::Menu;
 
-pub fn render_ui(f: &mut Frame, app: &mut AppState) {
-    // Check terminal size and show modal if too small (only once per execution)
-    let min_width = 100;
-    let min_height = 30;
-    if (f.area().width < min_width || f.area().height < min_height)
-        && !app.shown_screen_too_small_modal
-    {
-        app.show_screen_too_small_modal = true;
-        app.shown_screen_too_small_modal = true;
+impl App {
+    pub fn draw(&mut self, f: &mut Frame) {
+        // Check terminal size and show modal if too small (only once per execution)
+        let min_width = 100;
+        let min_height = 30;
+        if (f.area().width < min_width || f.area().height < min_height)
+            && !self.shown_screen_too_small_modal
+        {
+            self.show_screen_too_small_modal = true;
+            self.shown_screen_too_small_modal = true;
+        }
+
+        // Set the whole app background color to rgb(14, 0, 11)
+        let bg_block = Block::default().style(Style::default().bg(Color::Rgb(14, 0, 11)));
+        f.render_widget(bg_block, f.area());
+
+        render_main_layout(f, self);
+        render_modals(f, self);
     }
-
-    // Set the whole app background color to rgb(14, 0, 11)
-    let bg_block = Block::default().style(Style::default().bg(Color::Rgb(14, 0, 11)));
-    f.render_widget(bg_block, f.area());
-
-    render_main_layout(f, app);
-    render_modals(f, app);
 }
 
-fn render_main_layout(f: &mut Frame, app: &AppState) {
+fn render_main_layout(f: &mut Frame, app: &App) {
     // Top menu bar and logo
     let top_chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -42,54 +47,50 @@ fn render_main_layout(f: &mut Frame, app: &AppState) {
     render_content(f, app, top_chunks[1]);
 }
 
-fn render_header(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_header(f: &mut Frame, app: &App, area: Rect) {
     // Place the logo on the left in its own box, and the menu to the right spanning the rest of the width
-    let logo = Paragraph::new(Line::from(vec![Span::styled(
-        "VestaCP Lite",
-        Style::default().add_modifier(Modifier::BOLD),
-    )]))
-    .block(Block::default().borders(Borders::ALL).title(""))
-    .alignment(Alignment::Center);
 
-    let menu_text = if app.container_list_focused
+    let menu = if app.container_list_focused
         && !app.properties.is_empty()
         && !app.properties[app.selected_property].containers.is_empty()
     {
-        let mut text = String::from(
-            "[r] Restart   [s] Stop   [t] Start   [Tab] Back to Properties   [q] Quit",
-        );
-        text.push_str("   [b] Run Command");
-        text
+        Menu {
+            title: "Container Menu",
+            content: &[
+                (KeyCode::Char('r'), "Restart"),
+                (KeyCode::Char('s'), "Stop"),
+                (KeyCode::Char('t'), "Start"),
+                (KeyCode::Tab, "Back to Properties"),
+                (KeyCode::Char('q'), "Quit"),
+                (KeyCode::Char('b'), "Run Command"),
+            ],
+        }
     } else {
-        "[h] Help   [a] Add Property   [d] Delete Property   [e] Edit Property   [q] Quit"
-            .to_string()
+        Menu {
+            title: "Menu",
+            content: &[
+                (KeyCode::Char('h'), "Help"),
+                (KeyCode::Char('a'), "Add Property"),
+                (KeyCode::Char('d'), "Delete Property"),
+                (KeyCode::Char('e'), "Edit Property"),
+                (KeyCode::Char('q'), "Quit"),
+            ],
+        }
     };
-
-    let menu_title = if app.container_list_focused
-        && !app.properties.is_empty()
-        && !app.properties[app.selected_property].containers.is_empty()
-    {
-        "Container Menu"
-    } else {
-        "Menu"
-    };
-
-    let menu =
-        Paragraph::new(menu_text).block(Block::default().borders(Borders::ALL).title(menu_title));
 
     let menu_logo_chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
             Constraint::Length(20), // Logo box width
-            Constraint::Min(0),     // Menu takes the rest
+            Constraint::Fill(1),    // Menu takes the rest
         ])
         .split(area);
 
-    f.render_widget(logo, menu_logo_chunks[0]);
-    f.render_widget(menu, menu_logo_chunks[1]);
+    f.render_widget(&Logo, menu_logo_chunks[0]);
+    f.render_widget(&menu, menu_logo_chunks[1]);
 }
 
-fn render_content(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_content(f: &mut Frame, app: &App, area: Rect) {
     // Main content (properties/containers/details)
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
@@ -100,7 +101,7 @@ fn render_content(f: &mut Frame, app: &AppState, area: Rect) {
     render_details_panel(f, app, chunks[1]);
 }
 
-fn render_properties_list(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_properties_list(f: &mut Frame, app: &App, area: Rect) {
     let property_items: Vec<ListItem> = if app.properties.is_empty() {
         vec![ListItem::new("No properties").style(Style::default().fg(Color::DarkGray))]
     } else {
@@ -126,7 +127,7 @@ fn render_properties_list(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(properties, area);
 }
 
-fn render_details_panel(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
     // Split right column into: details, containers, deployments, guide
     let right_chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -144,7 +145,7 @@ fn render_details_panel(f: &mut Frame, app: &AppState, area: Rect) {
     render_guide(f, app, right_chunks[3]);
 }
 
-fn render_property_details(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
     let details = if app.properties.is_empty() {
         Paragraph::new("No property selected.").block(
             Block::default()
@@ -166,7 +167,7 @@ fn render_property_details(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(details, area);
 }
 
-fn render_containers_list(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
     let containers = if app.properties.is_empty() {
         List::new(vec![
             ListItem::new("No property selected.").style(Style::default().fg(Color::DarkGray)),
@@ -187,7 +188,7 @@ fn render_containers_list(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(containers, area);
 }
 
-fn render_active_containers(app: &AppState, property: &Property) -> List<'static> {
+fn render_active_containers(app: &App, property: &Property) -> List<'static> {
     let output = Command::new("incus")
         .arg("list")
         .arg("--format")
@@ -306,7 +307,7 @@ fn render_active_containers(app: &AppState, property: &Property) -> List<'static
     List::new(container_items).block(Block::default().borders(Borders::ALL).title("Containers"))
 }
 
-fn render_deployments(f: &mut Frame, _app: &AppState, area: Rect) {
+fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
     // Deployments section (mockup)
     let deployments_mock = [
         ("a1b2c3d", "2025-05-28 14:32", "12.4MB"),
@@ -322,7 +323,7 @@ fn render_deployments(f: &mut Frame, _app: &AppState, area: Rect) {
     f.render_widget(deployments, area);
 }
 
-fn render_guide(f: &mut Frame, app: &AppState, area: Rect) {
+fn render_guide(f: &mut Frame, app: &App, area: Rect) {
     let guide_text = if app.properties.is_empty() {
         "[Up/Down] Navigate | [Enter] Select".to_string()
     } else {
@@ -333,7 +334,7 @@ fn render_guide(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(guide, area);
 }
 
-fn render_modals(f: &mut Frame, app: &AppState) {
+fn render_modals(f: &mut Frame, app: &App) {
     if app.show_create_modal {
         render_create_modal(f, app);
     }
@@ -360,7 +361,7 @@ fn render_modals(f: &mut Frame, app: &AppState) {
     }
 }
 
-fn render_create_modal(f: &mut Frame, app: &AppState) {
+fn render_create_modal(f: &mut Frame, app: &App) {
     let area = Rect {
         x: f.area().width / 4,
         y: f.area().height / 4,
@@ -524,7 +525,7 @@ fn render_create_modal(f: &mut Frame, app: &AppState) {
     );
 }
 
-fn render_delete_modal(f: &mut Frame, app: &AppState) {
+fn render_delete_modal(f: &mut Frame, app: &App) {
     let area = Rect {
         x: f.area().width / 4,
         y: f.area().height / 3,
@@ -597,7 +598,7 @@ fn render_delete_modal(f: &mut Frame, app: &AppState) {
     );
 }
 
-fn render_deployment_key_modal(f: &mut Frame, app: &AppState) {
+fn render_deployment_key_modal(f: &mut Frame, app: &App) {
     let area = Rect {
         x: f.area().width / 12,
         y: f.area().height / 3,
@@ -675,7 +676,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &AppState) {
     );
 }
 
-fn render_edit_modal(f: &mut Frame, app: &AppState) {
+fn render_edit_modal(f: &mut Frame, app: &App) {
     let modal_height = 13.min(f.area().height);
     let modal_y = if f.area().height > modal_height {
         f.area().height / 4
@@ -808,7 +809,7 @@ fn render_edit_modal(f: &mut Frame, app: &AppState) {
     }
 }
 
-fn render_help_modal(f: &mut Frame, _app: &AppState) {
+fn render_help_modal(f: &mut Frame, _app: &App) {
     let area = Rect {
         x: f.area().width / 6,
         y: f.area().height / 6,
@@ -846,7 +847,7 @@ fn render_help_modal(f: &mut Frame, _app: &AppState) {
     );
 }
 
-fn render_container_status_modal(f: &mut Frame, app: &AppState) {
+fn render_container_status_modal(f: &mut Frame, app: &App) {
     let area = Rect {
         x: f.area().width / 6,
         y: f.area().height / 4,
@@ -884,7 +885,7 @@ fn render_container_status_modal(f: &mut Frame, app: &AppState) {
     );
 }
 
-fn render_bash_modal(f: &mut Frame, app: &AppState) {
+fn render_bash_modal(f: &mut Frame, app: &App) {
     let area = Rect {
         x: f.area().width / 8,
         y: f.area().height / 8,
@@ -922,7 +923,7 @@ fn render_bash_modal(f: &mut Frame, app: &AppState) {
     );
 }
 
-fn render_screen_too_small_modal(f: &mut Frame, _app: &AppState) {
+fn render_screen_too_small_modal(f: &mut Frame, _app: &App) {
     let area = Rect {
         x: f.area().width / 6,
         y: f.area().height / 3,

@@ -2,14 +2,14 @@ use crossterm::event::{KeyCode, KeyEvent};
 use sha2::{Digest, Sha512};
 
 use crate::config::save_properties;
-use crate::containers::{
+use crate::container_ctrl::{
     create_container_with_output, exec_bash_in_container, restart_container, start_container,
     stop_container,
 };
 use crate::models::{ContainerConfig, Property};
-use crate::ui::AppState;
+use crate::ui::App;
 
-pub fn handle_events(app: &mut AppState, key: KeyEvent) -> bool {
+pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
         handle_container_status_modal_events(app, key)
     } else if app.show_help_modal {
@@ -31,7 +31,7 @@ pub fn handle_events(app: &mut AppState, key: KeyEvent) -> bool {
     }
 }
 
-fn handle_container_status_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_container_status_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter | KeyCode::Esc => {
             app.show_container_status_modal = false;
@@ -39,18 +39,16 @@ fn handle_container_status_modal_events(app: &mut AppState, key: KeyEvent) -> bo
         }
         _ => {}
     }
-    false
 }
 
-fn handle_help_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_help_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Char('h') | KeyCode::Esc => app.show_help_modal = false,
         _ => {}
     }
-    false
 }
 
-fn handle_create_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_create_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => app.show_create_modal = false,
         KeyCode::Tab => {
@@ -126,10 +124,9 @@ fn handle_create_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
         }
         _ => {}
     }
-    false
 }
 
-fn handle_create_property(app: &mut AppState) {
+fn handle_create_property(app: &mut App) {
     // Save property to projects.json
     let property = Property {
         name: app.container_name.clone(),
@@ -162,7 +159,7 @@ fn handle_create_property(app: &mut AppState) {
     app.show_create_modal = false;
 }
 
-fn handle_delete_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             app.show_delete_modal = false;
@@ -188,10 +185,9 @@ fn handle_delete_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
         }
         _ => {}
     }
-    false
 }
 
-fn handle_deployment_key_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_deployment_key_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter => {
             // Save the hash of the key to the property
@@ -215,10 +211,9 @@ fn handle_deployment_key_modal_events(app: &mut AppState, key: KeyEvent) -> bool
         }
         _ => {}
     }
-    false
 }
 
-fn handle_edit_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_edit_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             app.show_edit_modal = false;
@@ -243,32 +238,29 @@ fn handle_edit_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
         }
         _ => {}
     }
-    false
 }
 
-fn handle_bash_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_bash_modal_events(app: &mut App, key: KeyEvent) {
     if key.code == KeyCode::Esc {
         app.show_bash_modal = false;
         app.bash_output.clear();
     }
-    false
 }
 
-fn handle_screen_too_small_modal_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_screen_too_small_modal_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Enter | KeyCode::Esc => {
             app.show_screen_too_small_modal = false;
         }
         _ => {}
     }
-    false
 }
 
-fn handle_main_events(app: &mut AppState, key: KeyEvent) -> bool {
+fn handle_main_events(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Char('q') => {
             // Quit application
-            return true;
+            app.exit = true;
         }
         KeyCode::Tab => {
             handle_tab_navigation(app);
@@ -326,10 +318,9 @@ fn handle_main_events(app: &mut AppState, key: KeyEvent) -> bool {
         }
         _ => {}
     }
-    false
 }
 
-fn handle_tab_navigation(app: &mut AppState) {
+fn handle_tab_navigation(app: &mut App) {
     if !app.properties.is_empty() {
         if app.container_list_focused {
             app.container_list_focused = false;
@@ -340,7 +331,7 @@ fn handle_tab_navigation(app: &mut AppState) {
     }
 }
 
-fn handle_up_navigation(app: &mut AppState) {
+fn handle_up_navigation(app: &mut App) {
     if app.container_list_focused {
         if app.selected_container > 0 {
             app.selected_container -= 1;
@@ -350,7 +341,7 @@ fn handle_up_navigation(app: &mut AppState) {
     }
 }
 
-fn handle_down_navigation(app: &mut AppState) {
+fn handle_down_navigation(app: &mut App) {
     if app.container_list_focused {
         let p = &app.properties[app.selected_property];
         if app.selected_container + 1 < p.containers.len() {
@@ -361,7 +352,7 @@ fn handle_down_navigation(app: &mut AppState) {
     }
 }
 
-fn handle_enter_key(app: &AppState) {
+fn handle_enter_key(app: &App) {
     if app.container_list_focused {
         // Placeholder: could show container details or actions
     } else if !app.properties.is_empty() {
@@ -370,7 +361,7 @@ fn handle_enter_key(app: &AppState) {
     }
 }
 
-fn handle_deployment_key(app: &mut AppState) {
+fn handle_deployment_key(app: &mut App) {
     // Get deployment key
     if !app.properties.is_empty() {
         if let Some(proj) = app.properties.get(app.selected_property) {
@@ -395,7 +386,7 @@ fn handle_deployment_key(app: &mut AppState) {
     }
 }
 
-fn handle_bash_command(app: &mut AppState) {
+fn handle_bash_command(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
         let p = &app.properties[app.selected_property];
         if !p.containers.is_empty() && app.selected_container < p.containers.len() {
@@ -406,7 +397,7 @@ fn handle_bash_command(app: &mut AppState) {
     }
 }
 
-fn handle_restart_container(app: &mut AppState) {
+fn handle_restart_container(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
         let p = &app.properties[app.selected_property];
         if !p.containers.is_empty() && app.selected_container < p.containers.len() {
@@ -418,7 +409,7 @@ fn handle_restart_container(app: &mut AppState) {
     }
 }
 
-fn handle_stop_container(app: &mut AppState) {
+fn handle_stop_container(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
         let p = &app.properties[app.selected_property];
         if !p.containers.is_empty() && app.selected_container < p.containers.len() {
@@ -430,7 +421,7 @@ fn handle_stop_container(app: &mut AppState) {
     }
 }
 
-fn handle_start_container(app: &mut AppState) {
+fn handle_start_container(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
         let p = &app.properties[app.selected_property];
         if !p.containers.is_empty() && app.selected_container < p.containers.len() {
