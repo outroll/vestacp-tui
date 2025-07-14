@@ -1,7 +1,7 @@
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Block;
 
 pub struct Menu<'a, 'b, 's> {
     pub content: &'s [(KeyCode, &'a str)],
@@ -18,7 +18,7 @@ impl<'a, 'b, 's> Widget for &Menu<'a, 'b, 's> {
         let inner_area = block.inner(area);
         block.render(area, buf);
 
-        // Render all the content
+        // Render all the content in the area inside the block
         let spans_with_sizes = self.content.iter().map(|(key, action)| {
             let action_text = Text::from(Span::raw(*action).into_left_aligned_line());
             let key_text = Text::from(

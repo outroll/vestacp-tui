@@ -1,3 +1,5 @@
+use ratatui::layout::Flex;
+use ratatui::widgets::canvas::{Canvas, Circle, Line};
 use ratatui::{
     prelude::*,
     widgets::{Block, Paragraph},
@@ -10,8 +12,7 @@ impl Widget for &Logo {
     where
         Self: Sized,
     {
-        Paragraph::new("VestaCP Lite")
-            .bold()
+        Paragraph::new(Span::raw("VestaCP Lite").bold().magenta())
             .centered()
             .block(Block::bordered())
             .render(area, buf)

@@ -9,6 +9,7 @@ use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::widgets::logo::Logo;
+use crate::ui::widgets::logomark::Logomark;
 use crate::ui::widgets::menu::Menu;
 
 impl App {
@@ -78,16 +79,19 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         }
     };
 
-    let menu_logo_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(20), // Logo box width
-            Constraint::Fill(1),    // Menu takes the rest
-        ])
-        .split(area);
+    let [logo_area, menu_area] = Layout::horizontal([
+        Constraint::Length(20), // Logo box width
+        Constraint::Fill(1),    // Menu takes the rest
+    ])
+    .areas(area);
 
-    f.render_widget(&Logo, menu_logo_chunks[0]);
-    f.render_widget(&menu, menu_logo_chunks[1]);
+    f.render_widget(
+        &Logomark {
+            bg: Color::Rgb(14, 0, 11),
+        },
+        logo_area,
+    );
+    f.render_widget(&menu, menu_area);
 }
 
 fn render_content(f: &mut Frame, app: &App, area: Rect) {
