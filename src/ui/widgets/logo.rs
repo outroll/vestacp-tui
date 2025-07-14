@@ -1,5 +1,3 @@
-use ratatui::layout::Flex;
-use ratatui::widgets::canvas::{Canvas, Circle, Line};
 use ratatui::{
     prelude::*,
     widgets::{Block, Paragraph},

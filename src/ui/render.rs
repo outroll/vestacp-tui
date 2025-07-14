@@ -3,14 +3,14 @@ use std::process::Command;
 
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, RatatuiLogoSize, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::widgets::logo::Logo;
-use crate::ui::widgets::logomark::Logomark;
 use crate::ui::widgets::menu::Menu;
+use crate::ui::widgets::property_list::PropertyList;
 
 impl App {
     pub fn draw(&mut self, f: &mut Frame) {
@@ -53,8 +53,9 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
     let menu = if app.container_list_focused
         && !app.properties.is_empty()
-        && !app.properties[app.selected_property].containers.is_empty()
-    {
+        && app.selected_property.is_some_and(|selected_property| {
+            !app.properties[selected_property].containers.is_empty()
+        }) {
         Menu {
             title: "Container Menu",
             content: &[
@@ -101,29 +102,13 @@ fn render_content(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_properties_list(f: &mut Frame, app: &App, area: Rect) {
-    let property_items: Vec<ListItem> = if app.properties.is_empty() {
-        vec![ListItem::new("No properties").style(Style::default().fg(Color::DarkGray))]
-    } else {
-        app.properties
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let mut item = ListItem::new(format!("{} ({}, {})", p.name, p.domain, p.template));
-                if i == app.selected_property && !app.container_list_focused {
-                    item = item.style(
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD),
-                    );
-                }
-                item
-            })
-            .collect()
-    };
-
-    let properties =
-        List::new(property_items).block(Block::default().borders(Borders::ALL).title("Properties"));
-    f.render_widget(properties, area);
+    f.render_widget(
+        &PropertyList {
+            list: app.properties.as_slice(),
+            selected: app.selected_property.map(|i| &app.properties.as_slice()[i]),
+        },
+        area,
+    );
 }
 
 fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
@@ -145,45 +130,56 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
-    let details = if app.properties.is_empty() {
-        Paragraph::new("No property selected.").block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Property Details"),
-        )
-    } else {
-        let p = &app.properties[app.selected_property];
-        let text = format!(
-            "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
-            p.name, p.domain, p.template, p.custom_params
-        );
-        Paragraph::new(text).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Property Details"),
-        )
-    };
+    let details = match (app.properties.is_empty(), app.selected_property) {
+        (true, _) | (false, None) => Paragraph::new("Select a property to view details.").dim(),
+        (false, Some(selected)) if selected >= app.properties.len() => {
+            Paragraph::new("Invalid property selection.").red()
+        }
+        (false, Some(selected_property)) => {
+            let p = &app.properties[selected_property];
+            let text = format!(
+                "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
+                p.name, p.domain, p.template, p.custom_params
+            );
+            Paragraph::new(text).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("Property Details"),
+            )
+        }
+    }
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title("Property Details"),
+    );
     f.render_widget(details, area);
 }
 
 fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
-    let containers = if app.properties.is_empty() {
-        List::new(vec![
-            ListItem::new("No property selected.").style(Style::default().fg(Color::DarkGray)),
-        ])
-        .block(Block::default().borders(Borders::ALL).title("Containers"))
-    } else {
-        let p = &app.properties[app.selected_property];
-        if p.containers.is_empty() {
-            List::new(vec![
-                ListItem::new("No active containers for this property.")
-                    .style(Style::default().fg(Color::DarkGray)),
-            ])
-            .block(Block::default().borders(Borders::ALL).title("Containers"))
-        } else {
-            render_active_containers(app, p)
+    let containers = match (
+        app.properties.is_empty(),
+        app.selected_property,
+        app.selected_container,
+    ) {
+        (true, _, _) | (false, None, _) => {
+            List::new(["Select a property to view containers."]).dim()
         }
-    };
+        (false, Some(selected), _) if selected >= app.properties.len() => {
+            List::new(["Invalid property selection."]).red()
+        }
+        (false, Some(selected_property), selected_container)
+            if selected_container > app.properties[selected_property].containers.len() =>
+        {
+            List::new(["Invalid container selection."]).red()
+        }
+        (false, Some(selected_property), _) => {
+            let property = &app.properties[selected_property];
+            render_active_containers(app, property)
+        }
+    }
+    .block(Block::bordered().title_top("Containers"));
+
     f.render_widget(containers, area);
 }
 
@@ -333,7 +329,7 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(guide, area);
 }
 
-fn render_modals(f: &mut Frame, app: &App) {
+fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_create_modal {
         render_create_modal(f, app);
     }
@@ -524,7 +520,16 @@ fn render_create_modal(f: &mut Frame, app: &App) {
     );
 }
 
-fn render_delete_modal(f: &mut Frame, app: &App) {
+fn render_delete_modal(f: &mut Frame, app: &mut App) {
+    let Some(selected_property) = app.selected_property else {
+        // No property selected, do not show modal
+        app.show_delete_modal = false;
+        return;
+    };
+    if app.properties.is_empty() {
+        app.show_delete_modal = false;
+        return;
+    }
     let area = Rect {
         x: f.area().width / 4,
         y: f.area().height / 3,
@@ -532,12 +537,10 @@ fn render_delete_modal(f: &mut Frame, app: &App) {
         height: 10,
     };
     f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Delete Property");
+    let modal = Block::bordered().title("Delete Property");
     f.render_widget(modal, area);
 
-    let p = &app.properties[app.selected_property];
+    let p = &app.properties[selected_property];
     let msg = format!("Type the domain '{}' to confirm deletion:", p.domain);
     f.render_widget(
         Paragraph::new(msg),
@@ -675,7 +678,17 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
     );
 }
 
-fn render_edit_modal(f: &mut Frame, app: &App) {
+fn render_edit_modal(f: &mut Frame, app: &mut App) {
+    let Some(selected_property) = app.selected_property else {
+        // No property selected, do not show modal
+        app.show_edit_modal = false;
+        return;
+    };
+    if app.properties.is_empty() {
+        app.show_edit_modal = false;
+        return;
+    }
+
     let modal_height = 13.min(f.area().height);
     let modal_y = if f.area().height > modal_height {
         f.area().height / 4
@@ -694,7 +707,7 @@ fn render_edit_modal(f: &mut Frame, app: &App) {
         .title("Edit Property Name");
     f.render_widget(modal, area);
 
-    let p = &app.properties[app.selected_property];
+    let p = &app.properties[selected_property];
 
     // Name (editable)
     let name_field = vec![

@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -17,6 +19,12 @@ pub struct Property {
     pub custom_params: String,
     pub containers: Vec<String>,        // Only container names
     pub deployment_key: Option<String>, // New field for deployment key
+}
+
+impl Display for Property {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({}, {})", self.name, self.domain, self.template)
+    }
 }
 
 #[derive(Debug, Deserialize)]
