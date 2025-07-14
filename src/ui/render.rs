@@ -85,12 +85,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
     ])
     .areas(area);
 
-    f.render_widget(
-        &Logomark {
-            bg: Color::Rgb(14, 0, 11),
-        },
-        logo_area,
-    );
+    f.render_widget(&Logo, logo_area);
     f.render_widget(&menu, menu_area);
 }
 

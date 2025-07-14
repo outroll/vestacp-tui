@@ -20,25 +20,23 @@ impl<'a, 'b, 's> Widget for &Menu<'a, 'b, 's> {
 
         // Render all the content in the area inside the block
         let spans_with_sizes = self.content.iter().map(|(key, action)| {
-            let action_text = Text::from(Span::raw(*action).into_left_aligned_line());
-            let key_text = Text::from(
-                Span::raw(format!("[{key}]"))
-                    .bold()
-                    .into_right_aligned_line(),
-            );
+            let key_text = Text::from(Line::from_iter([
+                Span::raw("[").magenta(),
+                Span::raw(key.to_string()),
+                Span::raw("]").magenta(),
+                Span::raw(*action),
+            ]))
+            .bold();
 
-            let content_sizes = [key_text.to_string().len(), action_text.to_string().len()];
-            let combined_texts = [key_text, action_text];
+            let content_size = key_text.to_string().len();
 
-            (combined_texts, content_sizes)
+            (key_text, content_size)
         });
 
-        let content_sizes = spans_with_sizes
-            .clone()
-            .flat_map(|(_, sizes)| sizes.into_iter().map(|size| size as u16));
-        let combined_texts = spans_with_sizes.flat_map(|(texts, _)| texts);
+        let content_sizes = spans_with_sizes.clone().map(|(_, sizes)| sizes as u16);
+        let combined_texts = spans_with_sizes.map(|(texts, _)| texts);
 
-        let layout_iter = Layout::horizontal(Constraint::from_mins(content_sizes))
+        let layout_iter = Layout::horizontal(Constraint::from_lengths(content_sizes))
             .flex(Flex::SpaceBetween)
             .split(inner_area);
 
