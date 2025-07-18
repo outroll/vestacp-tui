@@ -8,6 +8,8 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
+use crate::ui::app::Focus;
+use crate::ui::app::modal::{Help, Modal};
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
 use crate::ui::widgets::property_list::PropertyList;
@@ -25,15 +27,15 @@ impl App {
         }
 
         // Set the whole app background color to rgb(14, 0, 11)
-        let bg_block = Block::default().style(Style::default().bg(Color::Rgb(14, 0, 11)));
-        f.render_widget(bg_block, f.area());
+        // let bg_block = Block::default().style(Style::default().bg(Color::Rgb(14, 0, 11)));
+        // f.render_widget(bg_block, f.area());
 
         render_main_layout(f, self);
         render_modals(f, self);
     }
 }
 
-fn render_main_layout(f: &mut Frame, app: &App) {
+fn render_main_layout(f: &mut Frame, app: &mut App) {
     // Top menu bar and logo
     let top_chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -53,9 +55,12 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
     let menu = if app.container_list_focused
         && !app.properties.is_empty()
-        && app.selected_property.is_some_and(|selected_property| {
-            !app.properties[selected_property].containers.is_empty()
-        }) {
+        && app
+            .property_list_state
+            .selected()
+            .is_some_and(|selected_property| {
+                !app.properties[selected_property].containers.is_empty()
+            }) {
         Menu {
             title: "Container Menu",
             content: &[
@@ -90,7 +95,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(&menu, menu_area);
 }
 
-fn render_content(f: &mut Frame, app: &App, area: Rect) {
+fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     // Main content (properties/containers/details)
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
@@ -101,13 +106,13 @@ fn render_content(f: &mut Frame, app: &App, area: Rect) {
     render_details_panel(f, app, chunks[1]);
 }
 
-fn render_properties_list(f: &mut Frame, app: &App, area: Rect) {
-    f.render_widget(
+fn render_properties_list(f: &mut Frame, app: &mut App, area: Rect) {
+    f.render_stateful_widget(
         &PropertyList {
             list: app.properties.as_slice(),
-            selected: app.selected_property.map(|i| &app.properties.as_slice()[i]),
         },
         area,
+        &mut app.property_list_state,
     );
 }
 
@@ -130,7 +135,10 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
-    let details = match (app.properties.is_empty(), app.selected_property) {
+    let details = match (
+        app.properties.is_empty(),
+        app.property_list_state.selected(),
+    ) {
         (true, _) | (false, None) => Paragraph::new("Select a property to view details.").dim(),
         (false, Some(selected)) if selected >= app.properties.len() => {
             Paragraph::new("Invalid property selection.").red()
@@ -159,7 +167,7 @@ fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
 fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
     let containers = match (
         app.properties.is_empty(),
-        app.selected_property,
+        app.property_list_state.selected(),
         app.selected_container,
     ) {
         (true, _, _) | (false, None, _) => {
@@ -342,7 +350,7 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_edit_modal && !app.properties.is_empty() {
         render_edit_modal(f, app);
     }
-    if app.show_help_modal {
+    if let Focus::Modal(Modal::Help) = app.focus {
         render_help_modal(f, app);
     }
     if app.show_container_status_modal {
@@ -521,7 +529,7 @@ fn render_create_modal(f: &mut Frame, app: &App) {
 }
 
 fn render_delete_modal(f: &mut Frame, app: &mut App) {
-    let Some(selected_property) = app.selected_property else {
+    let Some(selected_property) = app.property_list_state.selected() else {
         // No property selected, do not show modal
         app.show_delete_modal = false;
         return;
@@ -679,7 +687,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
 }
 
 fn render_edit_modal(f: &mut Frame, app: &mut App) {
-    let Some(selected_property) = app.selected_property else {
+    let Some(selected_property) = app.property_list_state.selected() else {
         // No property selected, do not show modal
         app.show_edit_modal = false;
         return;
@@ -822,41 +830,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
 }
 
 fn render_help_modal(f: &mut Frame, _app: &App) {
-    let area = Rect {
-        x: f.area().width / 6,
-        y: f.area().height / 6,
-        width: f.area().width * 2 / 3,
-        height: f.area().height * 2 / 3,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default().borders(Borders::ALL).title("Help");
-    f.render_widget(modal, area);
-
-    let help_lines = vec![
-        Line::raw("VestaCP Lite Help Menu"),
-        Line::raw(""),
-        Line::raw("[h] Show/Hide this help"),
-        Line::raw("[a] Add Property"),
-        Line::raw("[d] Delete Property"),
-        Line::raw("[e] Edit Property Name"),
-        Line::raw("[k] Get Deployment Key"),
-        Line::raw("[q] Quit"),
-        Line::raw("[Up/Down] Navigate"),
-        Line::raw("[Enter] Select/Confirm"),
-        Line::raw("[Esc] Cancel/Close Modal"),
-    ];
-    let help = Paragraph::new(help_lines)
-        .block(Block::default())
-        .alignment(Alignment::Left);
-    f.render_widget(
-        help,
-        Rect {
-            x: area.x + 2,
-            y: area.y + 2,
-            width: area.width - 4,
-            height: area.height - 4,
-        },
-    );
+    f.render_widget(&Help {}, f.area());
 }
 
 fn render_container_status_modal(f: &mut Frame, app: &App) {

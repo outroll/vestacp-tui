@@ -1,11 +1,24 @@
 use ratatui::DefaultTerminal;
+use ratatui::widgets::ListState;
 
 use crate::config::{load_properties, load_templates, update_all_properties_container_names};
 use crate::models::Property;
 use crate::ui::handle_events;
 
+pub mod modal;
+use modal::Modal;
+
+#[derive(Debug, Default)]
+pub enum Focus {
+    #[default]
+    Properties,
+    Containers,
+    Modal(Modal),
+}
+
 #[derive(Debug, Default)]
 pub struct App {
+    pub focus: Focus,
     pub show_create_modal: bool,
     pub show_delete_modal: bool,
     pub delete_input: String,
@@ -16,21 +29,20 @@ pub struct App {
     pub custom_params: String,
     pub focus_field: usize, // 0: name, 1: domain, 2: template, 3: params, 4: create btn
     pub properties: Vec<Property>,
-    pub selected_property: Option<usize>, // index of selected property
-    pub show_deployment_key_modal: bool,  // New modal state
-    pub deployment_key_value: String,     // Holds the generated key for modal
-    pub show_help_modal: bool,            // Help modal state
-    pub show_edit_modal: bool,            // Edit modal state
-    pub edit_name_input: String,          // Input for editing name
-    pub show_container_status_modal: bool, // Modal for container creation status
-    pub container_status_output: String,  // Output of container creation
-    pub container_list_focused: bool,     // True if containers list is focused
-    pub selected_container: usize,        // Index of selected container when focused
-    pub show_bash_modal: bool,            // Modal for bash prompt
-    pub bash_output: String,              // Output of incus exec
-    pub show_screen_too_small_modal: bool, // New state for screen size modal
+    pub property_list_state: ListState,
+    pub show_deployment_key_modal: bool,    // New modal state
+    pub deployment_key_value: String,       // Holds the generated key for modal
+    pub show_edit_modal: bool,              // Edit modal state
+    pub edit_name_input: String,            // Input for editing name
+    pub show_container_status_modal: bool,  // Modal for container creation status
+    pub container_status_output: String,    // Output of container creation
+    pub container_list_focused: bool,       // True if containers list is focused
+    pub selected_container: usize,          // Index of selected container when focused
+    pub show_bash_modal: bool,              // Modal for bash prompt
+    pub bash_output: String,                // Output of incus exec
+    pub show_screen_too_small_modal: bool,  // New state for screen size modal
     pub shown_screen_too_small_modal: bool, // Track if modal was already shown
-    pub exit: bool,                       // Flag to exit the app
+    pub exit: bool,                         // Flag to exit the app
 }
 
 impl App {
@@ -39,7 +51,7 @@ impl App {
         update_all_properties_container_names(&mut properties);
         Self {
             templates: load_templates(),
-            selected_property: if properties.is_empty() { None } else { Some(0) },
+            property_list_state: ListState::default(),
             properties,
             ..Default::default()
         }
@@ -88,7 +100,6 @@ impl App {
         self.show_create_modal
             || self.show_delete_modal
             || self.show_deployment_key_modal
-            || self.show_help_modal
             || self.show_edit_modal
             || self.show_container_status_modal
             || self.show_bash_modal
@@ -99,7 +110,6 @@ impl App {
         self.show_create_modal = false;
         self.show_delete_modal = false;
         self.show_deployment_key_modal = false;
-        self.show_help_modal = false;
         self.show_edit_modal = false;
         self.show_container_status_modal = false;
         self.show_bash_modal = false;

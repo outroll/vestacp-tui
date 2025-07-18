@@ -1,36 +1,27 @@
 use ratatui::{
     prelude::*,
-    widgets::{Block, List},
+    widgets::{Block, HighlightSpacing, List, ListState},
 };
 
 use crate::models::Property;
 
 pub struct PropertyList<'s> {
     pub list: &'s [Property],
-    pub selected: Option<&'s Property>,
 }
 
-impl<'s> Widget for &PropertyList<'s> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let iter: Box<dyn Iterator<Item = _>> = if self.list.is_empty() {
-            Box::new([Span::raw("No properties").dim()].into_iter())
-        } else {
-            Box::new(self.list.iter().map(|i| {
-                let style = if let Some(selected) = self.selected
-                    && std::ptr::eq(selected, i)
-                {
-                    Style::default().fg(Color::Yellow).bold()
-                } else {
-                    Style::default()
-                };
-                Span::styled(i.to_string(), style)
-            }))
-        };
+impl<'s> StatefulWidget for &PropertyList<'s> {
+    type State = ListState;
 
-        Widget::render(
-            List::from_iter(iter).block(Block::bordered().title_top("Properties")),
+    fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        StatefulWidget::render(
+            List::from_iter(self.list.iter().map(ToString::to_string))
+                .block(Block::bordered().title_top("Properties"))
+                .highlight_symbol(">")
+                .highlight_spacing(HighlightSpacing::Always)
+                .highlight_style(Style::default().fg(Color::Yellow).bold()),
             area,
             buf,
+            state,
         );
     }
 }
