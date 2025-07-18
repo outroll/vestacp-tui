@@ -54,14 +54,15 @@ impl Widget for &Logomark {
                 }
 
                 // Filled triangle inside the bottom half of the diamond
-                let margin = 0.35;
+                let margin = 0.25;
                 let top_left = (margin, 0.5);
                 let top_right = (1.0 - margin, 0.5);
                 let bottom = (0.5, margin);
 
                 // Fill the triangle by drawing horizontal lines between edges
                 // Simple scanline fill between edges
-                let steps = square_area.height / 2;
+                // Times 6 because it uses sixels
+                let steps = (square_area.height / 2) * 6;
                 for i in 0..=steps {
                     let t = i as f64 / steps as f64;
                     let y = top_left.1 - t * (top_left.1 - bottom.1);
