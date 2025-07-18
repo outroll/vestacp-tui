@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent};
 use rand::distr::Alphanumeric;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use sha2::{Digest, Sha512};
 
 use crate::config::save_properties;
@@ -10,15 +10,19 @@ use crate::container_ctrl::{
 use crate::models::{ContainerConfig, Property};
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::Modal;
+use crate::ui::app::modal::{CreateProperty, Help, Modal};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
         handle_container_status_modal_events(app, key)
-    } else if let Focus::Modal(Modal::Help) = app.focus {
+    } else if let Focus::Modal(Modal::Help(_)) = app.focus {
         handle_help_modal_events(app, key)
-    } else if app.show_create_modal {
-        handle_create_modal_events(app, key)
+    } else if let Focus::Modal(Modal::CreateProperty(modal)) = &mut app.focus {
+        // Handle create modal events
+        let should_quit = modal.handle_event(key);
+        if should_quit {
+            app.focus = Focus::Properties;
+        }
     } else if app.show_delete_modal && !app.properties.is_empty() {
         handle_delete_modal_events(app, key)
     } else if app.show_deployment_key_modal {
@@ -49,117 +53,6 @@ fn handle_help_modal_events(app: &mut App, key: KeyEvent) {
         KeyCode::Char('h' | 'q') | KeyCode::Esc => app.focus = Focus::Properties,
         _ => {}
     }
-}
-
-fn handle_create_modal_events(app: &mut App, key: KeyEvent) {
-    match key.code {
-        KeyCode::Esc => app.show_create_modal = false,
-        KeyCode::Tab => {
-            let max_field = if app.templates[app.template_idx] == "custom" {
-                6
-            } else {
-                5
-            };
-            app.focus_field = (app.focus_field + 1) % max_field;
-        }
-        KeyCode::BackTab => {
-            let max_field = if app.templates[app.template_idx] == "custom" {
-                6
-            } else {
-                5
-            };
-            app.focus_field = (app.focus_field + max_field - 1) % max_field;
-        }
-        KeyCode::Up => {
-            if app.focus_field == 2 && app.template_idx > 0 {
-                app.template_idx -= 1;
-            }
-        }
-        KeyCode::Down => {
-            if app.focus_field == 2 && app.template_idx + 1 < app.templates.len() {
-                app.template_idx += 1;
-            }
-        }
-        KeyCode::Char(c) => {
-            match app.focus_field {
-                0 => app.container_name.push(c),
-                1 => app.domain_name.push(c),
-                2 => {} // Template is changed with Up/Down
-                3 => {
-                    app.custom_params.push(c);
-                    // If any text is added, set template to custom
-                    if !app.custom_params.is_empty() {
-                        let custom_idx = app
-                            .templates
-                            .iter()
-                            .position(|t| t == "custom")
-                            .unwrap_or(app.templates.len() - 1);
-                        app.template_idx = custom_idx;
-                    }
-                }
-                _ => {}
-            }
-        }
-        KeyCode::Backspace => {
-            match app.focus_field {
-                0 => {
-                    app.container_name.pop();
-                }
-                1 => {
-                    app.domain_name.pop();
-                }
-                2 => {}
-                3 => {
-                    app.custom_params.pop();
-                    // If text is removed and now empty, optionally reset template (not required by user)
-                }
-                _ => {}
-            }
-        }
-        KeyCode::Enter => {
-            if app.focus_field == 4 {
-                handle_create_property(app);
-            } else if app.focus_field == 5 {
-                // Cancel button
-                app.show_create_modal = false;
-                app.reset_create_modal_fields();
-            }
-        }
-        _ => {}
-    }
-}
-
-fn handle_create_property(app: &mut App) {
-    // Save property to projects.json
-    let property = Property {
-        name: app.container_name.clone(),
-        domain: app.domain_name.clone(),
-        template: app.templates[app.template_idx].clone(),
-        custom_params: app.custom_params.clone(),
-        containers: vec![],
-        deployment_key: None,
-    };
-
-    // Create container and capture output
-    let cfg = ContainerConfig {
-        name: app.container_name.clone(),
-        image: app.templates[app.template_idx].clone(),
-        project: None,
-    };
-
-    let (out, err) = create_container_with_output(&cfg, "incus");
-    app.container_status_output = if err.trim().is_empty() {
-        out
-    } else {
-        format!("{out}\n{err}")
-    };
-    app.show_container_status_modal = true;
-    app.properties.push(property);
-    save_properties(&app.properties);
-
-    // Reset modal fields
-    app.reset_create_modal_fields();
-    app.show_create_modal = false;
 }
 
 fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
@@ -295,8 +188,7 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_enter_key(app);
         }
         KeyCode::Char('a') => {
-            // Add property (open create modal)
-            app.show_create_modal = true;
+            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty::default()));
         }
         KeyCode::Char('d') => {
             // Delete property (open delete modal)
@@ -309,7 +201,7 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_e_key(app);
         }
         KeyCode::Char('h') => {
-            app.focus = Focus::Modal(Modal::Help);
+            app.focus = Focus::Modal(Modal::Help(Help));
         }
         KeyCode::Char('k') => {
             handle_deployment_key(app);

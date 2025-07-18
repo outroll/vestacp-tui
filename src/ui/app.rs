@@ -1,8 +1,13 @@
 use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::widgets::ListState;
 
-use crate::config::{load_properties, load_templates, update_all_properties_container_names};
-use crate::models::Property;
+use crate::config::{
+    load_properties, load_templates, save_properties, update_all_properties_container_names,
+};
+use crate::container_ctrl::create_container_with_output;
+use crate::models::{ContainerConfig, Property};
+use crate::ui::app::modal::CreateProperty;
 use crate::ui::handle_events;
 
 pub mod modal;
@@ -19,17 +24,13 @@ pub enum Focus {
 #[derive(Debug, Default)]
 pub struct App {
     pub focus: Focus,
-    pub show_create_modal: bool,
     pub show_delete_modal: bool,
     pub delete_input: String,
-    pub container_name: String,
-    pub domain_name: String,
-    pub template_idx: usize,
     pub templates: Vec<String>,
-    pub custom_params: String,
-    pub focus_field: usize, // 0: name, 1: domain, 2: template, 3: params, 4: create btn
     pub properties: Vec<Property>,
     pub property_list_state: ListState,
+    pub property_create_state: ListState,
+
     pub show_deployment_key_modal: bool,    // New modal state
     pub deployment_key_value: String,       // Holds the generated key for modal
     pub show_edit_modal: bool,              // Edit modal state
@@ -67,7 +68,7 @@ impl App {
     }
 
     fn handle_events(&mut self) -> std::io::Result<()> {
-        use crossterm::event::{self, Event};
+        use ratatui::crossterm::event::{self, Event};
 
         if let Event::Key(key) = event::read()? {
             handle_events(self, key);
@@ -76,7 +77,6 @@ impl App {
         // Handle screen too small modal separately
         if self.show_screen_too_small_modal {
             if let Event::Key(key) = event::read()? {
-                use crossterm::event::KeyCode;
                 match key.code {
                     KeyCode::Enter | KeyCode::Esc => {
                         self.show_screen_too_small_modal = false;
@@ -88,31 +88,28 @@ impl App {
         Ok(())
     }
 
-    pub fn reset_create_modal_fields(&mut self) {
-        self.container_name.clear();
-        self.domain_name.clear();
-        self.template_idx = 0;
-        self.custom_params.clear();
-        self.focus_field = 0;
-    }
+    fn finish_create_property(&mut self) {
+        // move out of focus, avoid cloning
+        let focus = std::mem::take(&mut self.focus);
+        if let Focus::Modal(Modal::CreateProperty(CreateProperty { property, .. })) = focus {
+            // Save property to projects.json
 
-    pub fn is_any_modal_open(&self) -> bool {
-        self.show_create_modal
-            || self.show_delete_modal
-            || self.show_deployment_key_modal
-            || self.show_edit_modal
-            || self.show_container_status_modal
-            || self.show_bash_modal
-            || self.show_screen_too_small_modal
-    }
+            // Create container and capture output
+            let cfg = ContainerConfig {
+                name: property.name.clone(),
+                image: property.template.clone(),
+                project: None,
+            };
 
-    pub fn close_all_modals(&mut self) {
-        self.show_create_modal = false;
-        self.show_delete_modal = false;
-        self.show_deployment_key_modal = false;
-        self.show_edit_modal = false;
-        self.show_container_status_modal = false;
-        self.show_bash_modal = false;
-        self.show_screen_too_small_modal = false;
+            let (out, err) = create_container_with_output(&cfg, "incus");
+            self.container_status_output = if err.trim().is_empty() {
+                out
+            } else {
+                format!("{out}\n{err}")
+            };
+            self.show_container_status_modal = true;
+            self.properties.push(property);
+            save_properties(&self.properties);
+        }
     }
 }

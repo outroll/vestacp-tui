@@ -3,13 +3,13 @@ use std::process::Command;
 
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{Help, Modal};
+use crate::ui::app::modal::{CreateProperty, Help, Modal};
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
 use crate::ui::widgets::property_list::PropertyList;
@@ -338,8 +338,8 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_modals(f: &mut Frame, app: &mut App) {
-    if app.show_create_modal {
-        render_create_modal(f, app);
+    if let Focus::Modal(Modal::CreateProperty(cp)) = &mut app.focus {
+        f.render_widget(cp, f.area());
     }
     if app.show_delete_modal && !app.properties.is_empty() {
         render_delete_modal(f, app);
@@ -350,7 +350,7 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_edit_modal && !app.properties.is_empty() {
         render_edit_modal(f, app);
     }
-    if let Focus::Modal(Modal::Help) = app.focus {
+    if let Focus::Modal(Modal::Help(_)) = app.focus {
         render_help_modal(f, app);
     }
     if app.show_container_status_modal {
@@ -362,170 +362,6 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_screen_too_small_modal {
         render_screen_too_small_modal(f, app);
     }
-}
-
-fn render_create_modal(f: &mut Frame, app: &App) {
-    let area = Rect {
-        x: f.area().width / 4,
-        y: f.area().height / 4,
-        width: f.area().width / 2,
-        height: 17,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default().borders(Borders::ALL).title("Add Property");
-    f.render_widget(modal, area);
-
-    let mut fields: Vec<Vec<Line>> = vec![
-        vec![
-            Line::styled(
-                if app.focus_field == 0 {
-                    "▶ Name:"
-                } else {
-                    "  Name:"
-                },
-                if app.focus_field == 0 {
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Gray)
-                },
-            ),
-            Line::raw(" "),
-            Line::styled(
-                app.container_name.clone(),
-                Style::default().fg(Color::White),
-            ),
-        ],
-        vec![
-            Line::styled(
-                if app.focus_field == 1 {
-                    "▶ Domain:"
-                } else {
-                    "  Domain:"
-                },
-                if app.focus_field == 1 {
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Gray)
-                },
-            ),
-            Line::raw(" "),
-            Line::styled(&app.domain_name, Style::default().fg(Color::White)),
-        ],
-        vec![
-            Line::styled(
-                if app.focus_field == 2 {
-                    "▶ Template:"
-                } else {
-                    "  Template:"
-                },
-                if app.focus_field == 2 {
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Gray)
-                },
-            ),
-            Line::raw(" "),
-            Line::styled(
-                &app.templates[app.template_idx],
-                Style::default().fg(Color::White),
-            ),
-        ],
-    ];
-
-    // Template Description (read only)
-    let template_desc = get_template_description(&app.templates[app.template_idx]);
-    fields.push(vec![
-        Line::raw("  "),
-        Line::styled(&template_desc, Style::default().fg(Color::DarkGray)),
-    ]);
-
-    // Always show custom params field
-    fields.push(vec![Line::styled(
-        if app.focus_field == 3 {
-            "▶ Custom Template:"
-        } else {
-            "  Custom Template:"
-        },
-        if app.focus_field == 3 {
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::Gray)
-        },
-    )]);
-    fields.push(vec![Line::styled(
-        &app.custom_params,
-        Style::default().fg(Color::White),
-    )]);
-
-    let mut y = area.y + 2;
-    for line in fields.into_iter() {
-        f.render_widget(
-            Paragraph::new(line),
-            Rect {
-                x: area.x + 2,
-                y,
-                width: area.width - 4,
-                height: 1,
-            },
-        );
-        y += 2;
-    }
-
-    // Create and Cancel buttons
-    let create_btn = Paragraph::new(Line::styled(
-        if app.focus_field == 4 {
-            "▶ [Create]"
-        } else {
-            "  [Create]"
-        },
-        if app.focus_field == 4 {
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::Gray)
-        },
-    ));
-    let cancel_btn = Paragraph::new(Line::styled(
-        if app.focus_field == 5 {
-            "▶ [Cancel]"
-        } else {
-            "  [Cancel]"
-        },
-        if app.focus_field == 5 {
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::Gray)
-        },
-    ));
-    f.render_widget(
-        create_btn,
-        Rect {
-            x: area.x + 2,
-            y,
-            width: 16,
-            height: 1,
-        },
-    );
-    f.render_widget(
-        cancel_btn,
-        Rect {
-            x: area.x + 20,
-            y,
-            width: 16,
-            height: 1,
-        },
-    );
 }
 
 fn render_delete_modal(f: &mut Frame, app: &mut App) {

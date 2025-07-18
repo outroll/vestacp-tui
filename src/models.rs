@@ -11,7 +11,7 @@ pub struct ContainerConfig {
     // Add more fields as needed
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct Property {
     pub name: String,
     pub domain: String,

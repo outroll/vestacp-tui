@@ -2,6 +2,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 
+#[derive(Debug)]
 pub struct Help;
 impl Widget for &Help {
     fn render(self, area: Rect, buf: &mut Buffer)
