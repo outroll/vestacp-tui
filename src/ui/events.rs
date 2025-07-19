@@ -4,13 +4,11 @@ use sha2::{Digest, Sha512};
 
 use crate::config::save_properties;
 use crate::container_ctrl::{
-    create_container_with_output, exec_bash_in_container, restart_container, start_container,
-    stop_container,
+    exec_bash_in_container, restart_container, start_container, stop_container,
 };
-use crate::models::{ContainerConfig, Property};
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{CreateProperty, Help, Modal};
+use crate::ui::app::modal::{CreateProperty, Cursor, Help, Modal};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
@@ -19,7 +17,10 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
         handle_help_modal_events(app, key)
     } else if let Focus::Modal(Modal::CreateProperty(modal)) = &mut app.focus {
         // Handle create modal events
-        let should_quit = modal.handle_event(key);
+        let (should_quit, should_create) = modal.handle_event(key);
+        if should_create {
+            app.finish_create_property();
+        }
         if should_quit {
             app.focus = Focus::Properties;
         }
@@ -188,7 +189,10 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_enter_key(app);
         }
         KeyCode::Char('a') => {
-            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty::default()));
+            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty {
+                available_templates: Cursor::new(app.templates.clone()),
+                ..Default::default()
+            }));
         }
         KeyCode::Char('d') => {
             // Delete property (open delete modal)

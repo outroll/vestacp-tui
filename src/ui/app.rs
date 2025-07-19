@@ -6,7 +6,7 @@ use crate::config::{
     load_properties, load_templates, save_properties, update_all_properties_container_names,
 };
 use crate::container_ctrl::create_container_with_output;
-use crate::models::{ContainerConfig, Property};
+use crate::models::{ContainerConfig, Property, TemplateEntry};
 use crate::ui::app::modal::CreateProperty;
 use crate::ui::handle_events;
 
@@ -26,7 +26,7 @@ pub struct App {
     pub focus: Focus,
     pub show_delete_modal: bool,
     pub delete_input: String,
-    pub templates: Vec<String>,
+    pub templates: Vec<TemplateEntry>,
     pub properties: Vec<Property>,
     pub property_list_state: ListState,
     pub property_create_state: ListState,
@@ -88,7 +88,7 @@ impl App {
         Ok(())
     }
 
-    fn finish_create_property(&mut self) {
+    pub fn finish_create_property(&mut self) {
         // move out of focus, avoid cloning
         let focus = std::mem::take(&mut self.focus);
         if let Focus::Modal(Modal::CreateProperty(CreateProperty { property, .. })) = focus {

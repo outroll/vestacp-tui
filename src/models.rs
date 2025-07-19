@@ -27,7 +27,7 @@ impl Display for Property {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct TemplateEntry {
     pub name: String,
     pub description: String,

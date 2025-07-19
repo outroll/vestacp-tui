@@ -3,13 +3,13 @@ use std::process::Command;
 
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 
 use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{CreateProperty, Help, Modal};
+use crate::ui::app::modal::{Help, Modal};
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
 use crate::ui::widgets::property_list::PropertyList;

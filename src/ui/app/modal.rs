@@ -1,5 +1,4 @@
 use ratatui::prelude::*;
-use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, Clear};
 
 #[derive(Debug)]
@@ -12,7 +11,7 @@ pub enum Modal {
 pub type ShouldQuit = bool;
 pub type ShouldCreate = bool;
 
-/// Renders a modal block with a clear background.
+/// Renders a modal block with a cleared background.
 fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
     Clear.render(area, buf);
     let inner_area = block.inner(area);
@@ -24,4 +23,4 @@ mod help;
 pub use help::Help;
 
 mod create_property;
-pub use create_property::CreateProperty;
+pub use create_property::{CreateProperty, Cursor};

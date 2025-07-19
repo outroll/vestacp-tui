@@ -30,18 +30,42 @@ pub fn save_properties(properties: &[Property]) {
     let _ = fs::write(path, json);
 }
 
-pub fn load_templates() -> Vec<String> {
+pub fn load_templates() -> Vec<TemplateEntry> {
     let path = "templates.json";
     if let Ok(data) = fs::read_to_string(path) {
         if let Ok(entries) = serde_json::from_str::<Vec<TemplateEntry>>(&data) {
-            return entries.into_iter().map(|t| t.name).collect();
+            return entries;
         }
     }
     vec![
-        "ubuntu:22.04".to_string(),
-        "alpine:3.18".to_string(),
-        "debian:12".to_string(),
-        "custom".to_string(),
+        TemplateEntry {
+            name: "ubuntu:22.04".to_string(),
+            description: "Ubuntu 22.04 LTS".to_string(),
+            containers: vec![],
+            ports: vec![],
+            download_url: "https://get.vestacp.com/templates/ubuntu-22.04.json".to_string(),
+        },
+        TemplateEntry {
+            name: "alpine:3.18".to_string(),
+            description: "Alpine 3.18".to_string(),
+            containers: vec![],
+            ports: vec![],
+            download_url: "https://get.vestacp.com/templates/alpine-3.18.json".to_string(),
+        },
+        TemplateEntry {
+            name: "debian:12".to_string(),
+            description: "Debian 12".to_string(),
+            containers: vec![],
+            ports: vec![],
+            download_url: "https://get.vestacp.com/templates/debian-12.json".to_string(),
+        },
+        TemplateEntry {
+            name: "custom".to_string(),
+            description: "Custom Template".to_string(),
+            containers: vec![],
+            ports: vec![],
+            download_url: "".to_string(),
+        },
     ]
 }
 
