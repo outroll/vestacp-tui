@@ -1,30 +1,37 @@
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{
     Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget,
 };
+use tui_input::Input;
+use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
 use crate::models::{Property, TemplateEntry};
-use crate::ui::app::modal::{ShouldCreate, ShouldQuit, modal_block};
+use crate::ui::app::modal::{ShouldQuit, modal_block};
 
 #[derive(Debug)]
 pub struct CreateProperty {
-    pub property: Property,
-    pub state: TableState,
     pub available_templates: Cursor<TemplateEntry>,
+    state: TableState,
+    input_name: Input,
+    input_domain: Input,
+    input_custom_params: Input,
 }
 
-impl Default for CreateProperty {
-    fn default() -> Self {
+impl CreateProperty {
+    /// Create a new CreateProperty modal with the given available templates.
+    pub fn new(templates: Vec<TemplateEntry>) -> Self {
         let mut state = TableState::default();
         state.select_first();
         state.select_first_column();
         Self {
-            property: Property::default(),
             state,
-            available_templates: Cursor::new(vec![]),
+            input_name: Input::default(),
+            input_domain: Input::default(),
+            input_custom_params: Input::default(),
+            available_templates: Cursor::new(templates),
         }
     }
 }
@@ -92,22 +99,22 @@ const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
 
 impl CreateProperty {
     /// Which field is currently focused in the Create Property modal.
-    pub fn focused_field(&mut self) -> Option<&mut String> {
+    pub fn focused_input(&mut self) -> Option<&mut Input> {
         match self.state.selected() {
-            Some(0) => Some(&mut self.property.name),
-            Some(1) => Some(&mut self.property.domain),
+            Some(0) => Some(&mut self.input_name),
+            Some(1) => Some(&mut self.input_domain),
             // Some(2) =>  // Template is changed with Left/Right,
-            Some(3) => Some(&mut self.property.custom_params),
+            Some(3) => Some(&mut self.input_custom_params),
             _ => None,
         }
     }
 
     /// Handles key events for the Create Property modal.
-    pub fn handle_event(&mut self, key: KeyEvent) -> (ShouldQuit, ShouldCreate) {
-        if let KeyCode::Esc = key.code {
-            return (true, false);
+    pub fn handle_event(&mut self, event: Event) -> (ShouldQuit, Option<Property>) {
+        let Event::Key(KeyEvent { code: key, .. }) = event else {
+            return (false, None);
         };
-        match dbg!((key.code, self.state.selected_cell())) {
+        match dbg!((key, self.state.selected_cell())) {
             (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
                 self.state.select_previous_column();
             }
@@ -132,38 +139,36 @@ impl CreateProperty {
             (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
                 self.state.select_cell(Some(CREATE_BUTTON_CELL));
             }
-            (KeyCode::Char('q'), _) if self.focused_field().is_none() => {
-                return (true, false);
+            (KeyCode::Esc, _) | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL)) => {
+                return (true, None);
             }
-            (KeyCode::Char(c), _) => {
-                if let Some(field) = self.focused_field() {
-                    field.push(c);
-                }
-            }
-            (KeyCode::Backspace, _) => {
-                if let Some(field) = self.focused_field() {
-                    field.pop();
-                }
+            (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
+                return (true, None);
             }
             (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                // Place the selected template into the property
+                let mut property = Property::default();
+                // Place the input values into the property
                 if let Some(template) = self.available_templates.current() {
-                    self.property.template = template.name.clone();
+                    property.template = template.name.clone();
                 } else {
                     tracing::error!(
                         "Failed to place selected template into the building property: template is none."
                     );
-                    return (true, false);
+                    return (true, None);
                 }
-                return (true, true);
-            }
-            (KeyCode::Enter, Some(CANCEL_BUTTON_CELL)) => {
-                return (true, false);
+                property.name = self.input_name.value().to_string();
+                property.domain = self.input_domain.value().to_string();
+                property.custom_params = self.input_custom_params.value().to_string();
+                return (true, Some(property));
             }
             (KeyCode::Enter, _) => self.state.select_next(),
-            _ => {}
+            _ => {
+                if let Some(input) = self.focused_input() {
+                    input.handle_event(&event);
+                }
+            }
         }
-        (false, false)
+        (false, None)
     }
 }
 
@@ -191,8 +196,8 @@ impl Widget for &mut CreateProperty {
 
         let list = Table::default()
             .rows([
-                Row::new(["Name:", &self.property.name]),
-                Row::new(["Domain:", &self.property.domain]),
+                Row::new(["Name:", self.input_name.value()]),
+                Row::new(["Domain:", self.input_domain.value()]),
                 Row::new([
                     "Template:",
                     self.available_templates
@@ -200,7 +205,7 @@ impl Widget for &mut CreateProperty {
                         .map(|t| t.name.as_str())
                         .unwrap_or_default(),
                 ]),
-                Row::new(["Custom params:", &self.property.custom_params]),
+                Row::new(["Custom params:", self.input_custom_params.value()]),
                 Row::new([
                     "[Create]".to_span().magenta(),
                     "[Cancel]".to_span().magenta(),

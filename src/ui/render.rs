@@ -107,13 +107,7 @@ fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn render_properties_list(f: &mut Frame, app: &mut App, area: Rect) {
-    f.render_stateful_widget(
-        &PropertyList {
-            list: app.properties.as_slice(),
-        },
-        area,
-        &mut app.property_list_state,
-    );
+    f.render_widget(&mut PropertyList::new(&app.properties), area);
 }
 
 fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {

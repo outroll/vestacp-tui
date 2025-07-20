@@ -1,5 +1,5 @@
 use rand::distr::Alphanumeric;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use sha2::{Digest, Sha512};
 
 use crate::config::save_properties;
@@ -8,7 +8,7 @@ use crate::container_ctrl::{
 };
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{CreateProperty, Cursor, Help, Modal};
+use crate::ui::app::modal::{CreateProperty, Help, Modal};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
@@ -17,9 +17,9 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
         handle_help_modal_events(app, key)
     } else if let Focus::Modal(Modal::CreateProperty(modal)) = &mut app.focus {
         // Handle create modal events
-        let (should_quit, should_create) = modal.handle_event(key);
-        if should_create {
-            app.finish_create_property();
+        let (should_quit, property) = modal.handle_event(Event::Key(key));
+        if let Some(property) = property {
+            app.finish_create_property(property);
         }
         if should_quit {
             app.focus = Focus::Properties;
@@ -189,10 +189,9 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_enter_key(app);
         }
         KeyCode::Char('a') => {
-            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty {
-                available_templates: Cursor::new(app.templates.clone()),
-                ..Default::default()
-            }));
+            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty::new(
+                app.templates.clone(),
+            )));
         }
         KeyCode::Char('d') => {
             // Delete property (open delete modal)

@@ -9,7 +9,6 @@ pub enum Modal {
 }
 
 pub type ShouldQuit = bool;
-pub type ShouldCreate = bool;
 
 /// Renders a modal block with a cleared background.
 fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
@@ -23,4 +22,4 @@ mod help;
 pub use help::Help;
 
 mod create_property;
-pub use create_property::{CreateProperty, Cursor};
+pub use create_property::CreateProperty;

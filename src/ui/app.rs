@@ -7,7 +7,6 @@ use crate::config::{
 };
 use crate::container_ctrl::create_container_with_output;
 use crate::models::{ContainerConfig, Property, TemplateEntry};
-use crate::ui::app::modal::CreateProperty;
 use crate::ui::handle_events;
 
 pub mod modal;
@@ -70,6 +69,7 @@ impl App {
     fn handle_events(&mut self) -> std::io::Result<()> {
         use ratatui::crossterm::event::{self, Event};
 
+        // TODO handle other types of events
         if let Event::Key(key) = event::read()? {
             handle_events(self, key);
         }
@@ -88,28 +88,23 @@ impl App {
         Ok(())
     }
 
-    pub fn finish_create_property(&mut self) {
-        // move out of focus, avoid cloning
-        let focus = std::mem::take(&mut self.focus);
-        if let Focus::Modal(Modal::CreateProperty(CreateProperty { property, .. })) = focus {
-            // Save property to projects.json
+    pub fn finish_create_property(&mut self, property: Property) {
+        // Create container and capture output
+        let cfg = ContainerConfig {
+            name: property.name.clone(),
+            image: property.template.clone(),
+            project: None,
+        };
 
-            // Create container and capture output
-            let cfg = ContainerConfig {
-                name: property.name.clone(),
-                image: property.template.clone(),
-                project: None,
-            };
-
-            let (out, err) = create_container_with_output(&cfg, "incus");
-            self.container_status_output = if err.trim().is_empty() {
-                out
-            } else {
-                format!("{out}\n{err}")
-            };
-            self.show_container_status_modal = true;
-            self.properties.push(property);
-            save_properties(&self.properties);
-        }
+        let (out, err) = create_container_with_output(&cfg, "incus");
+        self.container_status_output = if err.trim().is_empty() {
+            out
+        } else {
+            format!("{out}\n{err}")
+        };
+        self.show_container_status_modal = true;
+        self.properties.push(property);
+        // Save property to projects.json
+        save_properties(&self.properties);
     }
 }
