@@ -1,18 +1,73 @@
+use std::ops::Deref;
+
 use ratatui::{
+    crossterm::event::{Event, KeyCode},
     prelude::*,
     widgets::{Block, HighlightSpacing, List, ListState},
 };
 
-use crate::models::Property;
+use crate::{models::Property, ui::app::modal::ShouldQuit};
 
-pub struct PropertyList<'s> {
-    pub list: &'s [Property],
+#[derive(Debug, Default)]
+pub struct PropertyList {
+    pub list: Vec<Property>,
+    state: ListState,
 }
 
-impl<'s> StatefulWidget for &PropertyList<'s> {
-    type State = ListState;
+impl Deref for PropertyList {
+    type Target = Vec<Property>;
 
-    fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+    fn deref(&self) -> &Self::Target {
+        &self.list
+    }
+}
+
+impl PropertyList {
+    pub fn new(properties: Vec<Property>) -> Self {
+        let mut state = ListState::default();
+        state.select_first();
+        Self {
+            list: properties,
+            state,
+        }
+    }
+
+    pub fn push(&mut self, property: Property) {
+        self.list.push(property);
+    }
+
+    pub fn remove_selected(&mut self) {
+        if let Some(index) = self.state.selected() {
+            self.list.remove(index);
+            self.state.select_previous();
+        }
+    }
+
+    pub fn selected(&self) -> Option<&Property> {
+        self.state.selected().map(|i| &self.list[i])
+    }
+    pub fn selected_mut(&mut self) -> Option<&mut Property> {
+        self.state.selected().map(|i| &mut self.list[i])
+    }
+
+    #[must_use]
+    pub fn event_handler(&mut self, event: &Event) -> ShouldQuit {
+        if let Event::Key(key) = event {
+            match key.code {
+                KeyCode::Up => self.state.select_previous(),
+                KeyCode::Down => self.state.select_next(),
+                KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+}
+
+impl Widget for &mut PropertyList {
+    fn render(self, area: Rect, buf: &mut Buffer) {
         StatefulWidget::render(
             List::from_iter(self.list.iter().map(ToString::to_string))
                 .block(Block::bordered().title_top("Properties"))
@@ -21,7 +76,7 @@ impl<'s> StatefulWidget for &PropertyList<'s> {
                 .highlight_style(Style::default().fg(Color::Yellow).bold()),
             area,
             buf,
-            state,
+            &mut self.state,
         );
     }
 }

@@ -13,6 +13,10 @@ use crate::ui::app::modal::{CreateProperty, Help, Modal};
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
         handle_container_status_modal_events(app, key)
+    } else if let Focus::Properties = app.focus {
+        if app.properties.event_handler(&Event::Key(key)) {
+            app.exit = true;
+        }
     } else if let Focus::Modal(Modal::Help(_)) = app.focus {
         handle_help_modal_events(app, key)
     } else if let Focus::Modal(Modal::CreateProperty(modal)) = &mut app.focus {
@@ -57,11 +61,7 @@ fn handle_help_modal_events(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
-    match (
-        key.code,
-        app.property_list_state.selected(),
-        app.selected_container,
-    ) {
+    match (key.code, app.properties.selected(), app.selected_container) {
         (KeyCode::Esc, _, _) => {
             app.show_delete_modal = false;
             app.delete_input.clear();
@@ -72,13 +72,10 @@ fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
         (KeyCode::Backspace, _, _) => {
             app.delete_input.pop();
         }
-        (KeyCode::Enter, Some(selected_property), _) => {
-            let domain = &app.properties[selected_property].domain;
+        (KeyCode::Enter, Some(property), _) => {
+            let domain = &property.domain;
             if app.delete_input == *domain {
-                app.properties.remove(selected_property);
-                if selected_property > 0 && selected_property >= app.properties.len() {
-                    app.property_list_state.select(Some(selected_property - 1));
-                }
+                app.properties.remove_selected();
                 save_properties(&app.properties);
                 app.show_delete_modal = false;
                 app.delete_input.clear();
@@ -91,21 +88,17 @@ fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
 fn handle_deployment_key_modal_events(app: &mut App, key: KeyEvent) {
     match (
         key.code,
-        app.property_list_state.selected(),
+        app.properties.selected_mut(),
         app.selected_container,
     ) {
-        (KeyCode::Enter, Some(selected_property), _) => {
+        (KeyCode::Enter, Some(property), _) => {
             // Save the hash of the key to the property
-            if !app.properties.is_empty() {
-                if let Some(proj) = app.properties.get_mut(selected_property) {
-                    let mut hasher = Sha512::new();
-                    hasher.update(app.deployment_key_value.as_bytes());
-                    let hash = hasher.finalize();
-                    let hash_hex = hash.iter().map(|b| format!("{b:02x}")).collect::<String>();
-                    proj.deployment_key = Some(hash_hex);
-                    save_properties(&app.properties);
-                }
-            }
+            let mut hasher = Sha512::new();
+            hasher.update(app.deployment_key_value.as_bytes());
+            let hash = hasher.finalize();
+            let hash_hex = hash.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            property.deployment_key = Some(hash_hex);
+            save_properties(&app.properties);
             app.show_deployment_key_modal = false;
             app.deployment_key_value.clear();
         }
@@ -121,7 +114,7 @@ fn handle_deployment_key_modal_events(app: &mut App, key: KeyEvent) {
 fn handle_edit_modal_events(app: &mut App, key: KeyEvent) {
     match (
         key.code,
-        app.property_list_state.selected(),
+        app.properties.selected_mut(),
         app.selected_container,
     ) {
         (KeyCode::Esc, _, _) => {
@@ -134,14 +127,10 @@ fn handle_edit_modal_events(app: &mut App, key: KeyEvent) {
         (KeyCode::Backspace, _, _) => {
             app.edit_name_input.pop();
         }
-        (KeyCode::Enter, Some(selected_property), _) => {
+        (KeyCode::Enter, Some(property), _) => {
             // Save the new name to the property
-            if !app.properties.is_empty() {
-                if let Some(proj) = app.properties.get_mut(selected_property) {
-                    proj.name = app.edit_name_input.clone();
-                    save_properties(&app.properties);
-                }
-            }
+            property.name = app.edit_name_input.clone();
+            save_properties(&app.properties);
             app.show_edit_modal = false;
             app.edit_name_input.clear();
         }
@@ -227,10 +216,10 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
 
 fn handle_e_key(app: &mut App) {
     // Edit property name (open edit modal)
-    if let Some(selected_property) = app.property_list_state.selected() {
+    if let Some(property) = app.properties.selected() {
         if !app.properties.is_empty() {
             app.show_edit_modal = true;
-            app.edit_name_input = app.properties[selected_property].name.clone();
+            app.edit_name_input = property.name.clone();
         }
     }
 }
@@ -239,8 +228,8 @@ fn handle_tab_navigation(app: &mut App) {
     if !app.properties.is_empty() {
         if app.container_list_focused {
             app.container_list_focused = false;
-        } else if let Some(selected) = app.property_list_state.selected() {
-            if !app.properties[selected].containers.is_empty() {
+        } else if let Some(property) = app.properties.selected() {
+            if !property.containers.is_empty() {
                 app.container_list_focused = true;
                 app.selected_container = 0;
             }
@@ -251,41 +240,29 @@ fn handle_tab_navigation(app: &mut App) {
 fn handle_up_navigation(app: &mut App) {
     if app.container_list_focused {
         app.selected_container = app.selected_container.saturating_sub(1);
-    } else if let Some(selected) = app.property_list_state.selected() {
-        // This can be done on sub because 0 is the numeric bound
-        app.property_list_state
-            .select(Some(selected.saturating_sub(1)));
     }
 }
 
 fn handle_down_navigation(app: &mut App) {
     if app.container_list_focused {
         app.selected_container = app.selected_container.saturating_add(1);
-    } else if let Some(selected) = app.property_list_state.selected() {
-        let next_index = (selected + 1).min(app.properties.len() - 1);
-        app.property_list_state.select(Some(next_index));
     }
 }
 
 fn handle_enter_key(app: &App) {
     if app.container_list_focused {
         // Placeholder: could show container details or actions
-    } else if let Some(selected) = app.property_list_state.selected() {
-        // Normally, Enter selects the property
-        let _ = &app.properties[selected];
     }
 }
 
 fn handle_deployment_key(app: &mut App) {
     // Get deployment key
-    if let Some(selected) = app.property_list_state.selected() {
-        if let Some(proj) = app.properties.get(selected) {
-            app.deployment_key_value = proj
-                .deployment_key
-                .clone()
-                .unwrap_or_else(generate_deployment_key);
-            app.show_deployment_key_modal = true;
-        }
+    if let Some(property) = app.properties.selected() {
+        app.deployment_key_value = property
+            .deployment_key
+            .clone()
+            .unwrap_or_else(generate_deployment_key);
+        app.show_deployment_key_modal = true;
     }
 
     /// Generates a new deployment key consisting of 64 random alphanumeric characters.
@@ -302,14 +279,12 @@ fn handle_deployment_key(app: &mut App) {
 
 fn handle_bash_command(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
-        if let (Some(selected_property), selected_container) =
-            (app.property_list_state.selected(), app.selected_container)
+        if let (Some(property), selected_container) =
+            (app.properties.selected(), app.selected_container)
         {
-            if let Some(property) = app.properties.get(selected_property) {
-                if let Some(container_name) = property.containers.get(selected_container) {
-                    app.bash_output = exec_bash_in_container(container_name, "incus");
-                    app.show_bash_modal = true;
-                }
+            if let Some(container_name) = property.containers.get(selected_container) {
+                app.bash_output = exec_bash_in_container(container_name, "incus");
+                app.show_bash_modal = true;
             }
         }
     }
@@ -319,12 +294,11 @@ fn handle_restart_container(app: &mut App) {
     if !app.container_list_focused || app.properties.is_empty() {
         return;
     }
-    if let (Some(selected_property), selected_container) =
-        (app.property_list_state.selected(), app.selected_container)
+    if let (Some(property), selected_container) =
+        (app.properties.selected(), app.selected_container)
     {
-        let p = &app.properties[selected_property];
-        if !p.containers.is_empty() && selected_container < p.containers.len() {
-            let container_name = &p.containers[selected_container];
+        if !property.containers.is_empty() && selected_container < property.containers.len() {
+            let container_name = &property.containers[selected_container];
             let (_success, msg) = restart_container(container_name, "incus");
             app.container_status_output = msg;
             app.show_container_status_modal = true;
@@ -334,12 +308,11 @@ fn handle_restart_container(app: &mut App) {
 
 fn handle_stop_container(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
-        if let (Some(selected_property), selected_container) =
-            (app.property_list_state.selected(), app.selected_container)
+        if let (Some(property), selected_container) =
+            (app.properties.selected(), app.selected_container)
         {
-            let p = &app.properties[selected_property];
-            if !p.containers.is_empty() && selected_container < p.containers.len() {
-                let container_name = &p.containers[selected_container];
+            if !property.containers.is_empty() && selected_container < property.containers.len() {
+                let container_name = &property.containers[selected_container];
                 let (_success, msg) = stop_container(container_name, "incus");
                 app.container_status_output = msg;
                 app.show_container_status_modal = true;
@@ -350,12 +323,11 @@ fn handle_stop_container(app: &mut App) {
 
 fn handle_start_container(app: &mut App) {
     if app.container_list_focused && !app.properties.is_empty() {
-        if let (Some(selected_property), selected_container) =
-            (app.property_list_state.selected(), app.selected_container)
+        if let (Some(property), selected_container) =
+            (app.properties.selected(), app.selected_container)
         {
-            let p = &app.properties[selected_property];
-            if !p.containers.is_empty() && selected_container < p.containers.len() {
-                let container_name = &p.containers[selected_container];
+            if !property.containers.is_empty() && selected_container < property.containers.len() {
+                let container_name = &property.containers[selected_container];
                 let (_success, msg) = start_container(container_name, "incus");
                 app.container_status_output = msg;
                 app.show_container_status_modal = true;

@@ -1,6 +1,6 @@
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::KeyCode;
-use ratatui::widgets::ListState;
+use ratatui::crossterm::terminal::Clear;
 
 use crate::config::{
     load_properties, load_templates, save_properties, update_all_properties_container_names,
@@ -8,6 +8,7 @@ use crate::config::{
 use crate::container_ctrl::create_container_with_output;
 use crate::models::{ContainerConfig, Property, TemplateEntry};
 use crate::ui::handle_events;
+use crate::ui::widgets::property_list::PropertyList;
 
 pub mod modal;
 use modal::Modal;
@@ -26,9 +27,7 @@ pub struct App {
     pub show_delete_modal: bool,
     pub delete_input: String,
     pub templates: Vec<TemplateEntry>,
-    pub properties: Vec<Property>,
-    pub property_list_state: ListState,
-    pub property_create_state: ListState,
+    pub properties: PropertyList,
 
     pub show_deployment_key_modal: bool,    // New modal state
     pub deployment_key_value: String,       // Holds the generated key for modal
@@ -51,8 +50,7 @@ impl App {
         update_all_properties_container_names(&mut properties);
         Self {
             templates: load_templates(),
-            property_list_state: ListState::default(),
-            properties,
+            properties: PropertyList::new(properties),
             ..Default::default()
         }
     }

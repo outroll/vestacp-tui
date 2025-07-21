@@ -110,6 +110,7 @@ impl CreateProperty {
     }
 
     /// Handles key events for the Create Property modal.
+    #[must_use]
     pub fn handle_event(&mut self, event: Event) -> (ShouldQuit, Option<Property>) {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             return (false, None);

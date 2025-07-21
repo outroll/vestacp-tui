@@ -12,7 +12,6 @@ use crate::ui::app::Focus;
 use crate::ui::app::modal::{Help, Modal};
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
-use crate::ui::widgets::property_list::PropertyList;
 
 impl App {
     pub fn draw(&mut self, f: &mut Frame) {
@@ -56,11 +55,10 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
     let menu = if app.container_list_focused
         && !app.properties.is_empty()
         && app
-            .property_list_state
+            .properties
             .selected()
-            .is_some_and(|selected_property| {
-                !app.properties[selected_property].containers.is_empty()
-            }) {
+            .is_some_and(|p| !p.containers.is_empty())
+    {
         Menu {
             title: "Container Menu",
             content: &[
@@ -97,17 +95,13 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
 fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     // Main content (properties/containers/details)
-    let chunks = Layout::default()
+    let [properties_area, details_area] = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
-        .split(area);
+        .areas(area);
 
-    render_properties_list(f, app, chunks[0]);
-    render_details_panel(f, app, chunks[1]);
-}
-
-fn render_properties_list(f: &mut Frame, app: &mut App, area: Rect) {
-    f.render_widget(&mut PropertyList::new(&app.properties), area);
+    f.render_widget(&mut app.properties, properties_area);
+    render_details_panel(f, app, details_area);
 }
 
 fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
@@ -129,19 +123,12 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
-    let details = match (
-        app.properties.is_empty(),
-        app.property_list_state.selected(),
-    ) {
+    let details = match (app.properties.is_empty(), app.properties.selected()) {
         (true, _) | (false, None) => Paragraph::new("Select a property to view details.").dim(),
-        (false, Some(selected)) if selected >= app.properties.len() => {
-            Paragraph::new("Invalid property selection.").red()
-        }
-        (false, Some(selected_property)) => {
-            let p = &app.properties[selected_property];
+        (false, Some(property)) => {
             let text = format!(
                 "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
-                p.name, p.domain, p.template, p.custom_params
+                property.name, property.domain, property.template, property.custom_params
             );
             Paragraph::new(text).block(
                 Block::default()
@@ -161,24 +148,18 @@ fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
 fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
     let containers = match (
         app.properties.is_empty(),
-        app.property_list_state.selected(),
+        app.properties.selected(),
         app.selected_container,
     ) {
         (true, _, _) | (false, None, _) => {
             List::new(["Select a property to view containers."]).dim()
         }
-        (false, Some(selected), _) if selected >= app.properties.len() => {
-            List::new(["Invalid property selection."]).red()
-        }
-        (false, Some(selected_property), selected_container)
-            if selected_container > app.properties[selected_property].containers.len() =>
+        (false, Some(property), selected_container)
+            if selected_container > property.containers.len() =>
         {
             List::new(["Invalid container selection."]).red()
         }
-        (false, Some(selected_property), _) => {
-            let property = &app.properties[selected_property];
-            render_active_containers(app, property)
-        }
+        (false, Some(property), _) => render_active_containers(app, property),
     }
     .block(Block::bordered().title_top("Containers"));
 
@@ -359,7 +340,7 @@ fn render_modals(f: &mut Frame, app: &mut App) {
 }
 
 fn render_delete_modal(f: &mut Frame, app: &mut App) {
-    let Some(selected_property) = app.property_list_state.selected() else {
+    let Some(property) = app.properties.selected() else {
         // No property selected, do not show modal
         app.show_delete_modal = false;
         return;
@@ -378,8 +359,7 @@ fn render_delete_modal(f: &mut Frame, app: &mut App) {
     let modal = Block::bordered().title("Delete Property");
     f.render_widget(modal, area);
 
-    let p = &app.properties[selected_property];
-    let msg = format!("Type the domain '{}' to confirm deletion:", p.domain);
+    let msg = format!("Type the domain '{}' to confirm deletion:", property.domain);
     f.render_widget(
         Paragraph::new(msg),
         Rect {
@@ -517,7 +497,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
 }
 
 fn render_edit_modal(f: &mut Frame, app: &mut App) {
-    let Some(selected_property) = app.property_list_state.selected() else {
+    let Some(property) = app.properties.selected() else {
         // No property selected, do not show modal
         app.show_edit_modal = false;
         return;
@@ -544,8 +524,6 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
         .borders(Borders::ALL)
         .title("Edit Property Name");
     f.render_widget(modal, area);
-
-    let p = &app.properties[selected_property];
 
     // Name (editable)
     let name_field = vec![
@@ -574,7 +552,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
     let domain_field = vec![
         Line::styled("Domain:", Style::default().fg(Color::Gray)),
         Line::raw(" "),
-        Line::styled(&p.domain, Style::default().fg(Color::DarkGray)),
+        Line::styled(&property.domain, Style::default().fg(Color::DarkGray)),
     ];
     f.render_widget(
         Paragraph::new(domain_field),
@@ -592,7 +570,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
         Paragraph::new(vec![
             Line::styled("Template:", Style::default().fg(Color::Gray)),
             Line::raw(" "),
-            Line::styled(&p.template, Style::default().fg(Color::DarkGray)),
+            Line::styled(&property.template, Style::default().fg(Color::DarkGray)),
         ]),
         Rect {
             x: area.x + 2,
@@ -604,7 +582,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
     y += 1;
 
     // Template Description (read only)
-    let template_desc = get_template_description(&p.template);
+    let template_desc = get_template_description(&property.template);
     f.render_widget(
         Paragraph::new(vec![
             Line::styled("Description:", Style::default().fg(Color::Gray)),
@@ -625,7 +603,10 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
         Paragraph::new(vec![
             Line::styled("Custom Params:", Style::default().fg(Color::Gray)),
             Line::raw(" "),
-            Line::styled(&p.custom_params, Style::default().fg(Color::DarkGray)),
+            Line::styled(
+                &property.custom_params,
+                Style::default().fg(Color::DarkGray),
+            ),
         ]),
         Rect {
             x: area.x + 2,
