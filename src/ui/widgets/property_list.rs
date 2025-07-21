@@ -54,8 +54,8 @@ impl PropertyList {
     pub fn event_handler(&mut self, event: &Event) -> ShouldQuit {
         if let Event::Key(key) = event {
             match key.code {
-                KeyCode::Up => self.state.select_previous(),
-                KeyCode::Down => self.state.select_next(),
+                KeyCode::Up | KeyCode::BackTab => self.state.select_previous(),
+                KeyCode::Down | KeyCode::Tab => self.state.select_next(),
                 KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
                     return true;
                 }

@@ -28,7 +28,8 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
         if should_quit {
             app.focus = Focus::Properties;
         }
-    } else if app.show_delete_modal && !app.properties.is_empty() {
+    }
+    if app.show_delete_modal && !app.properties.is_empty() {
         handle_delete_modal_events(app, key)
     } else if app.show_deployment_key_modal {
         handle_deployment_key_modal_events(app, key)
