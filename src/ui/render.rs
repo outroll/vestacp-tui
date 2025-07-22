@@ -1,15 +1,12 @@
-use std::collections::HashMap;
-use std::process::Command;
-
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
-use crate::models::Property;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::app::modal::{Help, Modal};
+use crate::ui::widgets::container_list::ContainerList;
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
 use crate::ui::widgets::property_details::PropertyDetails;
@@ -118,149 +115,9 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     f.render_widget(&PropertyDetails(app.properties.selected()), right_chunks[0]);
-    render_containers_list(f, app, right_chunks[1]);
+    f.render_widget(&ContainerList(app.properties.selected()), right_chunks[1]);
     render_deployments(f, app, right_chunks[2]);
     render_guide(f, app, right_chunks[3]);
-}
-
-fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
-    let containers = match (
-        app.properties.is_empty(),
-        app.properties.selected(),
-        app.selected_container,
-    ) {
-        (true, _, _) | (false, None, _) => {
-            List::new(["Select a property to view containers."]).dim()
-        }
-        (false, Some(property), selected_container)
-            if selected_container > property.containers.len() =>
-        {
-            List::new(["Invalid container selection."]).red()
-        }
-        (false, Some(property), _) => render_active_containers(app, property),
-    }
-    .block(Block::bordered().title_top("Containers"));
-
-    f.render_widget(containers, area);
-}
-
-fn render_active_containers(app: &App, property: &Property) -> List<'static> {
-    let output = Command::new("incus")
-        .arg("list")
-        .arg("--format")
-        .arg("json")
-        .output();
-
-    let mut container_items = vec![];
-    let mut incus_map = HashMap::new();
-
-    if let Ok(output) = output {
-        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-            if let Some(arr) = json.as_array() {
-                for c in arr {
-                    if let Some(name) = c.get("name").and_then(|v| v.as_str()) {
-                        incus_map.insert(name.to_string(), c.clone());
-                    }
-                }
-            }
-        }
-    }
-
-    for name in &property.containers {
-        if let Some(c) = incus_map.get(name) {
-            let status = c.get("status").and_then(|v| v.as_str()).unwrap_or("");
-
-            // Only show the first IPv4 address
-            let first_ipv4 = c
-                .get("state")
-                .and_then(|s| s.get("network"))
-                .and_then(|n| n.as_object())
-                .and_then(|net| {
-                    net.values()
-                        .flat_map(|iface| {
-                            iface
-                                .get("addresses")
-                                .and_then(|a| a.as_array())
-                                .map(|addrs| {
-                                    addrs
-                                        .iter()
-                                        .filter_map(|addr| {
-                                            let family =
-                                                addr.get("family").and_then(|f| f.as_str());
-                                            let ip = addr.get("address").and_then(|ip| ip.as_str());
-                                            if family == Some("inet") && ip != Some("127.0.0.1") {
-                                                ip
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .next()
-                                })
-                        })
-                        .find(|ip| ip.is_some())
-                        .flatten()
-                })
-                .unwrap_or("");
-
-            let mut stats = String::new();
-            if let Some(state) = c.get("state") {
-                if let Some(cpu) = state.get("cpu") {
-                    if let Some(usage) = cpu.get("usage") {
-                        let usage_sec = usage.as_u64().unwrap_or(0) as f64 / 1_000_000_000.0;
-                        stats += &format!("CPU: {usage_sec:.2}s ");
-                    }
-                }
-                if let Some(memory) = state.get("memory") {
-                    if let Some(usage) = memory.get("usage") {
-                        let usage_mb = usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0;
-                        stats += &format!("RAM: {usage_mb:.1}MB ");
-                    }
-                }
-                if let Some(disk) = state.get("disk") {
-                    if let Some(root) = disk.get("root") {
-                        if let Some(usage) = root.get("usage") {
-                            let usage_gb =
-                                usage.as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0 / 1024.0;
-                            stats += &format!("Disk: {usage_gb:.2}GB");
-                        }
-                    }
-                }
-            }
-
-            let mut item = ListItem::new(format!(
-                "{} [{}] {}\n    {}",
-                name,
-                status,
-                first_ipv4,
-                stats.trim()
-            ));
-            if app.container_list_focused && app.selected_container == container_items.len() {
-                item = item.style(
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                );
-            }
-            container_items.push(item);
-        } else {
-            // Not found in incus, show error
-            let mut item = ListItem::new(format!("{name} [NOT FOUND]"))
-                .style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD));
-            if app.container_list_focused && app.selected_container == container_items.len() {
-                item = item.style(Style::default().bg(Color::Yellow));
-            }
-            container_items.push(item);
-        }
-    }
-
-    if container_items.is_empty() {
-        container_items.push(
-            ListItem::new("No containers for this property.")
-                .style(Style::default().fg(Color::DarkGray)),
-        );
-    }
-
-    List::new(container_items).block(Block::default().borders(Borders::ALL).title("Containers"))
 }
 
 fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {

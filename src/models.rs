@@ -1,6 +1,20 @@
 use std::fmt::Display;
 
+pub mod list_container;
+pub mod status;
+
+#[derive(Debug, Error)]
+pub enum IncusInvocationError {
+    #[error(transparent)]
+    Deserialization(#[from] serde_json::Error),
+    #[error(transparent)]
+    CommandInvocation(#[from] std::io::Error),
+    #[error("Incus/LXC command returned error:\n{0}")]
+    IncusError(String),
+}
+
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 #[derive(Debug, Deserialize)]
 #[allow(dead_code)]

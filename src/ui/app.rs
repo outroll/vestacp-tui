@@ -1,6 +1,5 @@
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::KeyCode;
-use ratatui::crossterm::terminal::Clear;
 
 use crate::config::{
     load_properties, load_templates, save_properties, update_all_properties_container_names,
