@@ -12,6 +12,7 @@ use crate::ui::app::Focus;
 use crate::ui::app::modal::{Help, Modal};
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
+use crate::ui::widgets::property_details::PropertyDetails;
 
 impl App {
     pub fn draw(&mut self, f: &mut Frame) {
@@ -116,33 +117,10 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
         ])
         .split(area);
 
-    render_property_details(f, app, right_chunks[0]);
+    f.render_widget(&PropertyDetails(app.properties.selected()), right_chunks[0]);
     render_containers_list(f, app, right_chunks[1]);
     render_deployments(f, app, right_chunks[2]);
     render_guide(f, app, right_chunks[3]);
-}
-
-fn render_property_details(f: &mut Frame, app: &App, area: Rect) {
-    let details = match (app.properties.is_empty(), app.properties.selected()) {
-        (true, _) | (false, None) => Paragraph::new("Select a property to view details.").dim(),
-        (false, Some(property)) => {
-            let text = format!(
-                "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
-                property.name, property.domain, property.template, property.custom_params
-            );
-            Paragraph::new(text).block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title("Property Details"),
-            )
-        }
-    }
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title("Property Details"),
-    );
-    f.render_widget(details, area);
 }
 
 fn render_containers_list(f: &mut Frame, app: &App, area: Rect) {
