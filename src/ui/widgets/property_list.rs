@@ -51,6 +51,7 @@ impl PropertyList {
     }
 
     #[must_use]
+    #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> ShouldQuit {
         if let Event::Key(key) = event {
             match key.code {

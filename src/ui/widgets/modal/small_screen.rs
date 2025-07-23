@@ -9,6 +9,8 @@ use crate::ui::widgets::modal::{ShouldQuit, modal_block};
 pub struct SmallScreen;
 
 impl SmallScreen {
+    #[must_use]
+    #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(event: &Event) -> ShouldQuit {
         matches!(
             event,

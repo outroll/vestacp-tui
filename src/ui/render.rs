@@ -6,7 +6,7 @@ use crate::models::Deployment;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::widgets::modal::{Help, Modal, SmallScreen};
+use crate::ui::widgets::modal::{Help, Modal, SmallScreen, TextInputModal as _};
 use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
 impl App {
@@ -163,7 +163,12 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
 
 fn render_modals(f: &mut Frame, app: &mut App) {
     if let Focus::Modal(modal) = &mut app.focus {
-        modal.render(f.area(), f.buffer_mut())
+        modal.render(f.area(), f.buffer_mut());
+        if let Modal::CreateProperty(cp) = modal {
+            if let Some(pos) = cp.get_current_cursor_pos(&f.area()) {
+                f.set_cursor_position(pos);
+            }
+        }
     }
     if app.show_delete_modal && !app.properties.is_empty() {
         render_delete_modal(f, app);

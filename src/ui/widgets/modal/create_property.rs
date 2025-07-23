@@ -9,7 +9,7 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
 use crate::models::{Property, TemplateEntry};
-use crate::ui::widgets::modal::{ShouldQuit, modal_block};
+use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
 
 #[derive(Debug)]
 pub struct CreateProperty {
@@ -96,10 +96,22 @@ const TEMPLATES_ROW: usize = 2;
 const BUTTONS_ROW: usize = 4;
 const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
 const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
+const FIRST_COL_SIZE: usize = "Custom params:".len();
 
 impl CreateProperty {
     /// Which field is currently focused in the Create Property modal.
-    pub fn focused_input(&mut self) -> Option<&mut Input> {
+    pub fn focused_input(&self) -> Option<&Input> {
+        match self.state.selected() {
+            Some(0) => Some(&self.input_name),
+            Some(1) => Some(&self.input_domain),
+            // Some(2) =>  // Template is changed with Left/Right,
+            Some(3) => Some(&self.input_custom_params),
+            _ => None,
+        }
+    }
+
+    /// Which field is currently focused in the Create Property modal.
+    pub fn focused_input_mut(&mut self) -> Option<&mut Input> {
         match self.state.selected() {
             Some(0) => Some(&mut self.input_name),
             Some(1) => Some(&mut self.input_domain),
@@ -111,6 +123,7 @@ impl CreateProperty {
 
     /// Handles key events for the Create Property modal.
     #[must_use]
+    #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<Property>) {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             return (false, None);
@@ -164,7 +177,7 @@ impl CreateProperty {
             }
             (KeyCode::Enter, _) => self.state.select_next(),
             _ => {
-                if let Some(input) = self.focused_input() {
+                if let Some(input) = self.focused_input_mut() {
                     input.handle_event(event);
                 }
             }
@@ -213,7 +226,7 @@ impl Widget for &mut CreateProperty {
                 ]),
             ])
             .widths([
-                Constraint::Length("Custom params:".len() as u16),
+                Constraint::Length(FIRST_COL_SIZE as u16),
                 Constraint::Min(10),
             ])
             .highlight_spacing(HighlightSpacing::Always)
@@ -235,5 +248,21 @@ impl Widget for &mut CreateProperty {
         )
         .dim()
         .render(template_description, buf);
+    }
+}
+
+impl TextInputModal for CreateProperty {
+    fn get_current_cursor_pos(&self, area: &Rect) -> Option<Position> {
+        let area = Block::bordered().inner(Rect {
+            x: area.width / 4,
+            y: area.height / 4,
+            width: area.width / 2,
+            height: 17,
+        });
+
+        self.focused_input().map(|i| Position {
+            x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,
+            y: area.y + self.state.selected().unwrap_or_default() as u16,
+        })
     }
 }

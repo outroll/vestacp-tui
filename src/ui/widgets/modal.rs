@@ -28,6 +28,10 @@ pub fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
     inner_area
 }
 
+pub trait TextInputModal {
+    fn get_current_cursor_pos(&self, area: &Rect) -> Option<Position>;
+}
+
 impl Widget for &mut Modal {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
