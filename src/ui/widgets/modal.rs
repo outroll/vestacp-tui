@@ -7,6 +7,9 @@ pub use help::Help;
 mod create_property;
 pub use create_property::CreateProperty;
 
+mod delete_property;
+pub use delete_property::DeleteProperty;
+
 mod small_screen;
 pub use small_screen::SmallScreen;
 
@@ -15,10 +18,12 @@ pub use small_screen::SmallScreen;
 pub enum Modal {
     Help(Help),
     CreateProperty(CreateProperty),
+    DeleteProperty(DeleteProperty),
     SmallScreen(SmallScreen),
 }
 
 pub type ShouldQuit = bool;
+pub type ShouldDelete = bool;
 
 /// Renders a modal block with a cleared background.
 pub fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
@@ -29,7 +34,7 @@ pub fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
 }
 
 pub trait TextInputModal {
-    fn get_current_cursor_pos(&self, area: &Rect) -> Option<Position>;
+    fn get_cursor_pos(&self, area: &Rect) -> Option<Position>;
 }
 
 impl Widget for &mut Modal {
@@ -41,6 +46,7 @@ impl Widget for &mut Modal {
             Modal::Help(help) => help.render(area, buf),
             Modal::CreateProperty(create_property) => create_property.render(area, buf),
             Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
+            Modal::DeleteProperty(delete_property) => delete_property.render(area, buf),
         }
     }
 }

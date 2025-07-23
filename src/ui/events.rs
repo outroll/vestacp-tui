@@ -8,7 +8,7 @@ use crate::container_ctrl::{
 };
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::widgets::modal::{CreateProperty, Help, Modal, SmallScreen};
+use crate::ui::widgets::modal::{CreateProperty, DeleteProperty, Help, Modal, SmallScreen};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
@@ -29,13 +29,19 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
                 }
                 should_quit
             }
+            Modal::DeleteProperty(delete_property) => {
+                let (should_quit, should_delete) = delete_property.handle_event(&Event::Key(key));
+                if should_delete {
+                    app.properties.remove_selected();
+                }
+                save_properties(&app.properties);
+                should_quit
+            }
         };
         should_close.then(|| app.focus = Focus::Properties);
         return;
     }
-    if app.show_delete_modal && !app.properties.is_empty() {
-        handle_delete_modal_events(app, key)
-    } else if app.show_deployment_key_modal {
+    if app.show_deployment_key_modal {
         handle_deployment_key_modal_events(app, key)
     } else if app.show_edit_modal && !app.properties.is_empty() {
         handle_edit_modal_events(app, key)
@@ -51,31 +57,6 @@ fn handle_container_status_modal_events(app: &mut App, key: KeyEvent) {
         KeyCode::Enter | KeyCode::Esc => {
             app.show_container_status_modal = false;
             app.container_status_output.clear();
-        }
-        _ => {}
-    }
-}
-
-fn handle_delete_modal_events(app: &mut App, key: KeyEvent) {
-    match (key.code, app.properties.selected(), app.selected_container) {
-        (KeyCode::Esc, _, _) => {
-            app.show_delete_modal = false;
-            app.delete_input.clear();
-        }
-        (KeyCode::Char(c), _, _) => {
-            app.delete_input.push(c);
-        }
-        (KeyCode::Backspace, _, _) => {
-            app.delete_input.pop();
-        }
-        (KeyCode::Enter, Some(property), _) => {
-            let domain = &property.domain;
-            if app.delete_input == *domain {
-                app.properties.remove_selected();
-                save_properties(&app.properties);
-                app.show_delete_modal = false;
-                app.delete_input.clear();
-            }
         }
         _ => {}
     }
@@ -170,10 +151,10 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             )));
         }
         KeyCode::Char('d') => {
-            // Delete property (open delete modal)
-            if !app.properties.is_empty() {
-                app.show_delete_modal = true;
-                app.delete_input.clear();
+            if let Some(property) = app.properties.selected() {
+                app.focus = Focus::Modal(Modal::DeleteProperty(DeleteProperty::new(
+                    property.domain.clone(),
+                )));
             }
         }
         KeyCode::Char('e') => {

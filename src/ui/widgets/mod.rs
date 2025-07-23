@@ -9,7 +9,6 @@ pub use deployments::Deployments;
 mod logo;
 pub use logo::Logo;
 mod logomark;
-pub use logomark::Logomark;
 mod menu;
 pub use menu::Menu;
 mod property_details;

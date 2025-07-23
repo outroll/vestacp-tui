@@ -121,6 +121,15 @@ impl CreateProperty {
         }
     }
 
+    fn popup_area(area: &Rect) -> Rect {
+        Rect {
+            x: area.width / 4,
+            y: area.height / 4,
+            width: area.width / 2,
+            height: 17,
+        }
+    }
+
     /// Handles key events for the Create Property modal.
     #[must_use]
     #[tracing::instrument(level = tracing::Level::TRACE)]
@@ -192,12 +201,7 @@ impl Widget for &mut CreateProperty {
         Self: Sized,
     {
         let area = modal_block(
-            Rect {
-                x: area.width / 4,
-                y: area.height / 4,
-                width: area.width / 2,
-                height: 17,
-            },
+            CreateProperty::popup_area(&area),
             Block::bordered().title("Add Property"),
             buf,
         );
@@ -252,13 +256,8 @@ impl Widget for &mut CreateProperty {
 }
 
 impl TextInputModal for CreateProperty {
-    fn get_current_cursor_pos(&self, area: &Rect) -> Option<Position> {
-        let area = Block::bordered().inner(Rect {
-            x: area.width / 4,
-            y: area.height / 4,
-            width: area.width / 2,
-            height: 17,
-        });
+    fn get_cursor_pos(&self, area: &Rect) -> Option<Position> {
+        let area = Block::bordered().inner(Self::popup_area(area));
 
         self.focused_input().map(|i| Position {
             x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,

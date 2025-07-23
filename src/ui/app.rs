@@ -21,8 +21,6 @@ pub enum Focus {
 #[derive(Debug, Default)]
 pub struct App {
     pub focus: Focus,
-    pub show_delete_modal: bool,
-    pub delete_input: String,
     pub templates: Vec<TemplateEntry>,
     pub properties: PropertyList,
 

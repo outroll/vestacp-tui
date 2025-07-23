@@ -165,13 +165,10 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if let Focus::Modal(modal) = &mut app.focus {
         modal.render(f.area(), f.buffer_mut());
         if let Modal::CreateProperty(cp) = modal {
-            if let Some(pos) = cp.get_current_cursor_pos(&f.area()) {
+            if let Some(pos) = cp.get_cursor_pos(&f.area()) {
                 f.set_cursor_position(pos);
             }
         }
-    }
-    if app.show_delete_modal && !app.properties.is_empty() {
-        render_delete_modal(f, app);
     }
     if app.show_deployment_key_modal {
         render_deployment_key_modal(f, app);
@@ -191,81 +188,6 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_screen_too_small_modal {
         SmallScreen.render(f.area(), f.buffer_mut())
     }
-}
-
-fn render_delete_modal(f: &mut Frame, app: &mut App) {
-    let Some(property) = app.properties.selected() else {
-        // No property selected, do not show modal
-        app.show_delete_modal = false;
-        return;
-    };
-    if app.properties.is_empty() {
-        app.show_delete_modal = false;
-        return;
-    }
-    let area = Rect {
-        x: f.area().width / 4,
-        y: f.area().height / 3,
-        width: f.area().width / 2,
-        height: 10,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::bordered().title("Delete Property");
-    f.render_widget(modal, area);
-
-    let msg = format!("Type the domain '{}' to confirm deletion:", property.domain);
-    f.render_widget(
-        Paragraph::new(msg),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 1,
-            width: area.width - 4,
-            height: 2,
-        },
-    );
-
-    // Input box
-    let input_box = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().yellow());
-    let input_y = area.y + 4;
-    let input_x = area.x + 2;
-    let input_w = area.width - 4;
-    let input_h = 1;
-    f.render_widget(
-        input_box,
-        Rect {
-            x: input_x,
-            y: input_y,
-            width: input_w,
-            height: input_h,
-        },
-    );
-
-    let input_text = format!(" {}", app.delete_input);
-    f.render_widget(
-        Paragraph::new(input_text).style(Style::default().yellow().bold()),
-        Rect {
-            x: input_x,
-            y: input_y,
-            width: input_w,
-            height: input_h,
-        },
-    );
-
-    let btn = Paragraph::new(Line::styled(
-        "[Enter] Confirm | [Esc] Cancel",
-        Style::default().fg(Color::Gray),
-    ));
-    f.render_widget(
-        btn,
-        Rect {
-            x: area.x + 2,
-            y: area.y + 7,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
 }
 
 fn render_deployment_key_modal(f: &mut Frame, app: &App) {
