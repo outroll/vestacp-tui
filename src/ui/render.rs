@@ -6,12 +6,8 @@ use crate::models::Deployment;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{Help, Modal};
-use crate::ui::widgets::container_list::ContainerList;
-use crate::ui::widgets::deployments::Deployments;
-use crate::ui::widgets::logo::Logo;
-use crate::ui::widgets::menu::Menu;
-use crate::ui::widgets::property_details::PropertyDetails;
+use crate::ui::widgets::modal::{Help, Modal, SmallScreen};
+use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
 impl App {
     pub fn draw(&mut self, f: &mut Frame) {
@@ -166,8 +162,8 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_modals(f: &mut Frame, app: &mut App) {
-    if let Focus::Modal(Modal::CreateProperty(cp)) = &mut app.focus {
-        f.render_widget(cp, f.area());
+    if let Focus::Modal(modal) = &mut app.focus {
+        modal.render(f.area(), f.buffer_mut())
     }
     if app.show_delete_modal && !app.properties.is_empty() {
         render_delete_modal(f, app);
@@ -188,7 +184,7 @@ fn render_modals(f: &mut Frame, app: &mut App) {
         render_bash_modal(f, app);
     }
     if app.show_screen_too_small_modal {
-        render_screen_too_small_modal(f, app);
+        SmallScreen.render(f.area(), f.buffer_mut())
     }
 }
 
@@ -325,12 +321,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
     // Save/Cancel buttons
     f.render_widget(
         Paragraph::new(vec![
-            Line::styled(
-                "[Enter] Save",
-                Style::default()
-                    .fg(Color::Green)
-                    .bold(),
-            ),
+            Line::styled("[Enter] Save", Style::default().fg(Color::Green).bold()),
             Line::raw("  "),
             Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
             Line::raw("  "),
@@ -376,12 +367,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
 
     // Name (editable)
     let name_field = vec![
-        Line::styled(
-            "▶ Name:",
-            Style::default()
-                .yellow()
-                .bold(),
-        ),
+        Line::styled("▶ Name:", Style::default().yellow().bold()),
         Line::raw(" "),
         Line::styled(&app.edit_name_input, Style::default().fg(Color::White)),
     ];
@@ -470,12 +456,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
     if y + 1 < area.y + area.height {
         f.render_widget(
             Paragraph::new(vec![
-                Line::styled(
-                    "[Enter] Save",
-                    Style::default()
-                        .fg(Color::Green)
-                        .bold(),
-                ),
+                Line::styled("[Enter] Save", Style::default().fg(Color::Green).bold()),
                 Line::raw("  "),
                 Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
             ]),
@@ -565,33 +546,6 @@ fn render_bash_modal(f: &mut Frame, app: &App) {
             y: area.y + area.height - 3,
             width: area.width - 4,
             height: 1,
-        },
-    );
-}
-
-fn render_screen_too_small_modal(f: &mut Frame, _app: &App) {
-    let area = Rect {
-        x: f.area().width / 6,
-        y: f.area().height / 3,
-        width: f.area().width * 2 / 3,
-        height: 9,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Screen Too Small");
-    f.render_widget(modal, area);
-
-    let msg = "Your terminal is too small to display all features.\n\nPlease resize to at least 100x30.\n\n[Enter/Esc] to continue.";
-    f.render_widget(
-        Paragraph::new(msg)
-            .style(Style::default().fg(Color::Red))
-            .wrap(Wrap { trim: false }),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 2,
-            width: area.width - 4,
-            height: area.height - 4,
         },
     );
 }

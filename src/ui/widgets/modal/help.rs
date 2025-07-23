@@ -1,9 +1,25 @@
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
-use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use ratatui::widgets::{Block, BorderType, Widget};
+
+use crate::ui::widgets::modal::{ShouldQuit, modal_block};
 
 #[derive(Debug)]
 pub struct Help;
+
+impl Help {
+    pub fn handle_event(event: &Event) -> ShouldQuit {
+        matches!(
+            event,
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('q' | 'h') | KeyCode::Esc | KeyCode::Enter,
+                ..
+            })
+        )
+    }
+}
+
 impl Widget for &Help {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
@@ -15,13 +31,14 @@ impl Widget for &Help {
             width: area.width * 2 / 3,
             height: area.height * 2 / 3,
         };
-        Clear.render(area, buf);
 
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .title("Help");
-        let inner_area = block.inner(area);
-        block.render(area, buf);
+        let area = modal_block(
+            area,
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .title("Help"),
+            buf,
+        );
 
         let help_text = [
             ("h", "Show/Hide this help menu"),
@@ -60,7 +77,7 @@ impl Widget for &Help {
             Constraint::Min(0),
         ];
 
-        let [keys_area, text_area] = Layout::horizontal(col_constraints).areas(inner_area);
+        let [keys_area, text_area] = Layout::horizontal(col_constraints).areas(area);
 
         Text::from_iter(formatted_help_text.iter().map(|(key, _)| key.clone()))
             .right_aligned()

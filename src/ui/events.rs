@@ -8,28 +8,30 @@ use crate::container_ctrl::{
 };
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::app::modal::{CreateProperty, Help, Modal};
+use crate::ui::widgets::modal::{CreateProperty, Help, Modal, SmallScreen};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
         handle_container_status_modal_events(app, key)
     } else if let Focus::Properties = app.focus {
-        if app.properties.event_handler(&Event::Key(key)) {
+        if app.properties.handle_event(&Event::Key(key)) {
             app.exit = true;
         }
-    } else if let Focus::Modal(Modal::Help(_)) = app.focus {
-        handle_help_modal_events(app, key)
-    } else if let Focus::Modal(Modal::CreateProperty(modal)) = &mut app.focus {
-        // Handle create modal events
-        let (should_quit, property) = modal.handle_event(Event::Key(key));
-        if let Some(property) = property {
-            app.finish_create_property(property);
-        }
-        if should_quit {
-            app.focus = Focus::Properties;
-        }
-    }
-    if app.show_delete_modal && !app.properties.is_empty() {
+    } else if let Focus::Modal(modal) = &mut app.focus {
+        let should_close = match modal {
+            Modal::Help(_) => Help::handle_event(&Event::Key(key)),
+            Modal::SmallScreen(_) => SmallScreen::handle_event(&Event::Key(key)),
+            Modal::CreateProperty(create_property) => {
+                let (should_quit, created_property) =
+                    create_property.handle_event(&Event::Key(key));
+                if let Some(property) = created_property {
+                    app.finish_create_property(property);
+                }
+                should_quit
+            }
+        };
+        should_close.then(|| app.focus = Focus::Properties);
+    } else if app.show_delete_modal && !app.properties.is_empty() {
         handle_delete_modal_events(app, key)
     } else if app.show_deployment_key_modal {
         handle_deployment_key_modal_events(app, key)
@@ -37,8 +39,6 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
         handle_edit_modal_events(app, key)
     } else if app.show_bash_modal {
         handle_bash_modal_events(app, key)
-    } else if app.show_screen_too_small_modal {
-        handle_screen_too_small_modal_events(app, key)
     } else {
         handle_main_events(app, key)
     }
@@ -50,13 +50,6 @@ fn handle_container_status_modal_events(app: &mut App, key: KeyEvent) {
             app.show_container_status_modal = false;
             app.container_status_output.clear();
         }
-        _ => {}
-    }
-}
-
-fn handle_help_modal_events(app: &mut App, key: KeyEvent) {
-    match key.code {
-        KeyCode::Char('h' | 'q') | KeyCode::Esc => app.focus = Focus::Properties,
         _ => {}
     }
 }
@@ -143,15 +136,6 @@ fn handle_bash_modal_events(app: &mut App, key: KeyEvent) {
     if key.code == KeyCode::Esc {
         app.show_bash_modal = false;
         app.bash_output.clear();
-    }
-}
-
-fn handle_screen_too_small_modal_events(app: &mut App, key: KeyEvent) {
-    match key.code {
-        KeyCode::Enter | KeyCode::Esc => {
-            app.show_screen_too_small_modal = false;
-        }
-        _ => {}
     }
 }
 

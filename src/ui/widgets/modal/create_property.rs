@@ -9,7 +9,7 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
 use crate::models::{Property, TemplateEntry};
-use crate::ui::app::modal::{ShouldQuit, modal_block};
+use crate::ui::widgets::modal::{ShouldQuit, modal_block};
 
 #[derive(Debug)]
 pub struct CreateProperty {
@@ -111,7 +111,7 @@ impl CreateProperty {
 
     /// Handles key events for the Create Property modal.
     #[must_use]
-    pub fn handle_event(&mut self, event: Event) -> (ShouldQuit, Option<Property>) {
+    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<Property>) {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             return (false, None);
         };
@@ -165,7 +165,7 @@ impl CreateProperty {
             (KeyCode::Enter, _) => self.state.select_next(),
             _ => {
                 if let Some(input) = self.focused_input() {
-                    input.handle_event(&event);
+                    input.handle_event(event);
                 }
             }
         }
@@ -217,11 +217,7 @@ impl Widget for &mut CreateProperty {
                 Constraint::Min(10),
             ])
             .highlight_spacing(HighlightSpacing::Always)
-            .cell_highlight_style(
-                Style::default()
-                    .bg(Color::Yellow)
-                    .bold(),
-            );
+            .cell_highlight_style(Style::default().bg(Color::Yellow).bold());
 
         StatefulWidget::render(list, inputs, buf, &mut self.state);
 

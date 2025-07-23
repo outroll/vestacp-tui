@@ -7,10 +7,8 @@ use crate::config::{
 use crate::container_ctrl::create_container_with_output;
 use crate::models::{ContainerConfig, Property, TemplateEntry};
 use crate::ui::handle_events;
-use crate::ui::widgets::property_list::PropertyList;
-
-pub mod modal;
-use modal::Modal;
+use crate::ui::widgets::PropertyList;
+use crate::ui::widgets::modal::Modal;
 
 #[derive(Debug, Default)]
 pub enum Focus {

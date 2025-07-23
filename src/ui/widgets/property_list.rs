@@ -6,7 +6,7 @@ use ratatui::{
     widgets::{Block, HighlightSpacing, List, ListState},
 };
 
-use crate::{models::Property, ui::app::modal::ShouldQuit};
+use crate::{models::Property, ui::widgets::modal::ShouldQuit};
 
 #[derive(Debug, Default)]
 pub struct PropertyList {
@@ -51,7 +51,7 @@ impl PropertyList {
     }
 
     #[must_use]
-    pub fn event_handler(&mut self, event: &Event) -> ShouldQuit {
+    pub fn handle_event(&mut self, event: &Event) -> ShouldQuit {
         if let Event::Key(key) = event {
             match key.code {
                 KeyCode::Up | KeyCode::BackTab => self.state.select_previous(),
