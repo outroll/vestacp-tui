@@ -1,14 +1,17 @@
+use std::iter;
+
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
+use ratatui::text::ToSpan as _;
 use ratatui::widgets::Block;
 
-pub struct Menu<'a, 'b, 's> {
-    pub content: &'s [(KeyCode, &'a str)],
+pub struct Menu<'a, 'b, 's, 'k> {
+    pub content: &'s [(&'k [KeyCode], &'a str)],
     pub title: &'b str,
 }
 
-impl<'a, 'b, 's> Widget for &Menu<'a, 'b, 's> {
+impl<'a, 'b, 's, 'k> Widget for &Menu<'a, 'b, 's, 'k> {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
@@ -19,28 +22,29 @@ impl<'a, 'b, 's> Widget for &Menu<'a, 'b, 's> {
         block.render(area, buf);
 
         // Render all the content in the area inside the block
-        let spans_with_sizes = self.content.iter().map(|(key, action)| {
-            let key_text = Text::from(Line::from_iter([
-                Span::raw("[").magenta(),
-                Span::raw(key.to_string()),
-                Span::raw("]").magenta(),
-                Span::raw(*action),
-            ]))
-            .bold();
+        let lines = self.content.iter().map(|(keys, action)| {
+            let keys_merged = keys
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("/");
 
-            let content_size = key_text.to_string().len();
-
-            (key_text, content_size)
+            Line::from_iter([
+                "[".to_span().magenta(),
+                Span::raw(keys_merged),
+                "]".to_span().magenta(),
+                action.to_span(),
+            ])
+            .bold()
         });
 
-        let content_sizes = spans_with_sizes.clone().map(|(_, sizes)| sizes as u16);
-        let combined_texts = spans_with_sizes.map(|(texts, _)| texts);
+        let layout_iter = Layout::horizontal(Constraint::from_lengths(
+            lines.clone().map(|l| l.width() as u16),
+        ))
+        .flex(Flex::SpaceBetween)
+        .split(inner_area);
 
-        let layout_iter = Layout::horizontal(Constraint::from_lengths(content_sizes))
-            .flex(Flex::SpaceBetween)
-            .split(inner_area);
-
-        for (span, area) in combined_texts.zip(&*layout_iter) {
+        for (span, area) in lines.zip(&*layout_iter) {
             span.render(*area, buf);
         }
     }

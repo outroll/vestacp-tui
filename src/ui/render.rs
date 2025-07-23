@@ -23,10 +23,6 @@ impl App {
             self.shown_screen_too_small_modal = true;
         }
 
-        // Set the whole app background color to rgb(14, 0, 11)
-        // let bg_block = Block::default().style(Style::default().bg(Color::Rgb(14, 0, 11)));
-        // f.render_widget(bg_block, f.area());
-
         render_main_layout(f, self);
         render_modals(f, self);
     }
@@ -60,23 +56,23 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         Menu {
             title: "Container Menu",
             content: &[
-                (KeyCode::Char('r'), "Restart"),
-                (KeyCode::Char('s'), "Stop"),
-                (KeyCode::Char('t'), "Start"),
-                (KeyCode::Tab, "Back to Properties"),
-                (KeyCode::Char('q'), "Quit"),
-                (KeyCode::Char('b'), "Run Command"),
+                (&[KeyCode::Char('r')], "Restart"),
+                (&[KeyCode::Char('s')], "Stop"),
+                (&[KeyCode::Char('t')], "Start"),
+                (&[KeyCode::Tab], "Back to Properties"),
+                (&[KeyCode::Char('q')], "Quit"),
+                (&[KeyCode::Char('b')], "Run Command"),
             ],
         }
     } else {
         Menu {
             title: "Menu",
             content: &[
-                (KeyCode::Char('h'), "Help"),
-                (KeyCode::Char('a'), "Add Property"),
-                (KeyCode::Char('d'), "Delete Property"),
-                (KeyCode::Char('e'), "Edit Property"),
-                (KeyCode::Char('q'), "Quit"),
+                (&[KeyCode::Char('h')], "Help"),
+                (&[KeyCode::Char('a')], "Add Property"),
+                (&[KeyCode::Char('d')], "Delete Property"),
+                (&[KeyCode::Char('e')], "Edit Property"),
+                (&[KeyCode::Char('q')], "Quit"),
             ],
         }
     };
@@ -137,14 +133,22 @@ fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
 }
 
 fn render_guide(f: &mut Frame, app: &App, area: Rect) {
-    let guide_text = if app.properties.is_empty() {
-        "[Up/Down] Navigate | [Enter] Select".to_string()
-    } else {
-        "[Up/Down] Navigate | [Enter] Select | [k] Get Deployment Key".to_string()
+    let guide = Menu {
+        title: "Guide",
+        content: if app.properties.is_empty() {
+            &[
+                (&[KeyCode::Up, KeyCode::Down], "Navigate"),
+                (&[KeyCode::Enter], "Select Property"),
+            ]
+        } else {
+            &[
+                (&[KeyCode::Up, KeyCode::Down], "Navigate"),
+                (&[KeyCode::Enter], "Select Property"),
+                (&[KeyCode::Char('k')], "Get Deployment Key"),
+            ]
+        },
     };
-    let guide =
-        Paragraph::new(guide_text).block(Block::default().borders(Borders::ALL).title("Guide"));
-    f.render_widget(guide, area);
+    f.render_widget(&guide, area);
 }
 
 fn render_modals(f: &mut Frame, app: &mut App) {
