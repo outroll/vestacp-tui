@@ -15,7 +15,7 @@ pub enum Focus {
     #[default]
     Properties,
     Containers,
-    Modal(Modal),
+    Modal(Box<Modal>),
 }
 
 #[derive(Debug, Default)]

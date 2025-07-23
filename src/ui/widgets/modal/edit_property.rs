@@ -1,0 +1,184 @@
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::prelude::*;
+use ratatui::text::ToSpan as _;
+use ratatui::widgets::{
+    Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget, Wrap,
+};
+use tui_input::Input;
+use tui_input::backend::crossterm::EventHandler;
+
+use crate::dbg;
+use crate::models::Property;
+use crate::templates::get_template_description;
+use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
+
+#[derive(Debug)]
+pub struct EditProperty {
+    property: Property,
+    state: TableState,
+    input_name: Input,
+    input_domain: Input,
+}
+
+impl EditProperty {
+    pub fn new(property: Property) -> Self {
+        let mut state = TableState::default();
+        state.select_first();
+        state.select_first_column();
+        Self {
+            state,
+            input_name: Input::new(property.name.clone()),
+            input_domain: Input::new(property.domain.clone()),
+            property,
+        }
+    }
+}
+
+const TEMPLATES_ROW: usize = 2;
+/// The number of rows that are input fields
+const BUTTONS_ROW: usize = 4;
+const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
+const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
+const FIRST_COL_SIZE: usize = "Custom params:".len();
+
+impl EditProperty {
+    /// Which field is currently focused in the Create Property modal.
+    pub fn focused_input(&self) -> Option<&Input> {
+        match self.state.selected() {
+            Some(0) => Some(&self.input_name),
+            Some(1) => Some(&self.input_domain),
+            _ => None,
+        }
+    }
+
+    /// Which field is currently focused in the Create Property modal.
+    pub fn focused_input_mut(&mut self) -> Option<&mut Input> {
+        match self.state.selected() {
+            Some(0) => Some(&mut self.input_name),
+            Some(1) => Some(&mut self.input_domain),
+            _ => None,
+        }
+    }
+
+    fn popup_area(area: &Rect) -> Rect {
+        Rect {
+            x: area.width / 4,
+            y: area.height / 4,
+            width: area.width / 2,
+            height: 17,
+        }
+    }
+
+    /// Handles key events for the Create Property modal.
+    #[must_use]
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<&Property>) {
+        let Event::Key(KeyEvent { code: key, .. }) = event else {
+            return (false, None);
+        };
+        match dbg!((key, self.state.selected_cell())) {
+            (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
+                self.state.select_previous_column();
+            }
+            (KeyCode::Up | KeyCode::BackTab, _) => {
+                self.state.select_previous();
+            }
+            (KeyCode::Down | KeyCode::Tab, Some(CREATE_BUTTON_CELL)) => {
+                self.state.select_next_column();
+            }
+            (KeyCode::Down | KeyCode::Tab, _) => {
+                self.state.select_next();
+            }
+            (KeyCode::Right, Some((BUTTONS_ROW, _))) => {
+                self.state.select_cell(Some(CANCEL_BUTTON_CELL));
+            }
+            (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
+                self.state.select_cell(Some(CREATE_BUTTON_CELL));
+            }
+            (KeyCode::Esc, _) | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL)) => {
+                return (true, None);
+            }
+            (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
+                return (true, None);
+            }
+            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
+                self.property.name = self.input_name.value().to_string();
+                self.property.domain = self.input_domain.value().to_string();
+                return (true, Some(&self.property));
+            }
+            (KeyCode::Enter, _) => self.state.select_next(),
+            _ => {
+                if let Some(input) = self.focused_input_mut() {
+                    input.handle_event(event);
+                }
+            }
+        }
+        (false, None)
+    }
+}
+
+impl Widget for &mut EditProperty {
+    fn render(self, area: Rect, buf: &mut Buffer)
+    where
+        Self: Sized,
+    {
+        let area = modal_block(
+            EditProperty::popup_area(&area),
+            Block::bordered().title("Add Property"),
+            buf,
+        );
+
+        let [inputs, template_description] = Layout::vertical([
+            Constraint::Length(BUTTONS_ROW as u16 + 1),
+            Constraint::Fill(1),
+        ])
+        .areas(area);
+
+        let list = Table::default()
+            .rows([
+                Row::new(["Name:", self.input_name.value()]),
+                Row::new(["Domain:", self.input_domain.value()]),
+                Row::new(["Template:", &self.property.template]),
+                Row::new(["Custom params:", &self.property.custom_params]),
+                Row::new([
+                    "[Create]".to_span().magenta(),
+                    "[Cancel]".to_span().magenta(),
+                ]),
+            ])
+            .widths([
+                Constraint::Length(FIRST_COL_SIZE as u16),
+                Constraint::Min(10),
+            ])
+            .highlight_spacing(HighlightSpacing::Always)
+            .cell_highlight_style(Style::default().bg(Color::Yellow).bold());
+
+        StatefulWidget::render(list, inputs, buf, &mut self.state);
+
+        Paragraph::new(
+            get_template_description(&self.property.template).map_or_else(
+                || "No description for selected template.".to_span().dim(),
+                Span::raw,
+            ),
+        )
+        .wrap(Wrap { trim: true })
+        .block(
+            Block::new()
+                .borders(Borders::TOP)
+                .title_top("Template description")
+                .title_alignment(Alignment::Center),
+        )
+        .dim()
+        .render(template_description, buf);
+    }
+}
+
+impl TextInputModal for EditProperty {
+    fn get_cursor_pos(&self, area: &Rect) -> Option<Position> {
+        let area = Block::bordered().inner(Self::popup_area(area));
+
+        self.focused_input().map(|i| Position {
+            x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,
+            y: area.y + self.state.selected().unwrap_or_default() as u16,
+        })
+    }
+}

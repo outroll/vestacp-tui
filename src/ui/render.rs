@@ -6,7 +6,7 @@ use crate::models::Deployment;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::widgets::modal::{Help, Modal, SmallScreen, TextInputModal as _};
+use crate::ui::widgets::modal::{Modal, SmallScreen, TextInputModal as _};
 use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
 impl App {
@@ -164,7 +164,7 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
 fn render_modals(f: &mut Frame, app: &mut App) {
     if let Focus::Modal(modal) = &mut app.focus {
         modal.render(f.area(), f.buffer_mut());
-        if let Modal::CreateProperty(cp) = modal {
+        if let Modal::CreateProperty(cp) = &**modal {
             if let Some(pos) = cp.get_cursor_pos(&f.area()) {
                 f.set_cursor_position(pos);
             }
@@ -172,12 +172,6 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     }
     if app.show_deployment_key_modal {
         render_deployment_key_modal(f, app);
-    }
-    if app.show_edit_modal && !app.properties.is_empty() {
-        render_edit_modal(f, app);
-    }
-    if let Focus::Modal(Modal::Help(_)) = app.focus {
-        render_help_modal(f, app);
     }
     if app.show_container_status_modal {
         render_container_status_modal(f, app);
@@ -261,144 +255,6 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
             height: 1,
         },
     );
-}
-
-fn render_edit_modal(f: &mut Frame, app: &mut App) {
-    let Some(property) = app.properties.selected() else {
-        // No property selected, do not show modal
-        app.show_edit_modal = false;
-        return;
-    };
-    if app.properties.is_empty() {
-        app.show_edit_modal = false;
-        return;
-    }
-
-    let modal_height = 13.min(f.area().height);
-    let modal_y = if f.area().height > modal_height {
-        f.area().height / 4
-    } else {
-        0
-    };
-    let area = Rect {
-        x: f.area().width / 4,
-        y: modal_y,
-        width: f.area().width / 2,
-        height: modal_height,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Edit Property Name");
-    f.render_widget(modal, area);
-
-    // Name (editable)
-    let name_field = vec![
-        Line::styled("▶ Name:", Style::default().yellow().bold()),
-        Line::raw(" "),
-        Line::styled(&app.edit_name_input, Style::default().fg(Color::White)),
-    ];
-    let mut y = area.y + 2;
-    f.render_widget(
-        Paragraph::new(name_field),
-        Rect {
-            x: area.x + 2,
-            y,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-    y += 2;
-
-    // Domain (read only)
-    let domain_field = vec![
-        Line::styled("Domain:", Style::default().fg(Color::Gray)),
-        Line::raw(" "),
-        Line::styled(&property.domain, Style::default().fg(Color::DarkGray)),
-    ];
-    f.render_widget(
-        Paragraph::new(domain_field),
-        Rect {
-            x: area.x + 2,
-            y,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-    y += 2;
-
-    // Template (read only)
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::styled("Template:", Style::default().fg(Color::Gray)),
-            Line::raw(" "),
-            Line::styled(&property.template, Style::default().fg(Color::DarkGray)),
-        ]),
-        Rect {
-            x: area.x + 2,
-            y,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-    y += 1;
-
-    // Template Description (read only)
-    let template_desc = get_template_description(&property.template);
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::styled("Description:", Style::default().fg(Color::Gray)),
-            Line::raw(" "),
-            Line::styled(&template_desc, Style::default().fg(Color::DarkGray)),
-        ]),
-        Rect {
-            x: area.x + 2,
-            y,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-    y += 1;
-
-    // Custom Params (read only)
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::styled("Custom Params:", Style::default().fg(Color::Gray)),
-            Line::raw(" "),
-            Line::styled(
-                &property.custom_params,
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]),
-        Rect {
-            x: area.x + 2,
-            y,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-    y += 1;
-
-    // Save/Cancel buttons (only if fits)
-    if y + 1 < area.y + area.height {
-        f.render_widget(
-            Paragraph::new(vec![
-                Line::styled("[Enter] Save", Style::default().fg(Color::Green).bold()),
-                Line::raw("  "),
-                Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
-            ]),
-            Rect {
-                x: area.x + 2,
-                y: y + 1,
-                width: area.width - 4,
-                height: 1,
-            },
-        );
-    }
-}
-
-fn render_help_modal(f: &mut Frame, _app: &App) {
-    f.render_widget(&Help {}, f.area());
 }
 
 fn render_container_status_modal(f: &mut Frame, app: &App) {

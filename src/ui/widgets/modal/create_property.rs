@@ -2,7 +2,7 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{
-    Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget,
+    Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget, Wrap,
 };
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
@@ -244,6 +244,7 @@ impl Widget for &mut CreateProperty {
                 .map(|c| c.description.to_span())
                 .unwrap_or_else(|| "No description for selected template.".to_span().dim()),
         )
+        .wrap(Wrap { trim: true })
         .block(
             Block::new()
                 .borders(Borders::TOP)

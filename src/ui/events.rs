@@ -1,6 +1,7 @@
 use rand::distr::Alphanumeric;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use sha2::{Digest, Sha512};
+use tracing::error;
 
 use crate::config::save_properties;
 use crate::container_ctrl::{
@@ -8,7 +9,9 @@ use crate::container_ctrl::{
 };
 use crate::ui::App;
 use crate::ui::app::Focus;
-use crate::ui::widgets::modal::{CreateProperty, DeleteProperty, Help, Modal, SmallScreen};
+use crate::ui::widgets::modal::{
+    CreateProperty, DeleteProperty, EditProperty, Help, Modal, SmallScreen,
+};
 
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
@@ -18,7 +21,7 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
             app.exit = true;
         }
     } else if let Focus::Modal(modal) = &mut app.focus {
-        let should_close = match modal {
+        let should_close = match &mut **modal {
             Modal::Help(_) => Help::handle_event(&Event::Key(key)),
             Modal::SmallScreen(_) => SmallScreen::handle_event(&Event::Key(key)),
             Modal::CreateProperty(create_property) => {
@@ -27,6 +30,20 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
                 if let Some(property) = created_property {
                     app.finish_create_property(property);
                 }
+                should_quit
+            }
+            Modal::EditProperty(edit_property) => {
+                let (should_quit, edited_property) = edit_property.handle_event(&Event::Key(key));
+                match (edited_property, app.properties.selected_mut()) {
+                    (Some(edited), Some(selected)) => {
+                        *selected = edited.clone();
+                        save_properties(&app.properties);
+                    }
+                    (Some(_), None) => {
+                        error!("Edited property but didn't have any property selected!!");
+                    }
+                    _ => {}
+                };
                 should_quit
             }
             Modal::DeleteProperty(delete_property) => {
@@ -146,22 +163,26 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_enter_key(app);
         }
         KeyCode::Char('a') => {
-            app.focus = Focus::Modal(Modal::CreateProperty(CreateProperty::new(
+            app.focus = Focus::Modal(Box::new(Modal::CreateProperty(CreateProperty::new(
                 app.templates.clone(),
-            )));
+            ))));
         }
         KeyCode::Char('d') => {
             if let Some(property) = app.properties.selected() {
-                app.focus = Focus::Modal(Modal::DeleteProperty(DeleteProperty::new(
+                app.focus = Focus::Modal(Box::new(Modal::DeleteProperty(DeleteProperty::new(
                     property.domain.clone(),
-                )));
+                ))));
             }
         }
         KeyCode::Char('e') => {
-            handle_e_key(app);
+            if let Some(property) = app.properties.selected() {
+                app.focus = Focus::Modal(Box::new(Modal::EditProperty(EditProperty::new(
+                    property.clone(),
+                ))));
+            }
         }
         KeyCode::Char('h') => {
-            app.focus = Focus::Modal(Modal::Help(Help));
+            app.focus = Focus::Modal(Box::new(Modal::Help(Help)));
         }
         KeyCode::Char('k') => {
             handle_deployment_key(app);
@@ -179,16 +200,6 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             handle_start_container(app);
         }
         _ => {}
-    }
-}
-
-fn handle_e_key(app: &mut App) {
-    // Edit property name (open edit modal)
-    if let Some(property) = app.properties.selected() {
-        if !app.properties.is_empty() {
-            app.show_edit_modal = true;
-            app.edit_name_input = property.name.clone();
-        }
     }
 }
 

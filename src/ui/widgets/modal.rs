@@ -7,6 +7,9 @@ pub use help::Help;
 mod create_property;
 pub use create_property::CreateProperty;
 
+mod edit_property;
+pub use edit_property::EditProperty;
+
 mod delete_property;
 pub use delete_property::DeleteProperty;
 
@@ -18,6 +21,7 @@ pub use small_screen::SmallScreen;
 pub enum Modal {
     Help(Help),
     CreateProperty(CreateProperty),
+    EditProperty(EditProperty),
     DeleteProperty(DeleteProperty),
     SmallScreen(SmallScreen),
 }
@@ -45,8 +49,9 @@ impl Widget for &mut Modal {
         match self {
             Modal::Help(help) => help.render(area, buf),
             Modal::CreateProperty(create_property) => create_property.render(area, buf),
-            Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
+            Modal::EditProperty(edit_property) => edit_property.render(area, buf),
             Modal::DeleteProperty(delete_property) => delete_property.render(area, buf),
+            Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
         }
     }
 }
