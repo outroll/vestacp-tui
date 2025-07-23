@@ -220,7 +220,7 @@ impl Widget for &mut CreateProperty {
             .cell_highlight_style(
                 Style::default()
                     .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                    .bold(),
             );
 
         StatefulWidget::render(list, inputs, buf, &mut self.state);

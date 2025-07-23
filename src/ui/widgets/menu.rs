@@ -1,5 +1,3 @@
-use std::iter;
-
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Flex;
 use ratatui::prelude::*;

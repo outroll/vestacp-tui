@@ -73,7 +73,7 @@ impl Widget for &mut PropertyList {
                 .block(Block::bordered().title_top("Properties"))
                 .highlight_symbol(">")
                 .highlight_spacing(HighlightSpacing::Always)
-                .highlight_style(Style::default().fg(Color::Yellow).bold()),
+                .highlight_style(Style::default().yellow().bold()),
             area,
             buf,
             &mut self.state,

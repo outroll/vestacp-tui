@@ -2,11 +2,13 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
+use crate::models::Deployment;
 use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::app::modal::{Help, Modal};
 use crate::ui::widgets::container_list::ContainerList;
+use crate::ui::widgets::deployments::Deployments;
 use crate::ui::widgets::logo::Logo;
 use crate::ui::widgets::menu::Menu;
 use crate::ui::widgets::property_details::PropertyDetails;
@@ -117,19 +119,31 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
+    use rand::{Rng, rng};
     // Deployments section (mockup)
-    let deployments_mock = [
-        ("a1b2c3d", "2025-05-28 14:32", "12.4MB"),
-        ("d4e5f6a", "2025-05-27 09:10", "11.8MB"),
-        ("b7c8d9e", "2025-05-25 18:45", "13.1MB"),
-    ];
-    let deployments_lines: Vec<String> = deployments_mock
-        .iter()
-        .map(|(hash, time, size)| format!("Commit: {hash} | Time: {time} | Size: {size}"))
-        .collect();
-    let deployments = Paragraph::new(deployments_lines.join("\n"))
-        .block(Block::default().borders(Borders::ALL).title("Deployments"));
-    f.render_widget(deployments, area);
+    let gen_commit_hash =
+        || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
+    let gen_timestamp = || -> String {
+        let mut rng = rng();
+        let year = 2020 + rng.random_range(0..5);
+        let month = rng.random_range(1..=12);
+        let day = rng.random_range(1..=28); // Avoid invalid dates
+        let hour = rng.random_range(0..24);
+        let minute = rng.random_range(0..60);
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+    };
+
+    let gen_byte_count = || -> u128 { rng().random::<u16>() as u128 };
+
+    let gen_random_deployment = || Deployment {
+        commit_hash: gen_commit_hash(),
+        timestamp: gen_timestamp(),
+        size_bytes: gen_byte_count(),
+    };
+
+    let deployments = (0..10).map(|_| gen_random_deployment()).collect::<Vec<_>>();
+
+    f.render_widget(&mut Deployments::new(&deployments), area);
 }
 
 fn render_guide(f: &mut Frame, app: &App, area: Rect) {
@@ -212,7 +226,7 @@ fn render_delete_modal(f: &mut Frame, app: &mut App) {
     // Input box
     let input_box = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Yellow));
+        .border_style(Style::default().yellow());
     let input_y = area.y + 4;
     let input_x = area.x + 2;
     let input_w = area.width - 4;
@@ -229,11 +243,7 @@ fn render_delete_modal(f: &mut Frame, app: &mut App) {
 
     let input_text = format!(" {}", app.delete_input);
     f.render_widget(
-        Paragraph::new(input_text).style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Paragraph::new(input_text).style(Style::default().yellow().bold()),
         Rect {
             x: input_x,
             y: input_y,
@@ -284,7 +294,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
     // Key in a multi-line bordered box
     let key_box = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Yellow))
+        .border_style(Style::default().yellow())
         .title("Key (Ctrl+C to copy)");
     let key_y = area.y + 3;
     let key_x = area.x + 2;
@@ -302,7 +312,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
 
     f.render_widget(
         Paragraph::new(app.deployment_key_value.as_str())
-            .style(Style::default().fg(Color::Yellow))
+            .style(Style::default().yellow())
             .wrap(Wrap { trim: false }),
         Rect {
             x: key_x + 1,
@@ -319,7 +329,7 @@ fn render_deployment_key_modal(f: &mut Frame, app: &App) {
                 "[Enter] Save",
                 Style::default()
                     .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD),
+                    .bold(),
             ),
             Line::raw("  "),
             Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
@@ -369,8 +379,8 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
         Line::styled(
             "▶ Name:",
             Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+                .yellow()
+                .bold(),
         ),
         Line::raw(" "),
         Line::styled(&app.edit_name_input, Style::default().fg(Color::White)),
@@ -464,7 +474,7 @@ fn render_edit_modal(f: &mut Frame, app: &mut App) {
                     "[Enter] Save",
                     Style::default()
                         .fg(Color::Green)
-                        .add_modifier(Modifier::BOLD),
+                        .bold(),
                 ),
                 Line::raw("  "),
                 Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
@@ -498,7 +508,7 @@ fn render_container_status_modal(f: &mut Frame, app: &App) {
 
     f.render_widget(
         Paragraph::new(app.container_status_output.as_str())
-            .style(Style::default().fg(Color::Yellow))
+            .style(Style::default().yellow())
             .wrap(Wrap { trim: false }),
         Rect {
             x: area.x + 2,
@@ -536,7 +546,7 @@ fn render_bash_modal(f: &mut Frame, app: &App) {
 
     f.render_widget(
         Paragraph::new(app.bash_output.as_str())
-            .style(Style::default().fg(Color::Yellow))
+            .style(Style::default().yellow())
             .wrap(Wrap { trim: false }),
         Rect {
             x: area.x + 2,
