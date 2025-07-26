@@ -18,16 +18,24 @@ pub enum Focus {
 
 #[derive(Debug, Default)]
 pub struct App {
+    /// Which part of the UI is currently focused.
     pub focus: Focus,
+    /// List of templates available for creating containers.
     pub templates: Vec<Template>,
+    /// List of properties (containers) managed by the app.
     pub properties: PropertyList,
 
     pub show_container_status_modal: bool, // Modal for container creation status
     pub container_status_output: String,   // Output of container creation
     pub container_list_focused: bool,      // True if containers list is focused
     pub selected_container: usize,         // Index of selected container when focused
-    pub show_screen_too_small_modal: bool, // New state for screen size modal
-    pub exit: bool,                        // Flag to exit the app
+    /// Modal for screen size too small warning
+    /// This is managed separately from the Focus to avoid losing the state,
+    /// as this modal can pop over any other modal at any time
+    pub show_screen_too_small_modal: bool,
+    /// Indicates whether the application should exit.
+    /// This is set to true when the user wants to exit the application.
+    pub exit: bool,
 }
 
 impl App {

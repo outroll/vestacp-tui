@@ -7,7 +7,7 @@
     "download_url": "https://get.vestacp.com/templates/lamp.json"
   },
   {
-    "name": "php8.3-nginx",
+    "name": "images:nixos/unstable",
     "description": "PHP 8.3 with Nginx web server.",
     "containers": ["nginx", "php8.3"],
     "ports": [80, 443],

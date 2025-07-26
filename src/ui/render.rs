@@ -28,17 +28,16 @@ impl App {
 
 fn render_main_layout(f: &mut Frame, app: &mut App) {
     // Top menu bar and logo
-    let top_chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Menu bar and logo
-            Constraint::Min(0),    // Main content
-        ])
-        .split(f.area());
+    let [header_area, content_area, footer_area] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(0),
+        Constraint::Length(3),
+    ])
+    .areas(f.area());
 
-    render_header(f, app, top_chunks[0]);
-
-    render_content(f, app, top_chunks[1]);
+    render_header(f, app, header_area);
+    render_content(f, app, content_area);
+    render_footer(f, app, footer_area);
 }
 
 fn render_header(f: &mut Frame, app: &App, area: Rect) {
@@ -104,14 +103,12 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
             Constraint::Length(7), // Property details
             Constraint::Min(7),    // Containers list
             Constraint::Length(5), // Deployments
-            Constraint::Length(3), // Guide
         ])
         .split(area);
 
     f.render_widget(&PropertyDetails(app.properties.selected()), right_chunks[0]);
     f.render_widget(&ContainerList(app.properties.selected()), right_chunks[1]);
     render_deployments(f, app, right_chunks[2]);
-    render_guide(f, app, right_chunks[3]);
 }
 
 fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
@@ -142,7 +139,7 @@ fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
     f.render_widget(&mut Deployments::new(&deployments), area);
 }
 
-fn render_guide(f: &mut Frame, app: &App, area: Rect) {
+fn render_footer(f: &mut Frame, app: &App, area: Rect) {
     let guide = Menu {
         title: "Guide",
         content: if app.properties.is_empty() {
