@@ -8,21 +8,22 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
-use crate::models::{Property, TemplateEntry};
+use crate::models::{Property, Template};
 use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
 
 #[derive(Debug)]
 pub struct CreateProperty {
-    pub available_templates: Cursor<TemplateEntry>,
+    pub available_templates: Cursor<Template>,
     state: TableState,
     input_name: Input,
     input_domain: Input,
+    input_aliases: Input,
     input_custom_params: Input,
 }
 
 impl CreateProperty {
     /// Create a new CreateProperty modal with the given available templates.
-    pub fn new(templates: Vec<TemplateEntry>) -> Self {
+    pub fn new(templates: Vec<Template>) -> Self {
         let mut state = TableState::default();
         state.select_first();
         state.select_first_column();
@@ -30,6 +31,7 @@ impl CreateProperty {
             state,
             input_name: Input::default(),
             input_domain: Input::default(),
+            input_aliases: Input::default(),
             input_custom_params: Input::default(),
             available_templates: Cursor::new(templates),
         }
@@ -93,7 +95,7 @@ where
 
 const TEMPLATES_ROW: usize = 2;
 /// The number of rows that are input fields
-const BUTTONS_ROW: usize = 4;
+const BUTTONS_ROW: usize = 5;
 const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
 const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
 const FIRST_COL_SIZE: usize = "Custom params:".len();
@@ -104,8 +106,12 @@ impl CreateProperty {
         match self.state.selected() {
             Some(0) => Some(&self.input_name),
             Some(1) => Some(&self.input_domain),
-            // Some(2) =>  // Template is changed with Left/Right,
-            Some(3) => Some(&self.input_custom_params),
+            Some(TEMPLATES_ROW) => {
+                // Template is changed with Left/Right
+                None
+            }
+            Some(3) => Some(&self.input_aliases),
+            Some(4) => Some(&self.input_custom_params),
             _ => None,
         }
     }
@@ -115,8 +121,12 @@ impl CreateProperty {
         match self.state.selected() {
             Some(0) => Some(&mut self.input_name),
             Some(1) => Some(&mut self.input_domain),
-            // Some(2) =>  // Template is changed with Left/Right,
-            Some(3) => Some(&mut self.input_custom_params),
+            Some(TEMPLATES_ROW) => {
+                // Template is changed with Left/Right
+                None
+            }
+            Some(3) => Some(&mut self.input_aliases),
+            Some(4) => Some(&mut self.input_custom_params),
             _ => None,
         }
     }
@@ -182,6 +192,7 @@ impl CreateProperty {
                 property.name = self.input_name.value().to_string();
                 property.domain = self.input_domain.value().to_string();
                 property.custom_params = self.input_custom_params.value().to_string();
+                property.aliases = Property::parse_aliases(self.input_aliases.value());
                 return (true, Some(property));
             }
             (KeyCode::Enter, _) => self.state.select_next(),
@@ -212,17 +223,31 @@ impl Widget for &mut CreateProperty {
         ])
         .areas(area);
 
+        let template_text = format!(
+            "{left_arrow} {template_name} {right_arrow}",
+            template_name = self
+                .available_templates
+                .current()
+                .map(|t| t.name.as_str())
+                .unwrap_or_default(),
+            left_arrow = if self.available_templates.peek_previous().is_some() {
+                "<-"
+            } else {
+                ""
+            },
+            right_arrow = if self.available_templates.peek_next().is_some() {
+                "->"
+            } else {
+                ""
+            }
+        );
+
         let list = Table::default()
             .rows([
                 Row::new(["Name:", self.input_name.value()]),
                 Row::new(["Domain:", self.input_domain.value()]),
-                Row::new([
-                    "Template:",
-                    self.available_templates
-                        .current()
-                        .map(|t| t.name.as_str())
-                        .unwrap_or_default(),
-                ]),
+                Row::new(["Template:", &template_text]),
+                Row::new(["Aliases:", self.input_aliases.value()]),
                 Row::new(["Custom params:", self.input_custom_params.value()]),
                 Row::new([
                     "[Create]".to_span().magenta(),

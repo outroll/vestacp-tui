@@ -1,7 +1,5 @@
-use rand::distr::Alphanumeric;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
-use sha2::{Digest, Sha512};
-use tracing::error;
+use tracing::{debug_span, error, info, warn};
 
 use crate::config::save_properties;
 use crate::container_ctrl::{
@@ -10,9 +8,10 @@ use crate::container_ctrl::{
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::widgets::modal::{
-    CreateProperty, DeleteProperty, EditProperty, Help, Modal, SmallScreen,
+    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, Help, Modal, SmallScreen,
 };
 
+#[tracing::instrument(skip(app), level = tracing::Level::DEBUG)]
 pub fn handle_events(app: &mut App, key: KeyEvent) {
     if app.show_container_status_modal {
         handle_container_status_modal_events(app, key)
@@ -21,6 +20,9 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
             app.exit = true;
         }
     } else if let Focus::Modal(modal) = &mut app.focus {
+        let span = debug_span!("handle_events", ?modal);
+        let _enter = span.enter();
+
         let should_close = match &mut **modal {
             Modal::Help(_) => Help::handle_event(&Event::Key(key)),
             Modal::SmallScreen(_) => SmallScreen::handle_event(&Event::Key(key)),
@@ -28,6 +30,7 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
                 let (should_quit, created_property) =
                     create_property.handle_event(&Event::Key(key));
                 if let Some(property) = created_property {
+                    info!(?property, "New property created");
                     app.finish_create_property(property);
                 }
                 should_quit
@@ -54,15 +57,22 @@ pub fn handle_events(app: &mut App, key: KeyEvent) {
                 save_properties(&app.properties);
                 should_quit
             }
+            Modal::DeploymentKey(deployment_key) => {
+                let (should_quit, new_key) = deployment_key.handle_event(&Event::Key(key));
+                if let (Some(new_key), Some(prop)) = (new_key, app.properties.selected_mut()) {
+                    if prop.deployment_key.is_some() {
+                        warn!(prop.name, "Old deployment key being overriden");
+                    }
+                    prop.deployment_key = Some(new_key);
+                    save_properties(&app.properties);
+                }
+                should_quit
+            }
         };
         should_close.then(|| app.focus = Focus::Properties);
         return;
     }
-    if app.show_deployment_key_modal {
-        handle_deployment_key_modal_events(app, key)
-    } else if app.show_edit_modal && !app.properties.is_empty() {
-        handle_edit_modal_events(app, key)
-    } else if app.show_bash_modal {
+    if app.show_bash_modal {
         handle_bash_modal_events(app, key)
     } else {
         handle_main_events(app, key)
@@ -74,59 +84,6 @@ fn handle_container_status_modal_events(app: &mut App, key: KeyEvent) {
         KeyCode::Enter | KeyCode::Esc => {
             app.show_container_status_modal = false;
             app.container_status_output.clear();
-        }
-        _ => {}
-    }
-}
-
-fn handle_deployment_key_modal_events(app: &mut App, key: KeyEvent) {
-    match (
-        key.code,
-        app.properties.selected_mut(),
-        app.selected_container,
-    ) {
-        (KeyCode::Enter, Some(property), _) => {
-            // Save the hash of the key to the property
-            let mut hasher = Sha512::new();
-            hasher.update(app.deployment_key_value.as_bytes());
-            let hash = hasher.finalize();
-            let hash_hex = hash.iter().map(|b| format!("{b:02x}")).collect::<String>();
-            property.deployment_key = Some(hash_hex);
-            save_properties(&app.properties);
-            app.show_deployment_key_modal = false;
-            app.deployment_key_value.clear();
-        }
-        (KeyCode::Esc, _, _) => {
-            // Cancel: do not save the key
-            app.show_deployment_key_modal = false;
-            app.deployment_key_value.clear();
-        }
-        _ => {}
-    }
-}
-
-fn handle_edit_modal_events(app: &mut App, key: KeyEvent) {
-    match (
-        key.code,
-        app.properties.selected_mut(),
-        app.selected_container,
-    ) {
-        (KeyCode::Esc, _, _) => {
-            app.show_edit_modal = false;
-            app.edit_name_input.clear();
-        }
-        (KeyCode::Char(c), _, _) => {
-            app.edit_name_input.push(c);
-        }
-        (KeyCode::Backspace, _, _) => {
-            app.edit_name_input.pop();
-        }
-        (KeyCode::Enter, Some(property), _) => {
-            // Save the new name to the property
-            property.name = app.edit_name_input.clone();
-            save_properties(&app.properties);
-            app.show_edit_modal = false;
-            app.edit_name_input.clear();
         }
         _ => {}
     }
@@ -185,7 +142,11 @@ fn handle_main_events(app: &mut App, key: KeyEvent) {
             app.focus = Focus::Modal(Box::new(Modal::Help(Help)));
         }
         KeyCode::Char('k') => {
-            handle_deployment_key(app);
+            if let Some(property) = app.properties.selected() {
+                app.focus = Focus::Modal(Box::new(Modal::DeploymentKey(DeploymentKey::new(
+                    property.deployment_key.clone(),
+                ))));
+            }
         }
         KeyCode::Char('b') => {
             handle_bash_command(app);
@@ -231,28 +192,6 @@ fn handle_down_navigation(app: &mut App) {
 fn handle_enter_key(app: &App) {
     if app.container_list_focused {
         // Placeholder: could show container details or actions
-    }
-}
-
-fn handle_deployment_key(app: &mut App) {
-    // Get deployment key
-    if let Some(property) = app.properties.selected() {
-        app.deployment_key_value = property
-            .deployment_key
-            .clone()
-            .unwrap_or_else(generate_deployment_key);
-        app.show_deployment_key_modal = true;
-    }
-
-    /// Generates a new deployment key consisting of 64 random alphanumeric characters.
-    fn generate_deployment_key() -> String {
-        use rand::{Rng as _, rng};
-
-        rng()
-            .sample_iter(&Alphanumeric)
-            .take(64)
-            .map(char::from)
-            .collect()
     }
 }
 

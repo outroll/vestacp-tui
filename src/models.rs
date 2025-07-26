@@ -1,4 +1,8 @@
+use std::collections::HashSet;
 use std::fmt::Display;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 pub mod list_container;
 pub mod status;
@@ -12,9 +16,6 @@ pub enum IncusInvocationError {
     #[error("Incus/LXC command returned error:\n{0}")]
     IncusError(String),
 }
-
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 #[derive(Debug, Deserialize)]
 #[allow(dead_code)]
@@ -30,9 +31,28 @@ pub struct Property {
     pub name: String,
     pub domain: String,
     pub template: String,
+    pub aliases: HashSet<String>,
     pub custom_params: String,
     pub containers: Vec<String>,        // Only container names
     pub deployment_key: Option<String>, // New field for deployment key
+}
+
+impl Property {
+    pub const ALIASES_SEPARATOR: &str = ";";
+
+    pub fn parse_aliases(string: &str) -> HashSet<String> {
+        string
+            .split_terminator(Self::ALIASES_SEPARATOR)
+            .filter_map(|s| {
+                let s = s.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.to_string())
+                }
+            })
+            .collect()
+    }
 }
 
 impl Display for Property {
@@ -54,7 +74,7 @@ pub struct Deployment {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct TemplateEntry {
+pub struct Template {
     pub name: String,
     pub description: String,
     pub containers: Vec<String>,

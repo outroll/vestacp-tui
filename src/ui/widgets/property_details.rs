@@ -1,5 +1,5 @@
-use ratatui::style::Stylize as _;
-use ratatui::text::Text;
+use itertools::Itertools as _;
+use ratatui::prelude::*;
 use ratatui::widgets::{Block, Paragraph, Widget};
 
 use crate::models::Property;
@@ -14,8 +14,12 @@ impl<'a> Widget for &PropertyDetails<'a> {
         Paragraph::new(match self.0 {
             None => Text::raw("Select a property to view details.").dim(),
             Some(property) => Text::raw(format!(
-                "Name: {}\nDomain: {}\nTemplate: {}\nCustom Params: {}",
-                property.name, property.domain, property.template, property.custom_params
+                "Name: {}\nDomain: {}\nAliases:{}\nTemplate: {}\nCustom Params: {}",
+                property.name,
+                property.domain,
+                property.aliases.iter().join(";"),
+                property.template,
+                property.custom_params
             )),
         })
         .block(Block::bordered().title("Property Details"))

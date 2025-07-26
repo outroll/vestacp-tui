@@ -1,3 +1,4 @@
+use itertools::Itertools as _;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
@@ -18,6 +19,7 @@ pub struct EditProperty {
     state: TableState,
     input_name: Input,
     input_domain: Input,
+    input_aliases: Input,
 }
 
 impl EditProperty {
@@ -29,33 +31,35 @@ impl EditProperty {
             state,
             input_name: Input::new(property.name.clone()),
             input_domain: Input::new(property.domain.clone()),
+            input_aliases: Input::new(property.aliases.iter().join(Property::ALIASES_SEPARATOR)),
             property,
         }
     }
 }
 
-const TEMPLATES_ROW: usize = 2;
 /// The number of rows that are input fields
-const BUTTONS_ROW: usize = 4;
-const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
+const BUTTONS_ROW: usize = 5;
+const EDIT_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
 const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
 const FIRST_COL_SIZE: usize = "Custom params:".len();
 
 impl EditProperty {
-    /// Which field is currently focused in the Create Property modal.
+    /// Which field is currently focused in the modal.
     pub fn focused_input(&self) -> Option<&Input> {
         match self.state.selected() {
             Some(0) => Some(&self.input_name),
             Some(1) => Some(&self.input_domain),
+            Some(2) => Some(&self.input_aliases),
             _ => None,
         }
     }
 
-    /// Which field is currently focused in the Create Property modal.
+    /// Which field is currently focused in the modal.
     pub fn focused_input_mut(&mut self) -> Option<&mut Input> {
         match self.state.selected() {
             Some(0) => Some(&mut self.input_name),
             Some(1) => Some(&mut self.input_domain),
+            Some(2) => Some(&mut self.input_aliases),
             _ => None,
         }
     }
@@ -69,7 +73,7 @@ impl EditProperty {
         }
     }
 
-    /// Handles key events for the Create Property modal.
+    /// Handles events for the modal.
     #[must_use]
     #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<&Property>) {
@@ -83,7 +87,7 @@ impl EditProperty {
             (KeyCode::Up | KeyCode::BackTab, _) => {
                 self.state.select_previous();
             }
-            (KeyCode::Down | KeyCode::Tab, Some(CREATE_BUTTON_CELL)) => {
+            (KeyCode::Down | KeyCode::Tab, Some(EDIT_BUTTON_CELL)) => {
                 self.state.select_next_column();
             }
             (KeyCode::Down | KeyCode::Tab, _) => {
@@ -93,7 +97,7 @@ impl EditProperty {
                 self.state.select_cell(Some(CANCEL_BUTTON_CELL));
             }
             (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
-                self.state.select_cell(Some(CREATE_BUTTON_CELL));
+                self.state.select_cell(Some(EDIT_BUTTON_CELL));
             }
             (KeyCode::Esc, _) | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL)) => {
                 return (true, None);
@@ -101,9 +105,10 @@ impl EditProperty {
             (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
                 return (true, None);
             }
-            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
+            (KeyCode::Enter, Some(EDIT_BUTTON_CELL)) => {
                 self.property.name = self.input_name.value().to_string();
                 self.property.domain = self.input_domain.value().to_string();
+                self.property.aliases = Property::parse_aliases(self.input_aliases.value());
                 return (true, Some(&self.property));
             }
             (KeyCode::Enter, _) => self.state.select_next(),
@@ -138,12 +143,10 @@ impl Widget for &mut EditProperty {
             .rows([
                 Row::new(["Name:", self.input_name.value()]),
                 Row::new(["Domain:", self.input_domain.value()]),
+                Row::new(["Aliases:", self.input_aliases.value()]),
                 Row::new(["Template:", &self.property.template]),
                 Row::new(["Custom params:", &self.property.custom_params]),
-                Row::new([
-                    "[Create]".to_span().magenta(),
-                    "[Cancel]".to_span().magenta(),
-                ]),
+                Row::new(["[Edit]".to_span().magenta(), "[Cancel]".to_span().magenta()]),
             ])
             .widths([
                 Constraint::Length(FIRST_COL_SIZE as u16),

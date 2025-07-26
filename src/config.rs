@@ -1,6 +1,6 @@
 use std::fs;
 
-use crate::models::{Property, TemplateEntry};
+use crate::models::{Property, Template};
 
 pub fn load_properties() -> Vec<Property> {
     let path = "config.json";
@@ -30,36 +30,36 @@ pub fn save_properties(properties: &[Property]) {
     let _ = fs::write(path, json);
 }
 
-pub fn load_templates() -> Vec<TemplateEntry> {
+pub fn load_templates() -> Vec<Template> {
     let path = "templates.json";
     if let Ok(data) = fs::read_to_string(path) {
-        if let Ok(entries) = serde_json::from_str::<Vec<TemplateEntry>>(&data) {
+        if let Ok(entries) = serde_json::from_str::<Vec<Template>>(&data) {
             return entries;
         }
     }
     vec![
-        TemplateEntry {
+        Template {
             name: "ubuntu:22.04".to_string(),
             description: "Ubuntu 22.04 LTS".to_string(),
             containers: vec![],
             ports: vec![],
             download_url: "https://get.vestacp.com/templates/ubuntu-22.04.json".to_string(),
         },
-        TemplateEntry {
+        Template {
             name: "alpine:3.18".to_string(),
             description: "Alpine 3.18".to_string(),
             containers: vec![],
             ports: vec![],
             download_url: "https://get.vestacp.com/templates/alpine-3.18.json".to_string(),
         },
-        TemplateEntry {
+        Template {
             name: "debian:12".to_string(),
             description: "Debian 12".to_string(),
             containers: vec![],
             ports: vec![],
             download_url: "https://get.vestacp.com/templates/debian-12.json".to_string(),
         },
-        TemplateEntry {
+        Template {
             name: "custom".to_string(),
             description: "Custom Template".to_string(),
             containers: vec![],

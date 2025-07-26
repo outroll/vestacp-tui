@@ -3,7 +3,6 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use crate::models::Deployment;
-use crate::templates::get_template_description;
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::widgets::modal::{Modal, SmallScreen, TextInputModal as _};
@@ -164,14 +163,13 @@ fn render_guide(f: &mut Frame, app: &App, area: Rect) {
 fn render_modals(f: &mut Frame, app: &mut App) {
     if let Focus::Modal(modal) = &mut app.focus {
         modal.render(f.area(), f.buffer_mut());
-        if let Modal::CreateProperty(cp) = &**modal {
-            if let Some(pos) = cp.get_cursor_pos(&f.area()) {
-                f.set_cursor_position(pos);
-            }
+        if let Some(pos) = match &**modal {
+            Modal::CreateProperty(cp) => cp.get_cursor_pos(&f.area()),
+            Modal::EditProperty(ep) => ep.get_cursor_pos(&f.area()),
+            _ => None,
+        } {
+            f.set_cursor_position(pos);
         }
-    }
-    if app.show_deployment_key_modal {
-        render_deployment_key_modal(f, app);
     }
     if app.show_container_status_modal {
         render_container_status_modal(f, app);
@@ -182,79 +180,6 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_screen_too_small_modal {
         SmallScreen.render(f.area(), f.buffer_mut())
     }
-}
-
-fn render_deployment_key_modal(f: &mut Frame, app: &App) {
-    let area = Rect {
-        x: f.area().width / 12,
-        y: f.area().height / 3,
-        width: f.area().width * 5 / 6,
-        height: 11,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Deployment Key");
-    f.render_widget(modal, area);
-
-    let msg = "Deployment key generated. Save this key securely.";
-    f.render_widget(
-        Paragraph::new(msg),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 1,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-
-    // Key in a multi-line bordered box
-    let key_box = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().yellow())
-        .title("Key (Ctrl+C to copy)");
-    let key_y = area.y + 3;
-    let key_x = area.x + 2;
-    let key_w = area.width - 4;
-    let key_h = 3;
-    f.render_widget(
-        key_box,
-        Rect {
-            x: key_x,
-            y: key_y,
-            width: key_w,
-            height: key_h,
-        },
-    );
-
-    f.render_widget(
-        Paragraph::new(app.deployment_key_value.as_str())
-            .style(Style::default().yellow())
-            .wrap(Wrap { trim: false }),
-        Rect {
-            x: key_x + 1,
-            y: key_y + 1,
-            width: key_w - 2,
-            height: key_h - 2,
-        },
-    );
-
-    // Save/Cancel buttons
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::styled("[Enter] Save", Style::default().fg(Color::Green).bold()),
-            Line::raw("  "),
-            Line::styled("[Esc] Cancel", Style::default().fg(Color::Red)),
-            Line::raw("  "),
-            Line::styled("[Ctrl+C] Copy", Style::default().fg(Color::Gray)),
-        ]),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 8,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
 }
 
 fn render_container_status_modal(f: &mut Frame, app: &App) {

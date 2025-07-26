@@ -16,6 +16,9 @@ pub use delete_property::DeleteProperty;
 mod small_screen;
 pub use small_screen::SmallScreen;
 
+mod deployment_key;
+pub use deployment_key::DeploymentKey;
+
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Modal {
@@ -23,8 +26,11 @@ pub enum Modal {
     CreateProperty(CreateProperty),
     EditProperty(EditProperty),
     DeleteProperty(DeleteProperty),
+    DeploymentKey(DeploymentKey),
     SmallScreen(SmallScreen),
 }
+
+// TODO: Modal trait and dynamic dispatch?
 
 pub type ShouldQuit = bool;
 pub type ShouldDelete = bool;
@@ -52,6 +58,7 @@ impl Widget for &mut Modal {
             Modal::EditProperty(edit_property) => edit_property.render(area, buf),
             Modal::DeleteProperty(delete_property) => delete_property.render(area, buf),
             Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
+            Modal::DeploymentKey(deployment_key) => deployment_key.render(area, buf),
         }
     }
 }
