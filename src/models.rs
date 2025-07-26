@@ -33,8 +33,8 @@ pub struct Property {
     pub template: String,
     pub aliases: HashSet<String>,
     pub custom_params: String,
-    pub containers: Vec<String>,        // Only container names
-    pub deployment_key: Option<String>, // New field for deployment key
+    pub containers: Vec<String>, // Only container names
+    pub deployment_key: Option<String>,
 }
 
 impl Property {

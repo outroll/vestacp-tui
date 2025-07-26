@@ -6,21 +6,29 @@ use tracing::error;
 use crate::models::status::ContainerStatus;
 use crate::models::{IncusInvocationError, Property};
 
-pub struct ContainerList<'a>(pub Option<&'a Property>);
+pub struct ContainerList {
+    property: Option<Property>,
+}
 
-impl<'a> ContainerList<'a> {
+impl ContainerList {
+    pub fn new(property: Option<Property>) -> Self {
+        Self { property }
+    }
+
     fn get_status(&self) -> Option<Result<ContainerStatus, IncusInvocationError>> {
         // There's a guaranteed container with the property name
-        self.0.map(|p| ContainerStatus::get(&p.name))
+        self.property
+            .as_ref()
+            .map(|p| ContainerStatus::get(&p.name))
     }
 }
 
-impl<'a> Widget for &ContainerList<'a> {
+impl Widget for &mut ContainerList {
     fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer)
     where
         Self: Sized,
     {
-        Paragraph::new(match (self.get_status(), self.0) {
+        Paragraph::new(match (self.get_status(), &self.property) {
             (None, _) => "Select a property to view containers.".to_line().dim(),
             (Some(Err(e)), _) => Line::raw(e.to_string()).red(),
 

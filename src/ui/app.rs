@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::DefaultTerminal;
 
 use crate::config::{
@@ -25,10 +27,6 @@ pub struct App {
     /// List of properties (containers) managed by the app.
     pub properties: PropertyList,
 
-    pub show_container_status_modal: bool, // Modal for container creation status
-    pub container_status_output: String,   // Output of container creation
-    pub container_list_focused: bool,      // True if containers list is focused
-    pub selected_container: usize,         // Index of selected container when focused
     /// Modal for screen size too small warning
     /// This is managed separately from the Focus to avoid losing the state,
     /// as this modal can pop over any other modal at any time
@@ -52,7 +50,7 @@ impl App {
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
         while !self.exit {
             terminal.draw(|frame| self.draw(frame))?;
-            self.handle_events()?;
+            self.handle_events(Duration::from_millis(500))?;
         }
 
         Ok(())
@@ -66,13 +64,7 @@ impl App {
             project: None,
         };
 
-        let (out, err) = create_container_with_output(&cfg, "incus");
-        self.container_status_output = if err.trim().is_empty() {
-            out
-        } else {
-            format!("{out}\n{err}")
-        };
-        self.show_container_status_modal = true;
+        let (_out, _err) = create_container_with_output(&cfg, "incus");
         self.properties.push(property);
         // Save property to projects.json
         save_properties(&self.properties);

@@ -43,8 +43,7 @@ fn render_main_layout(f: &mut Frame, app: &mut App) {
 fn render_header(f: &mut Frame, app: &App, area: Rect) {
     // Place the logo on the left in its own box, and the menu to the right spanning the rest of the width
 
-    let menu = if app.container_list_focused
-        && !app.properties.is_empty()
+    let menu = if !app.properties.is_empty()
         && app
             .properties
             .selected()
@@ -107,7 +106,10 @@ fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     f.render_widget(&PropertyDetails(app.properties.selected()), right_chunks[0]);
-    f.render_widget(&ContainerList(app.properties.selected()), right_chunks[1]);
+    f.render_widget(
+        &mut ContainerList::new(app.properties.selected().cloned()),
+        right_chunks[1],
+    );
     render_deployments(f, app, right_chunks[2]);
 }
 
@@ -169,12 +171,10 @@ fn render_modals(f: &mut Frame, app: &mut App) {
             f.set_cursor_position(pos);
         }
     }
-    if app.show_container_status_modal {
-        render_container_status_modal(f, app);
-    }
 }
 
-fn render_container_status_modal(f: &mut Frame, app: &App) {
+#[allow(dead_code)]
+fn render_container_status_modal(f: &mut Frame, _app: &App) {
     let area = Rect {
         x: f.area().width / 6,
         y: f.area().height / 4,
@@ -187,17 +187,17 @@ fn render_container_status_modal(f: &mut Frame, app: &App) {
         .title("Container Creation Status");
     f.render_widget(modal, area);
 
-    f.render_widget(
-        Paragraph::new(app.container_status_output.as_str())
-            .style(Style::default().yellow())
-            .wrap(Wrap { trim: false }),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 2,
-            width: area.width - 4,
-            height: area.height - 4,
-        },
-    );
+    // f.render_widget(
+    //     Paragraph::new(app.container_status_output.as_str())
+    //         .style(Style::default().yellow())
+    //         .wrap(Wrap { trim: false }),
+    //     Rect {
+    //         x: area.x + 2,
+    //         y: area.y + 2,
+    //         width: area.width - 4,
+    //         height: area.height - 4,
+    //     },
+    // );
     f.render_widget(
         Paragraph::new(Line::styled(
             "[Enter/Esc] Close",
