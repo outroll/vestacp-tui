@@ -1,6 +1,7 @@
+use itertools::Itertools as _;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use crate::models::Deployment;
 use crate::ui::App;
@@ -84,61 +85,98 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
+    use ratatui::symbols::{border, line};
+
     // Main content (properties/containers/details)
     let [properties_area, details_area] = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
         .areas(area);
 
-    f.render_widget(&mut app.properties, properties_area);
-    render_details_panel(f, app, details_area);
-}
+    let properties_block = Block::new()
+        .borders(Borders::BOTTOM | Borders::LEFT | Borders::TOP)
+        .title("Properties");
+    f.render_widget(&properties_block, properties_area);
+    let properties_area = properties_block.inner(properties_area);
 
-fn render_details_panel(f: &mut Frame, app: &App, area: Rect) {
+    f.render_widget(&mut app.properties, properties_area);
+
     // Split right column into: details, containers, deployments, guide
-    let right_chunks = Layout::default()
+    let [details_area, containers_area, deployments_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(7), // Property details
+            Constraint::Length(6), // Property details
             Constraint::Min(7),    // Containers list
             Constraint::Length(5), // Deployments
         ])
-        .split(area);
+        .areas(details_area);
 
-    f.render_widget(&PropertyDetails(app.properties.selected()), right_chunks[0]);
+    let details_set = border::Set {
+        top_left: line::HORIZONTAL_DOWN,
+        ..Default::default()
+    };
+    let details_block = Block::new()
+        .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
+        .border_set(details_set)
+        .title("Property Details");
+    f.render_widget(&details_block, details_area);
+    let details_area = details_block.inner(details_area);
+    f.render_widget(&PropertyDetails(app.properties.selected()), details_area);
+
+    let containers_set = border::Set {
+        top_left: line::VERTICAL_RIGHT,
+        top_right: line::VERTICAL_LEFT,
+        ..Default::default()
+    };
+    let containers_block = Block::new()
+        .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
+        .border_set(containers_set)
+        .title("Containers");
+    f.render_widget(&containers_block, containers_area);
+    let containers_area = containers_block.inner(containers_area);
     f.render_widget(
         &mut ContainerList::new(app.properties.selected().cloned()),
-        right_chunks[1],
+        containers_area,
     );
-    render_deployments(f, app, right_chunks[2]);
-}
 
-fn render_deployments(f: &mut Frame, _app: &App, area: Rect) {
-    use rand::{Rng, rng};
-    // Deployments section (mockup)
-    let gen_commit_hash =
-        || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
-    let gen_timestamp = || -> String {
-        let mut rng = rng();
-        let year = 2020 + rng.random_range(0..5);
-        let month = rng.random_range(1..=12);
-        let day = rng.random_range(1..=28); // Avoid invalid dates
-        let hour = rng.random_range(0..24);
-        let minute = rng.random_range(0..60);
-        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-    };
+    {
+        // Deployments section (mockup)
+        use rand::{Rng, rng};
+        let gen_commit_hash =
+            || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
+        let gen_timestamp = || -> String {
+            let mut rng = rng();
+            let year = 2020 + rng.random_range(0..5);
+            let month = rng.random_range(1..=12);
+            let day = rng.random_range(1..=28); // Avoid invalid dates
+            let hour = rng.random_range(0..24);
+            let minute = rng.random_range(0..60);
+            format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+        };
 
-    let gen_byte_count = || -> u128 { rng().random::<u16>() as u128 };
+        let gen_byte_count = || -> u128 { rng().random::<u16>() as u128 };
 
-    let gen_random_deployment = || Deployment {
-        commit_hash: gen_commit_hash(),
-        timestamp: gen_timestamp(),
-        size_bytes: gen_byte_count(),
-    };
+        let gen_random_deployment = || Deployment {
+            commit_hash: gen_commit_hash(),
+            timestamp: gen_timestamp(),
+            size_bytes: gen_byte_count(),
+        };
 
-    let deployments = (0..10).map(|_| gen_random_deployment()).collect::<Vec<_>>();
+        let deployments_set = border::Set {
+            top_left: line::VERTICAL_RIGHT,
+            top_right: line::VERTICAL_LEFT,
+            bottom_left: line::HORIZONTAL_UP,
+            ..Default::default()
+        };
+        let deployments_block = Block::bordered()
+            .border_set(deployments_set)
+            .title("Deployments");
+        f.render_widget(&deployments_block, deployments_area);
+        let deployments_area = deployments_block.inner(deployments_area);
 
-    f.render_widget(&mut Deployments::new(&deployments), area);
+        let deployments = (0..10).map(|_| gen_random_deployment()).collect_vec();
+        f.render_widget(&mut Deployments::new(&deployments), deployments_area);
+    }
 }
 
 fn render_footer(f: &mut Frame, app: &App, area: Rect) {

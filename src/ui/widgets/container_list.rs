@@ -1,6 +1,6 @@
 use ratatui::style::Stylize as _;
 use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
-use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 use tracing::error;
 
 use crate::models::status::ContainerStatus;
@@ -92,7 +92,6 @@ impl Widget for &mut ContainerList {
             }
         })
         .wrap(Wrap { trim: false })
-        .block(Block::bordered().title_top("Containers"))
         .render(area, buf)
     }
 }

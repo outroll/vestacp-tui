@@ -1,6 +1,6 @@
 use itertools::Itertools as _;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Paragraph, Widget};
+use ratatui::widgets::{Paragraph, Widget};
 
 use crate::models::Property;
 
@@ -22,7 +22,6 @@ impl<'a> Widget for &PropertyDetails<'a> {
                 property.custom_params
             )),
         })
-        .block(Block::bordered().title("Property Details"))
         .render(area, buf)
     }
 }

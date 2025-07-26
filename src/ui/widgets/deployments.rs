@@ -1,7 +1,7 @@
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
-use ratatui::widgets::{Block, Row, Table, TableState, Widget};
+use ratatui::widgets::{Row, Table, TableState, Widget};
 
 use crate::models::Deployment;
 
@@ -51,8 +51,7 @@ impl<'a> Widget for &mut Deployments<'a> {
         .flex(Flex::SpaceAround)
         // .header(Row::new(["Commit", "Timestamp", "Size"]))
         .highlight_symbol(">")
-        .row_highlight_style(Style::default().on_yellow())
-        .block(Block::bordered().title("Deployments"));
+        .row_highlight_style(Style::default().on_yellow());
 
         StatefulWidget::render(table, area, buf, &mut self.state);
     }

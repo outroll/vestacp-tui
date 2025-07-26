@@ -1,4 +1,3 @@
-use ratatui::crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
 

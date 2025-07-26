@@ -3,7 +3,7 @@ use std::ops::Deref;
 use ratatui::{
     crossterm::event::{Event, KeyCode},
     prelude::*,
-    widgets::{Block, HighlightSpacing, List, ListState},
+    widgets::{HighlightSpacing, List, ListState},
 };
 
 use crate::{models::Property, ui::widgets::modal::ShouldQuit};
@@ -71,7 +71,6 @@ impl Widget for &mut PropertyList {
     fn render(self, area: Rect, buf: &mut Buffer) {
         StatefulWidget::render(
             List::from_iter(self.list.iter().map(ToString::to_string))
-                .block(Block::bordered().title_top("Properties"))
                 .highlight_symbol(">")
                 .highlight_spacing(HighlightSpacing::Always)
                 .highlight_style(Style::default().yellow().bold()),

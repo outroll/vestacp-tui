@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, poll};
+use ratatui::crossterm::event::{self, Event, KeyCode, poll};
 use tracing::{debug_span, error, info, warn};
 
 use crate::config::save_properties;
-use crate::container_ctrl::{restart_container, start_container, stop_container};
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::widgets::modal::{
