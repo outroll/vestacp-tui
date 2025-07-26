@@ -1,12 +1,10 @@
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::KeyCode;
 
 use crate::config::{
     load_properties, load_templates, save_properties, update_all_properties_container_names,
 };
 use crate::container_ctrl::create_container_with_output;
 use crate::models::{ContainerConfig, Property, Template};
-use crate::ui::handle_events;
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::Modal;
 
@@ -28,10 +26,7 @@ pub struct App {
     pub container_status_output: String,   // Output of container creation
     pub container_list_focused: bool,      // True if containers list is focused
     pub selected_container: usize,         // Index of selected container when focused
-    pub show_bash_modal: bool,             // Modal for bash prompt
-    pub bash_output: String,               // Output of incus exec
     pub show_screen_too_small_modal: bool, // New state for screen size modal
-    pub shown_screen_too_small_modal: bool, // Track if modal was already shown
     pub exit: bool,                        // Flag to exit the app
 }
 
@@ -52,28 +47,6 @@ impl App {
             self.handle_events()?;
         }
 
-        Ok(())
-    }
-
-    fn handle_events(&mut self) -> std::io::Result<()> {
-        use ratatui::crossterm::event::{self, Event};
-
-        // TODO handle other types of events
-        if let Event::Key(key) = event::read()? {
-            handle_events(self, key);
-        }
-
-        // Handle screen too small modal separately
-        if self.show_screen_too_small_modal {
-            if let Event::Key(key) = event::read()? {
-                match key.code {
-                    KeyCode::Enter | KeyCode::Esc => {
-                        self.show_screen_too_small_modal = false;
-                    }
-                    _ => {}
-                }
-            }
-        }
         Ok(())
     }
 

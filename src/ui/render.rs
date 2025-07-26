@@ -13,15 +13,16 @@ impl App {
         // Check terminal size and show modal if too small (only once per execution)
         let min_width = 100;
         let min_height = 30;
-        if (f.area().width < min_width || f.area().height < min_height)
-            && !self.shown_screen_too_small_modal
-        {
+        if f.area().width < min_width || f.area().height < min_height {
             self.show_screen_too_small_modal = true;
-            self.shown_screen_too_small_modal = true;
         }
 
         render_main_layout(f, self);
         render_modals(f, self);
+
+        if self.show_screen_too_small_modal {
+            SmallScreen.render(f.area(), f.buffer_mut())
+        }
     }
 }
 
@@ -174,12 +175,6 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if app.show_container_status_modal {
         render_container_status_modal(f, app);
     }
-    if app.show_bash_modal {
-        render_bash_modal(f, app);
-    }
-    if app.show_screen_too_small_modal {
-        SmallScreen.render(f.area(), f.buffer_mut())
-    }
 }
 
 fn render_container_status_modal(f: &mut Frame, app: &App) {
@@ -214,44 +209,6 @@ fn render_container_status_modal(f: &mut Frame, app: &App) {
         Rect {
             x: area.x + 2,
             y: area.y + area.height - 2,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
-}
-
-fn render_bash_modal(f: &mut Frame, app: &App) {
-    let area = Rect {
-        x: f.area().width / 8,
-        y: f.area().height / 8,
-        width: f.area().width * 3 / 4,
-        height: f.area().height * 3 / 4,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Bash into Container");
-    f.render_widget(modal, area);
-
-    f.render_widget(
-        Paragraph::new(app.bash_output.as_str())
-            .style(Style::default().yellow())
-            .wrap(Wrap { trim: false }),
-        Rect {
-            x: area.x + 2,
-            y: area.y + 2,
-            width: area.width - 4,
-            height: area.height - 6,
-        },
-    );
-    f.render_widget(
-        Paragraph::new(Line::styled(
-            "[Esc] Exit Bash",
-            Style::default().fg(Color::Green),
-        )),
-        Rect {
-            x: area.x + 2,
-            y: area.y + area.height - 3,
             width: area.width - 4,
             height: 1,
         },
