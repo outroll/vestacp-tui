@@ -6,7 +6,7 @@ use crate::models::Property;
 
 pub struct PropertyDetails<'a>(pub Option<&'a Property>);
 
-impl<'a> Widget for &PropertyDetails<'a> {
+impl Widget for &PropertyDetails<'_> {
     fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer)
     where
         Self: Sized,
@@ -18,10 +18,10 @@ impl<'a> Widget for &PropertyDetails<'a> {
                 property.name,
                 property.domain,
                 property.aliases.iter().join(";"),
-                property.template,
+                property.template.name,
                 property.custom_params
             )),
         })
-        .render(area, buf)
+        .render(area, buf);
     }
 }

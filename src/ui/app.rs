@@ -2,16 +2,13 @@ use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 
-use crate::config::{
-    load_properties, load_templates, save_properties, update_all_properties_container_names,
-};
-use crate::container_ctrl::create_container_with_output;
-use crate::models::{ContainerConfig, Property, Template};
+use crate::container_ctrl::ContainerOperationError;
+use crate::models::{PersistencyError, Property};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::Modal;
 
 #[derive(Debug, Default)]
-pub enum Focus {
+pub(crate) enum Focus {
     #[default]
     Properties,
     Containers,
@@ -19,11 +16,9 @@ pub enum Focus {
 }
 
 #[derive(Debug, Default)]
-pub struct App {
+pub(crate) struct App {
     /// Which part of the UI is currently focused.
     pub focus: Focus,
-    /// List of templates available for creating containers.
-    pub templates: Vec<Template>,
     /// List of properties (containers) managed by the app.
     pub properties: PropertyList,
 
@@ -37,36 +32,33 @@ pub struct App {
 }
 
 impl App {
-    pub fn load() -> Self {
-        let mut properties = load_properties();
-        update_all_properties_container_names(&mut properties);
-        Self {
-            templates: load_templates(),
+    pub(crate) fn load() -> Result<Self, PersistencyError> {
+        let properties = Property::load_properties()?;
+        Ok(Self {
             properties: PropertyList::new(properties),
             ..Default::default()
-        }
+        })
     }
 
-    pub fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+    pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
         while !self.exit {
             terminal.draw(|frame| self.draw(frame))?;
-            self.handle_events(Duration::from_millis(500))?;
+            self.handle_events(Duration::from_millis(1000))?;
         }
 
         Ok(())
     }
 
-    pub fn finish_create_property(&mut self, property: Property) {
+    pub(crate) fn finish_create_property(
+        &mut self,
+        mut property: Property,
+    ) -> Result<(), ContainerOperationError> {
         // Create container and capture output
-        let cfg = ContainerConfig {
-            name: property.name.clone(),
-            image: property.template.clone(),
-            project: None,
-        };
+        property.create_containers()?;
 
-        let (_out, _err) = create_container_with_output(&cfg, "incus");
         self.properties.push(property);
         // Save property to projects.json
-        save_properties(&self.properties);
+        Property::save_properties(&self.properties)?;
+        Ok(())
     }
 }

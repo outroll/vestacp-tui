@@ -23,7 +23,7 @@ impl DeleteProperty {
         }
     }
 
-    fn popup_area(area: &Rect) -> Rect {
+    fn popup_area(area: Rect) -> Rect {
         Rect {
             x: area.width / 4,
             y: area.height / 3,
@@ -60,7 +60,7 @@ impl Widget for &mut DeleteProperty {
         Self: Sized,
     {
         let area = modal_block(
-            DeleteProperty::popup_area(&area),
+            DeleteProperty::popup_area(area),
             Block::bordered().title("Delete Property"),
             buf,
         );
@@ -110,7 +110,8 @@ impl Widget for &mut DeleteProperty {
 }
 
 impl TextInputModal for DeleteProperty {
-    fn get_cursor_pos(&self, area: &Rect) -> Option<Position> {
+    #[allow(clippy::cast_possible_truncation)]
+    fn get_cursor_pos(&self, area: Rect) -> Option<Position> {
         let area = Block::bordered().inner(Self::popup_area(area));
         let [_, input_area, _] = Layout::vertical([
             Constraint::Fill(1),

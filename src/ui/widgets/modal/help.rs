@@ -23,6 +23,8 @@ impl Help {
 }
 
 impl Widget for &Help {
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::from_iter_instead_of_collect)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,

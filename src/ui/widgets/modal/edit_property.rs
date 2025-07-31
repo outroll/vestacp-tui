@@ -10,7 +10,6 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
 use crate::models::Property;
-use crate::templates::get_template_description;
 use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
 
 #[derive(Debug)]
@@ -64,7 +63,7 @@ impl EditProperty {
         }
     }
 
-    fn popup_area(area: &Rect) -> Rect {
+    fn popup_area(area: Rect) -> Rect {
         Rect {
             x: area.width / 4,
             y: area.height / 4,
@@ -99,16 +98,15 @@ impl EditProperty {
             (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
                 self.state.select_cell(Some(EDIT_BUTTON_CELL));
             }
-            (KeyCode::Esc, _) | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL)) => {
-                return (true, None);
-            }
-            (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
+            (KeyCode::Esc, _)
+            | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
+            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
                 return (true, None);
             }
             (KeyCode::Enter, Some(EDIT_BUTTON_CELL)) => {
                 self.property.name = self.input_name.value().to_string();
                 self.property.domain = self.input_domain.value().to_string();
-                self.property.aliases = Property::parse_aliases(self.input_aliases.value());
+                self.property.aliases = Property::parse_semi_separated(self.input_aliases.value());
                 return (true, Some(&self.property));
             }
             (KeyCode::Enter, _) => self.state.select_next(),
@@ -123,12 +121,13 @@ impl EditProperty {
 }
 
 impl Widget for &mut EditProperty {
+    #[allow(clippy::cast_possible_truncation)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
     {
         let area = modal_block(
-            EditProperty::popup_area(&area),
+            EditProperty::popup_area(area),
             Block::bordered().title("Add Property"),
             buf,
         );
@@ -144,7 +143,7 @@ impl Widget for &mut EditProperty {
                 Row::new(["Name:", self.input_name.value()]),
                 Row::new(["Domain:", self.input_domain.value()]),
                 Row::new(["Aliases:", self.input_aliases.value()]),
-                Row::new(["Template:", &self.property.template]),
+                Row::new(["Template:", &self.property.template.name]),
                 Row::new(["Custom params:", &self.property.custom_params]),
                 Row::new(["[Edit]".to_span().magenta(), "[Cancel]".to_span().magenta()]),
             ])
@@ -157,26 +156,22 @@ impl Widget for &mut EditProperty {
 
         StatefulWidget::render(list, inputs, buf, &mut self.state);
 
-        Paragraph::new(
-            get_template_description(&self.property.template).map_or_else(
-                || "No description for selected template.".to_span().dim(),
-                Span::raw,
-            ),
-        )
-        .wrap(Wrap { trim: true })
-        .block(
-            Block::new()
-                .borders(Borders::TOP)
-                .title_top("Template description")
-                .title_alignment(Alignment::Center),
-        )
-        .dim()
-        .render(template_description, buf);
+        Paragraph::new(&*self.property.template.description)
+            .wrap(Wrap { trim: true })
+            .block(
+                Block::new()
+                    .borders(Borders::TOP)
+                    .title_top("Template description")
+                    .title_alignment(Alignment::Center),
+            )
+            .dim()
+            .render(template_description, buf);
     }
 }
 
 impl TextInputModal for EditProperty {
-    fn get_cursor_pos(&self, area: &Rect) -> Option<Position> {
+    #[allow(clippy::cast_possible_truncation)]
+    fn get_cursor_pos(&self, area: Rect) -> Option<Position> {
         let area = Block::bordered().inner(Self::popup_area(area));
 
         self.focused_input().map(|i| Position {

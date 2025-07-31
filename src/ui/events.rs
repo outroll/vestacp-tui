@@ -1,9 +1,10 @@
 use std::time::Duration;
 
+use itertools::Itertools;
 use ratatui::crossterm::event::{self, Event, KeyCode, poll};
 use tracing::{debug_span, error, info, warn};
 
-use crate::config::save_properties;
+use crate::models::{Property, TEMPLATES};
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::widgets::modal::{
@@ -11,8 +12,8 @@ use crate::ui::widgets::modal::{
 };
 
 impl App {
-    #[tracing::instrument(skip(self), level = tracing::Level::DEBUG)]
-    pub fn handle_events(&mut self, poll_timeout: Duration) -> std::io::Result<()> {
+    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
+    pub(crate) fn handle_events(&mut self, poll_timeout: Duration) -> std::io::Result<()> {
         let event = if poll(poll_timeout)? {
             event::read()?
         } else {
@@ -30,7 +31,7 @@ impl App {
 
         match &mut self.focus {
             Focus::Modal(modal) => {
-                let span = debug_span!("handle_events", ?modal);
+                let span = debug_span!("handle_events", %modal);
                 let _enter = span.enter();
                 let should_close = match &mut **modal {
                     Modal::Help(_) => Help::handle_event(&event),
@@ -40,32 +41,48 @@ impl App {
                         SmallScreen::handle_event(&event)
                     }
                     Modal::CreateProperty(create_property) => {
-                        let (should_close, created_property) = create_property.handle_event(&event);
-                        if let Some(property) = created_property {
-                            info!(?property, "New property created");
-                            self.finish_create_property(property);
-                        }
-                        should_close
+                        let (should_close, built_property) = create_property.handle_event(&event);
+                        let has_errored = if let Some(property) = built_property {
+                            info!(?property, "Creating new property");
+                            if let Err(err) = self.finish_create_property(property) {
+                                tracing::error!(
+                                    ?err,
+                                    "Failed to finish creating property. This is a bug, please report it on https://github.com/outroll/vestacp-lite."
+                                );
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        should_close && !has_errored
                     }
                     Modal::EditProperty(edit_property) => {
                         let (should_close, edited_property) = edit_property.handle_event(&event);
                         match (edited_property, self.properties.selected_mut()) {
                             (Some(edited), Some(selected)) => {
                                 *selected = edited.clone();
-                                save_properties(&self.properties);
+                                let r = Property::save_properties(&self.properties);
+                                if let Err(err) = r {
+                                    error!(?err, "Error saving properties");
+                                }
                             }
                             (Some(_), None) => {
                                 error!("Edited property but didn't have any property selected!!");
                             }
                             _ => {}
-                        };
+                        }
                         should_close
                     }
                     Modal::DeleteProperty(delete_property) => {
                         let (should_close, should_delete) = delete_property.handle_event(&event);
                         if should_delete {
                             self.properties.remove_selected();
-                            save_properties(&self.properties);
+                            let r = Property::save_properties(&self.properties);
+                            if let Err(err) = r {
+                                error!(?err, "Error saving properties");
+                            }
                         }
                         should_close
                     }
@@ -78,7 +95,10 @@ impl App {
                                 warn!(prop.name, "Old deployment key being overriden");
                             }
                             prop.deployment_key = Some(new_key);
-                            save_properties(&self.properties);
+                            let r = Property::save_properties(&self.properties);
+                            if let Err(err) = r {
+                                error!(?err, "Error saving properties");
+                            }
                         }
                         should_close
                     }
@@ -87,13 +107,7 @@ impl App {
                 return Ok(());
             }
             // No modal is open.
-            Focus::Properties => {
-                if self.properties.handle_event(&event) {
-                    self.exit = true;
-                }
-            }
-
-            Focus::Containers => {
+            Focus::Properties | Focus::Containers => {
                 if self.properties.handle_event(&event) {
                     self.exit = true;
                 }
@@ -123,7 +137,7 @@ fn handle_global_events(app: &mut App, event: &Event) {
             KeyCode::Enter => app.focus = Focus::Containers,
             KeyCode::Char('a') => {
                 app.focus = Focus::Modal(Box::new(Modal::CreateProperty(CreateProperty::new(
-                    app.templates.clone(),
+                    TEMPLATES.values().sorted(),
                 ))));
             }
             KeyCode::Char('d') => {
@@ -149,15 +163,6 @@ fn handle_global_events(app: &mut App, event: &Event) {
                         property.deployment_key.clone(),
                     ))));
                 }
-            }
-            KeyCode::Char('r') => {
-                // TODO: Restart container
-            }
-            KeyCode::Char('s') => {
-                // TODO: Stop container
-            }
-            KeyCode::Char('t') => {
-                // TODO: Start container
             }
             _ => {}
         }

@@ -4,16 +4,17 @@ use ratatui::text::ToSpan;
 use ratatui::widgets::{
     Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget, Wrap,
 };
+use thiserror::Error;
+use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::dbg;
 use crate::models::{Property, Template};
 use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
 
 #[derive(Debug)]
 pub struct CreateProperty {
-    pub available_templates: Cursor<Template>,
+    pub available_templates: Cursor<&'static Template>,
     state: TableState,
     input_name: Input,
     input_domain: Input,
@@ -21,9 +22,20 @@ pub struct CreateProperty {
     input_custom_params: Input,
 }
 
+#[derive(Debug, Error)]
+enum InputValidationError {
+    #[error("Name cannot be empty")]
+    NameCannotBeEmpty,
+    #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
+    NameOnlyAlphanumericAndDash,
+}
+
 impl CreateProperty {
-    /// Create a new CreateProperty modal with the given available templates.
-    pub fn new(templates: Vec<Template>) -> Self {
+    /// Create a new `CreateProperty` modal with the given available templates.
+    pub fn new<I>(templates: I) -> Self
+    where
+        I: IntoIterator<Item = &'static Template>,
+    {
         let mut state = TableState::default();
         state.select_first();
         state.select_first_column();
@@ -35,6 +47,17 @@ impl CreateProperty {
             input_custom_params: Input::default(),
             available_templates: Cursor::new(templates),
         }
+    }
+
+    fn validate_inputs(&self) -> Result<(), InputValidationError> {
+        let name = self.input_name.value();
+        if name.is_empty() {
+            return Err(InputValidationError::NameCannotBeEmpty);
+        }
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(InputValidationError::NameOnlyAlphanumericAndDash);
+        }
+        Ok(())
     }
 }
 
@@ -67,7 +90,7 @@ where
     }
 
     pub fn next(&mut self) -> Option<&T> {
-        if self.pos < self.items.len() - 1 {
+        if self.pos < self.items.len().saturating_sub(1) {
             self.pos += 1;
             self.current()
         } else {
@@ -77,7 +100,7 @@ where
 
     pub fn previous(&mut self) -> Option<&T> {
         if self.pos > 0 {
-            self.pos -= 1;
+            self.pos = self.pos.saturating_sub(1);
             self.current()
         } else {
             None
@@ -131,7 +154,7 @@ impl CreateProperty {
         }
     }
 
-    fn popup_area(area: &Rect) -> Rect {
+    fn popup_area(area: Rect) -> Rect {
         Rect {
             x: area.width / 4,
             y: area.height / 4,
@@ -142,12 +165,12 @@ impl CreateProperty {
 
     /// Handles key events for the Create Property modal.
     #[must_use]
-    #[tracing::instrument(level = tracing::Level::TRACE)]
+    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<Property>) {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             return (false, None);
         };
-        match dbg!((key, self.state.selected_cell())) {
+        match (key, self.state.selected_cell()) {
             (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
                 self.state.select_previous_column();
             }
@@ -172,27 +195,34 @@ impl CreateProperty {
             (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
                 self.state.select_cell(Some(CREATE_BUTTON_CELL));
             }
-            (KeyCode::Esc, _) | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL)) => {
-                return (true, None);
-            }
-            (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
+            (KeyCode::Esc, _)
+            | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
+            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
                 return (true, None);
             }
             (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                let mut property = Property::default();
                 // Place the input values into the property
-                if let Some(template) = self.available_templates.current() {
-                    property.template = template.name.clone();
-                } else {
+
+                if let Err(err) = self.validate_inputs() {
+                    error!(?err, "Failed to create property due to validation error.");
+                    return (false, None);
+                }
+
+                let Some(template) = self.available_templates.current() else {
                     tracing::error!(
                         "Failed to place selected template into the building property: template is none."
                     );
                     return (true, None);
-                }
-                property.name = self.input_name.value().to_string();
-                property.domain = self.input_domain.value().to_string();
-                property.custom_params = self.input_custom_params.value().to_string();
-                property.aliases = Property::parse_aliases(self.input_aliases.value());
+                };
+                let property = Property {
+                    name: self.input_name.value().to_string(),
+                    domain: self.input_domain.value().to_string(),
+                    template,
+                    aliases: Property::parse_semi_separated(self.input_aliases.value()),
+                    custom_params: self.input_custom_params.value().to_string(),
+                    containers: vec![],
+                    deployment_key: None,
+                };
                 return (true, Some(property));
             }
             (KeyCode::Enter, _) => self.state.select_next(),
@@ -207,12 +237,13 @@ impl CreateProperty {
 }
 
 impl Widget for &mut CreateProperty {
+    #[allow(clippy::cast_possible_truncation)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
     {
         let area = modal_block(
-            CreateProperty::popup_area(&area),
+            CreateProperty::popup_area(area),
             Block::bordered().title("Add Property"),
             buf,
         );
@@ -233,12 +264,12 @@ impl Widget for &mut CreateProperty {
             left_arrow = if self.available_templates.peek_previous().is_some() {
                 "<-"
             } else {
-                ""
+                "  "
             },
             right_arrow = if self.available_templates.peek_next().is_some() {
                 "->"
             } else {
-                ""
+                "  "
             }
         );
 
@@ -263,12 +294,10 @@ impl Widget for &mut CreateProperty {
 
         StatefulWidget::render(list, inputs, buf, &mut self.state);
 
-        Paragraph::new(
-            self.available_templates
-                .current()
-                .map(|c| c.description.to_span())
-                .unwrap_or_else(|| "No description for selected template.".to_span().dim()),
-        )
+        Paragraph::new(self.available_templates.current().map_or_else(
+            || "No description for selected template.".to_span().dim(),
+            |c| c.description.to_span(),
+        ))
         .wrap(Wrap { trim: true })
         .block(
             Block::new()
@@ -282,7 +311,8 @@ impl Widget for &mut CreateProperty {
 }
 
 impl TextInputModal for CreateProperty {
-    fn get_cursor_pos(&self, area: &Rect) -> Option<Position> {
+    #[allow(clippy::cast_possible_truncation)]
+    fn get_cursor_pos(&self, area: Rect) -> Option<Position> {
         let area = Block::bordered().inner(Self::popup_area(area));
 
         self.focused_input().map(|i| Position {

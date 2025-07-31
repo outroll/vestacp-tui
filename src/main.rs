@@ -1,9 +1,9 @@
+//! A TUI application for managing properties running in Incus.
+
 use std::fs::File;
 
-mod config;
 mod container_ctrl;
 mod models;
-mod templates;
 mod ui;
 
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -19,7 +19,7 @@ fn init_logging() -> std::io::Result<()> {
         .with_line_number(true)
         .with_writer(log_file)
         .with_target(false)
-        .with_ansi(false)
+        .with_ansi(true)
         .with_filter(EnvFilter::from_default_env());
     tracing_subscriber::registry().with(file_subscriber).init();
     Ok(())
@@ -54,7 +54,7 @@ macro_rules! dbg {
 fn main() -> Result<(), std::io::Error> {
     init_logging()?;
     let mut terminal = ratatui::init();
-    let app_result = App::load().run(&mut terminal);
+    let app_result = App::load().unwrap_or_default().run(&mut terminal);
     ratatui::restore();
 
     app_result

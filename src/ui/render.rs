@@ -1,7 +1,7 @@
 use itertools::Itertools as _;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Borders};
 
 use crate::models::Deployment;
 use crate::ui::App;
@@ -10,7 +10,7 @@ use crate::ui::widgets::modal::{Modal, SmallScreen, TextInputModal as _};
 use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
 impl App {
-    pub fn draw(&mut self, f: &mut Frame) {
+    pub(crate) fn draw(&mut self, f: &mut Frame) {
         // Check terminal size and show modal if too small (only once per execution)
         let min_width = 100;
         let min_height = 30;
@@ -22,7 +22,7 @@ impl App {
         render_modals(f, self);
 
         if self.show_screen_too_small_modal {
-            SmallScreen.render(f.area(), f.buffer_mut())
+            SmallScreen.render(f.area(), f.buffer_mut());
         }
     }
 }
@@ -154,7 +154,7 @@ fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
         };
 
-        let gen_byte_count = || -> u128 { rng().random::<u16>() as u128 };
+        let gen_byte_count = || -> u128 { u128::from(rng().random::<u16>()) };
 
         let gen_random_deployment = || Deployment {
             commit_hash: gen_commit_hash(),
@@ -202,50 +202,11 @@ fn render_modals(f: &mut Frame, app: &mut App) {
     if let Focus::Modal(modal) = &mut app.focus {
         modal.render(f.area(), f.buffer_mut());
         if let Some(pos) = match &**modal {
-            Modal::CreateProperty(cp) => cp.get_cursor_pos(&f.area()),
-            Modal::EditProperty(ep) => ep.get_cursor_pos(&f.area()),
+            Modal::CreateProperty(cp) => cp.get_cursor_pos(f.area()),
+            Modal::EditProperty(ep) => ep.get_cursor_pos(f.area()),
             _ => None,
         } {
             f.set_cursor_position(pos);
         }
     }
-}
-
-#[allow(dead_code)]
-fn render_container_status_modal(f: &mut Frame, _app: &App) {
-    let area = Rect {
-        x: f.area().width / 6,
-        y: f.area().height / 4,
-        width: f.area().width * 2 / 3,
-        height: f.area().height / 2,
-    };
-    f.render_widget(Clear, area);
-    let modal = Block::default()
-        .borders(Borders::ALL)
-        .title("Container Creation Status");
-    f.render_widget(modal, area);
-
-    // f.render_widget(
-    //     Paragraph::new(app.container_status_output.as_str())
-    //         .style(Style::default().yellow())
-    //         .wrap(Wrap { trim: false }),
-    //     Rect {
-    //         x: area.x + 2,
-    //         y: area.y + 2,
-    //         width: area.width - 4,
-    //         height: area.height - 4,
-    //     },
-    // );
-    f.render_widget(
-        Paragraph::new(Line::styled(
-            "[Enter/Esc] Close",
-            Style::default().fg(Color::Green),
-        )),
-        Rect {
-            x: area.x + 2,
-            y: area.y + area.height - 2,
-            width: area.width - 4,
-            height: 1,
-        },
-    );
 }

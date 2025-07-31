@@ -13,6 +13,6 @@ impl Widget for &Logo {
         Paragraph::new(Span::raw("VestaCP Lite").bold().magenta())
             .centered()
             .block(Block::bordered())
-            .render(area, buf)
+            .render(area, buf);
     }
 }

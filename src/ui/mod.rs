@@ -1,6 +1,6 @@
-pub mod app;
-pub mod events;
-pub mod render;
-pub mod widgets;
+pub(crate) mod app;
+pub(crate) mod events;
+pub(crate) mod render;
+pub(crate) mod widgets;
 
-pub use app::App;
+pub(crate) use app::App;

@@ -14,5 +14,5 @@ Cargo.lock
 *.pdb
 
 # Project files
-config.json
+vestacp_properties.json
 *.log

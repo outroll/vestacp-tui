@@ -76,6 +76,6 @@ impl Widget for &SmallScreen {
         ]))
         .red()
         .wrap(Wrap { trim: true })
-        .render(area, buf)
+        .render(area, buf);
     }
 }

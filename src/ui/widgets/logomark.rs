@@ -1,7 +1,7 @@
 use ratatui::prelude::*;
 use ratatui::widgets::canvas::{Canvas, Line};
 
-/// Renders a Braille-typed version of the VestaCP logo in a Canvas
+/// Renders a Braille-typed version of the `VestaCP` logo in a Canvas
 pub struct Logomark {
     pub bg: Color,
 }
@@ -14,13 +14,19 @@ impl Widget for &Logomark {
         // Terminal fonts aren't square, but a 2.0 aspect ratio is a good bet for most monospace fonts
         // How wide is a char's relative to height
         let font_ratio = 0.5;
-        let available_width = area.width as f64;
-        let available_height = area.height as f64;
+        let available_width = f64::from(area.width);
+        let available_height = f64::from(area.height);
 
         let max_width = available_width.min(available_height / font_ratio);
         let max_height = max_width * font_ratio;
 
+        // Sign are guaranteed to be positive, since it comes from an u16.
+        // Similarly, truncation cannot occur since all operations taken will decrease the value.
+        #[allow(clippy::cast_sign_loss)]
+        #[allow(clippy::cast_possible_truncation)]
         let square_width = max_width.round() as u16;
+        #[allow(clippy::cast_sign_loss)]
+        #[allow(clippy::cast_possible_truncation)]
         let square_height = max_height.round() as u16;
 
         let square_area = Rect {
@@ -64,7 +70,7 @@ impl Widget for &Logomark {
                 // Times 6 because it uses sixels
                 let steps = (square_area.height / 2) * 6;
                 for i in 0..=steps {
-                    let t = i as f64 / steps as f64;
+                    let t = f64::from(i) / f64::from(steps);
                     let y = top_left.1 - t * (top_left.1 - bottom.1);
                     // Find x coords where the line intersects the triangle
                     let mut intersections: Vec<_> = [

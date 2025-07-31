@@ -9,7 +9,7 @@ pub struct Menu<'a, 'b, 's, 'k> {
     pub title: &'b str,
 }
 
-impl<'a, 'b, 's, 'k> Widget for &Menu<'a, 'b, 's, 'k> {
+impl Widget for &Menu<'_, '_, '_, '_> {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
@@ -37,6 +37,7 @@ impl<'a, 'b, 's, 'k> Widget for &Menu<'a, 'b, 's, 'k> {
         });
 
         let layout_iter = Layout::horizontal(Constraint::from_lengths(
+            #[allow(clippy::cast_possible_truncation)]
             lines.clone().map(|l| l.width() as u16),
         ))
         .flex(Flex::SpaceBetween)

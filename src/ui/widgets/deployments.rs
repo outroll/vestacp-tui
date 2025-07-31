@@ -19,7 +19,10 @@ impl<'a> Deployments<'a> {
     }
 }
 
-impl<'a> Widget for &mut Deployments<'a> {
+impl Widget for &mut Deployments<'_> {
+    // Precision loss occurs when converting from u64 to f64 due to f64's mantissa only being 52 wide.
+    // This is acceptable since we are only showing rough estimates, and precision is not paramount.
+    #[allow(clippy::cast_precision_loss)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,

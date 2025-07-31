@@ -1,9 +1,9 @@
 use std::{collections::HashMap, process::Command};
 
 use serde::Deserialize;
-use tracing::info;
+use tracing::{debug, trace};
 
-use crate::models::IncusInvocationError;
+use crate::container_ctrl::ContainerOperationError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ContainerStatus {
@@ -22,26 +22,20 @@ impl ContainerStatus {
     #[tracing::instrument]
     pub fn get(
         instance_name: impl std::fmt::Display + std::fmt::Debug,
-    ) -> Result<Self, IncusInvocationError> {
+    ) -> Result<Self, ContainerOperationError> {
         let mut command = Command::new("incus");
         command
             .arg("query")
             .arg(format!("/1.0/instances/{instance_name}/state"));
-        info!(?command);
+        debug!(?command);
 
         let output = command.output()?;
-        info!(?output);
+        trace!(?output);
 
         if !output.status.success() {
-            let error_message = String::from_utf8_lossy(if !output.stderr.is_empty() {
-                &output.stderr
-            } else {
-                &output.stdout
-            })
-            .to_string();
-            return Err(IncusInvocationError::IncusError(error_message));
+            return Err(ContainerOperationError::UnsuccessfulCommand(output));
         }
-        Ok(serde_json::from_slice(&output.stdout)?)
+        serde_json::from_slice(&output.stdout).map_err(ContainerOperationError::SerdeIncusOutput)
     }
 }
 
@@ -68,7 +62,7 @@ pub struct Memory {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Iface {
-    pub addresses: Vec<Address>,
+    pub addresses: Vec<NetAddr>,
     pub counters: Counters,
     pub host_name: String,
     pub hwaddr: String,
@@ -79,7 +73,7 @@ pub struct Iface {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Address {
+pub struct NetAddr {
     pub address: String,
     pub family: String,
     pub netmask: String,
@@ -102,7 +96,7 @@ pub struct Counters {
 mod tests {
     #[test]
     fn can_parse() {
-        let json = r##"{
+        let json = r#"{
 			"cpu": {
 				"allocated_time": 12000000000,
 				"usage": 1523549000
@@ -185,7 +179,7 @@ mod tests {
 			"started_at": "2025-07-22T00:19:35.492180935-03:00",
 			"status": "Running",
 			"status_code": 103
-		}"##;
+		}"#;
         serde_json::from_str::<super::ContainerStatus>(json)
             .expect("Could not parse a sampled json output");
     }

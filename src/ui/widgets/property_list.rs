@@ -1,10 +1,9 @@
 use std::ops::Deref;
 
-use ratatui::{
-    crossterm::event::{Event, KeyCode},
-    prelude::*,
-    widgets::{HighlightSpacing, List, ListState},
-};
+use ratatui::crossterm::event::{Event, KeyCode};
+use ratatui::prelude::*;
+use ratatui::text::ToSpan as _;
+use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
 
 use crate::{models::Property, ui::widgets::modal::ShouldQuit};
 
@@ -25,7 +24,9 @@ impl Deref for PropertyList {
 impl PropertyList {
     pub fn new(properties: Vec<Property>) -> Self {
         let mut state = ListState::default();
-        state.select_first();
+        if !properties.is_empty() {
+            state.select_first();
+        }
         Self {
             list: properties,
             state,
@@ -54,10 +55,12 @@ impl PropertyList {
     #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> ShouldQuit {
         if let Event::Key(key) = event {
-            match key.code {
-                KeyCode::Up => self.state.select_previous(),
-                KeyCode::Down => self.state.select_next(),
-                KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
+            match (key.code, self.state.selected()) {
+                (KeyCode::Up, Some(_)) => self.state.select_previous(),
+                (KeyCode::Down, Some(upper)) if upper < self.list.len() - 1 => {
+                    self.state.select_next();
+                }
+                (KeyCode::Char('q' | 'Q') | KeyCode::Esc, _) => {
                     return true;
                 }
                 _ => {}
@@ -68,15 +71,30 @@ impl PropertyList {
 }
 
 impl Widget for &mut PropertyList {
+    #[allow(clippy::from_iter_instead_of_collect)]
     fn render(self, area: Rect, buf: &mut Buffer) {
-        StatefulWidget::render(
-            List::from_iter(self.list.iter().map(ToString::to_string))
-                .highlight_symbol(">")
-                .highlight_spacing(HighlightSpacing::Always)
-                .highlight_style(Style::default().yellow().bold()),
-            area,
-            buf,
-            &mut self.state,
-        );
+        if !self.list.is_empty() && self.state.selected().is_none() {
+            self.state.select_first();
+        }
+        if self.list.is_empty() {
+            self.state.select(None);
+            Paragraph::new(
+                "No properties found. Press 'a' to add properties or 'q/Esc' to exit."
+                    .to_span()
+                    .dim(),
+            )
+            .wrap(Wrap { trim: true })
+            .render(area, buf);
+        } else {
+            StatefulWidget::render(
+                List::from_iter(self.list.iter().map(ToString::to_string))
+                    .highlight_symbol(">")
+                    .highlight_spacing(HighlightSpacing::Always)
+                    .highlight_style(Style::default().yellow().bold()),
+                area,
+                buf,
+                &mut self.state,
+            );
+        }
     }
 }
