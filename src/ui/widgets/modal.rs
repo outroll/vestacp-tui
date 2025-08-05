@@ -7,7 +7,7 @@ mod help;
 pub(crate) use help::Help;
 
 mod create_property;
-pub(crate) use create_property::CreateProperty;
+pub(crate) use create_property::{CreateProperty, PropertyCreationStatus};
 
 mod edit_property;
 pub(crate) use edit_property::EditProperty;
@@ -21,6 +21,9 @@ pub(crate) use small_screen::SmallScreen;
 mod deployment_key;
 pub(crate) use deployment_key::DeploymentKey;
 
+mod fill_variables;
+pub(crate) use fill_variables::FillVariables;
+
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Modal {
@@ -30,6 +33,7 @@ pub enum Modal {
     DeleteProperty(DeleteProperty),
     DeploymentKey(DeploymentKey),
     SmallScreen(SmallScreen),
+    FillVariables(FillVariables),
 }
 
 // TODO: Modal trait and dynamic dispatch?
@@ -61,6 +65,7 @@ impl Widget for &mut Modal {
             Modal::DeleteProperty(delete_property) => delete_property.render(area, buf),
             Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
             Modal::DeploymentKey(deployment_key) => deployment_key.render(area, buf),
+            Modal::FillVariables(fill_variables) => fill_variables.render(area, buf),
         }
     }
 }
@@ -77,10 +82,67 @@ impl Display for Modal {
             Modal::DeploymentKey(_) => {
                 write!(f, "DeploymentKey")
             }
-
             Modal::SmallScreen(_) => {
                 write!(f, "SmallScreen")
             }
+            Modal::FillVariables(_) => {
+                write!(f, "FillVariables")
+            }
         }
+    }
+}
+
+/// A cursor to navigate through a list of items.
+#[derive(Debug)]
+pub struct Cursor<T>
+where
+    T: std::fmt::Debug,
+{
+    items: Vec<T>,
+    pos: usize,
+}
+
+impl<T> Cursor<T>
+where
+    T: std::fmt::Debug,
+{
+    pub fn new<I>(items: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+    {
+        Self {
+            items: items.into_iter().collect(),
+            pos: 0,
+        }
+    }
+
+    pub fn current(&self) -> Option<&T> {
+        self.items.get(self.pos)
+    }
+
+    pub fn next(&mut self) -> Option<&T> {
+        if self.pos < self.items.len().saturating_sub(1) {
+            self.pos += 1;
+            self.current()
+        } else {
+            None
+        }
+    }
+
+    pub fn previous(&mut self) -> Option<&T> {
+        if self.pos > 0 {
+            self.pos = self.pos.saturating_sub(1);
+            self.current()
+        } else {
+            None
+        }
+    }
+
+    pub fn peek_next(&self) -> Option<&T> {
+        self.items.get(self.pos + 1)
+    }
+
+    pub fn peek_previous(&self) -> Option<&T> {
+        self.items.get(self.pos.wrapping_sub(1))
     }
 }

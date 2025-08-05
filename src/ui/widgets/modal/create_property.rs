@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use itertools::Itertools as _;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -13,17 +12,25 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::{Property, Template};
-use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
+use crate::models::{ContainerTemplate, Property, Template};
+use crate::ui::widgets::modal::{Cursor, FillVariables, ShouldQuit, TextInputModal, modal_block};
 
 #[derive(Debug, Error)]
-enum InputValidationError {
+enum PropertyCreationError {
     #[error("Name cannot be empty")]
     NameCannotBeEmpty,
     #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
     NameOnlyAlphanumericAndDash,
     #[error("Template not selected")]
     TemplateIsNone,
+    #[error(transparent)]
+    Reqwest(#[from] reqwest::Error),
+}
+
+#[derive(Debug)]
+pub enum PropertyCreationStatus {
+    Done(Property),
+    FillVariables(FillVariables),
 }
 
 #[derive(Debug)]
@@ -34,7 +41,6 @@ pub struct CreateProperty {
     input_domain: Input,
     input_aliases: Input,
     input_custom_params: Input,
-    popup_focus: Option<FillVariables>,
 }
 
 impl CreateProperty {
@@ -53,74 +59,18 @@ impl CreateProperty {
             input_aliases: Input::default(),
             input_custom_params: Input::default(),
             available_templates: Cursor::new(templates),
-            popup_focus: None,
         }
     }
 
-    fn validate_inputs(&self) -> Result<(), InputValidationError> {
+    fn validate_inputs(&self) -> Result<(), PropertyCreationError> {
         let name = self.input_name.value();
         if name.is_empty() {
-            return Err(InputValidationError::NameCannotBeEmpty);
+            return Err(PropertyCreationError::NameCannotBeEmpty);
         }
         if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(InputValidationError::NameOnlyAlphanumericAndDash);
+            return Err(PropertyCreationError::NameOnlyAlphanumericAndDash);
         }
         Ok(())
-    }
-}
-
-/// A cursor to navigate through a list of items.
-#[derive(Debug)]
-pub struct Cursor<T>
-where
-    T: std::fmt::Debug,
-{
-    items: Vec<T>,
-    pos: usize,
-}
-
-impl<T> Cursor<T>
-where
-    T: std::fmt::Debug,
-{
-    pub fn new<I>(items: I) -> Self
-    where
-        I: IntoIterator<Item = T>,
-    {
-        Self {
-            items: items.into_iter().collect(),
-            pos: 0,
-        }
-    }
-
-    pub fn current(&self) -> Option<&T> {
-        self.items.get(self.pos)
-    }
-
-    pub fn next(&mut self) -> Option<&T> {
-        if self.pos < self.items.len().saturating_sub(1) {
-            self.pos += 1;
-            self.current()
-        } else {
-            None
-        }
-    }
-
-    pub fn previous(&mut self) -> Option<&T> {
-        if self.pos > 0 {
-            self.pos = self.pos.saturating_sub(1);
-            self.current()
-        } else {
-            None
-        }
-    }
-
-    pub fn peek_next(&self) -> Option<&T> {
-        self.items.get(self.pos + 1)
-    }
-
-    pub fn peek_previous(&self) -> Option<&T> {
-        self.items.get(self.pos.wrapping_sub(1))
     }
 }
 
@@ -171,7 +121,7 @@ impl CreateProperty {
         }
     }
 
-    fn handle_create_property(&mut self) -> Result<Property, InputValidationError> {
+    fn handle_create_property(&mut self) -> Result<PropertyCreationStatus, PropertyCreationError> {
         if let Err(err) = self.validate_inputs() {
             error!(?err, "Failed to create property due to validation error.");
             return Err(err);
@@ -181,12 +131,20 @@ impl CreateProperty {
             tracing::error!(
                 "Failed to place selected template into the building property: template is none."
             );
-            return Err(InputValidationError::TemplateIsNone);
+            return Err(PropertyCreationError::TemplateIsNone);
         };
 
-        // if let
-
-        Ok(Property {
+        // Check if any template defines any variables.
+        let mut template_read = template
+            .write()
+            .expect("Only one thread should run for now");
+        let mut container_vars = HashMap::new();
+        for container in &mut template_read.containers {
+            let config = container.get_yaml()?;
+            let vars = ContainerTemplate::find_vars(config);
+            container_vars.insert(container.name.as_str(), vars);
+        }
+        let property = Property {
             name: self.input_name.value().to_string(),
             domain: self.input_domain.value().to_string(),
             template: template.clone(),
@@ -194,19 +152,22 @@ impl CreateProperty {
             custom_params: self.input_custom_params.value().to_string(),
             containers: vec![],
             deployment_key: None,
-        })
+        };
+        if !container_vars.is_empty() {
+            // App's focus need to change to FillVariables modal to fill in the variables.
+            return Ok(PropertyCreationStatus::FillVariables(FillVariables::new(
+                container_vars,
+                property,
+            )));
+        }
+
+        Ok(PropertyCreationStatus::Done(property))
     }
 
     /// Handles key events for the Create Property modal.
     #[must_use]
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<Property>) {
-        if let Some(fill_vars) = &mut self.popup_focus {
-            let Some(vars) = fill_vars.handle_event(event) else {
-                return (false, None);
-            };
-        }
-
+    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<PropertyCreationStatus>) {
         let Event::Key(KeyEvent { code, .. }) = event else {
             if let Some(input) = self.focused_input_mut() {
                 input.handle_event(event);
@@ -300,7 +261,7 @@ impl Widget for &mut CreateProperty {
             }
         );
 
-        let list = Table::default()
+        let table = Table::default()
             .rows([
                 Row::new(["Name:", self.input_name.value()]),
                 Row::new(["Domain:", self.input_domain.value()]),
@@ -319,7 +280,7 @@ impl Widget for &mut CreateProperty {
             .highlight_spacing(HighlightSpacing::Always)
             .cell_highlight_style(Style::default().bg(Color::Yellow).bold());
 
-        StatefulWidget::render(list, inputs, buf, &mut self.state);
+        StatefulWidget::render(table, inputs, buf, &mut self.state);
 
         Paragraph::new(self.available_templates.current().map_or_else(
             || "No description for selected template.".to_span().dim(),

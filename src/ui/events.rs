@@ -7,7 +7,8 @@ use crate::models::{Property, TEMPLATES};
 use crate::ui::App;
 use crate::ui::app::Focus;
 use crate::ui::widgets::modal::{
-    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, Help, Modal, SmallScreen,
+    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, Help, Modal,
+    PropertyCreationStatus, SmallScreen,
 };
 
 impl App {
@@ -43,6 +44,17 @@ impl App {
                         let (should_close, built_property) = create_property.handle_event(&event);
                         let has_errored = if let Some(property) = built_property {
                             info!(?property, "Creating new property");
+
+                            let property = match property {
+                                PropertyCreationStatus::FillVariables(fill_variables) => {
+                                    self.focus = Focus::Modal(Box::new(Modal::FillVariables(
+                                        fill_variables,
+                                    )));
+                                    return Ok(());
+                                }
+                                PropertyCreationStatus::Done(property) => property,
+                            };
+
                             if let Err(err) = self.finish_create_property(property) {
                                 tracing::error!(
                                     ?err,
@@ -56,6 +68,10 @@ impl App {
                             false
                         };
                         should_close && !has_errored
+                    }
+                    Modal::FillVariables(fill_variables) => {
+                        fill_variables.handle_event(&event);
+                        false
                     }
                     Modal::EditProperty(edit_property) => {
                         let (should_close, edited_property) = edit_property.handle_event(&event);

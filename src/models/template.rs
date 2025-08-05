@@ -49,7 +49,7 @@ impl ContainerTemplate {
     /// {{cpu| default('2')}}
     /// ```
     /// The left part is the variable name, and the right part is the default value
-    fn find_vars(file: &str) -> HashMap<String, Option<String>> {
+    pub fn find_vars(file: &str) -> HashMap<String, Option<String>> {
         let re = Regex::new(r"\{\{(.+?)(?:\| default\('([^']*)'\))?\}\}").unwrap();
         re.captures_iter(file)
             .map(|cap| {
