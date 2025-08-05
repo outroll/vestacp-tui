@@ -1,7 +1,6 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Display,
-};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
+use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +14,7 @@ pub struct Property {
     pub name: String,
     pub domain: String,
     #[serde(with = "serde_template_by_name")]
-    pub template: &'static Template,
+    pub template: Arc<RwLock<Template>>,
     pub aliases: HashSet<String>,
     pub custom_params: String,
     pub containers: Vec<String>, // Only container names
@@ -23,30 +22,39 @@ pub struct Property {
 }
 
 mod serde_template_by_name {
+    use std::sync::{Arc, RwLock};
+
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use tracing::error;
 
-    use crate::models::template::TEMPLATES;
+    use crate::models::TEMPLATES;
 
     use super::Template;
 
-    pub(super) fn serialize<S>(template: &Template, ser: S) -> Result<S::Ok, S::Error>
+    pub(super) fn serialize<S>(template: &Arc<RwLock<Template>>, ser: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        template.name.serialize(ser)
+        template
+            .read()
+            .expect("No other thread should have run")
+            .name
+            .serialize(ser)
     }
 
-    pub(super) fn deserialize<'de, D>(de: D) -> Result<&'static Template, D::Error>
+    pub(super) fn deserialize<'de, D>(de: D) -> Result<Arc<RwLock<Template>>, D::Error>
     where
         D: Deserializer<'de>,
     {
         let template_name = String::deserialize(de)?;
-        TEMPLATES.get(&template_name).ok_or_else(|| {
-            error!(%template_name, "Error deserializing property: Template not found.");
-            D::Error::custom(format!("Template '{template_name}' not found"))
-        })
+        TEMPLATES
+            .get(&template_name)
+            .ok_or_else(|| {
+                error!(%template_name, "Error deserializing property: Template not found.");
+                D::Error::custom(format!("Template '{template_name}' not found"))
+            })
+            .cloned()
     }
 }
 
@@ -94,6 +102,15 @@ impl Property {
 
 impl Display for Property {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} ({}, {})", self.name, self.domain, self.template.name)
+        write!(
+            f,
+            "{} ({}, {})",
+            self.name,
+            self.domain,
+            self.template
+                .read()
+                .expect("No other thread should run")
+                .name
+        )
     }
 }

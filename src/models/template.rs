@@ -1,4 +1,5 @@
-use std::{collections::HashMap, sync::LazyLock};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -18,10 +19,22 @@ pub struct ContainerTemplate {
     pub name: String,
     pub url: String,
     pub image: String,
+    #[serde(skip)]
+    downloaded_template: Option<String>,
 }
 
 impl ContainerTemplate {
-    pub(crate) fn download_yaml(&self) -> Result<String, reqwest::Error> {
+    pub fn get_yaml(&mut self) -> Result<&str, reqwest::Error> {
+        if self.downloaded_template.is_none() {
+            self.downloaded_template = Some(self.download_yaml()?);
+        }
+        Ok(self
+            .downloaded_template
+            .as_ref()
+            .expect("We just set it above"))
+    }
+
+    fn download_yaml(&self) -> Result<String, reqwest::Error> {
         debug!("Downloading yaml config");
         // We could just get the bytes, as that is all that is needed to pass to standard input
         // But getting text makes this way more debuggable
@@ -117,19 +130,20 @@ impl ContainerTemplate {
 
 /// A static collection of templates loaded from a remote source, or an empty map if loading fails.
 // TODO having this as non-static, held by App
-pub(crate) static TEMPLATES: LazyLock<HashMap<String, Template>> = LazyLock::new(|| {
-    let templates = Template::load_templates();
+pub(crate) static TEMPLATES: LazyLock<HashMap<String, Arc<RwLock<Template>>>> =
+    LazyLock::new(|| {
+        let templates = Template::load_templates();
 
-    if let Err(ref err) = templates {
-        warn!(?err, "Failed to load templates, using empty collection.");
-    }
+        if let Err(ref err) = templates {
+            warn!(?err, "Failed to load templates, using empty collection.");
+        }
 
-    templates
-        .unwrap_or_default()
-        .into_iter()
-        .map(|template| (template.name.clone(), template))
-        .collect()
-});
+        templates
+            .unwrap_or_default()
+            .into_iter()
+            .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
+            .collect()
+    });
 
 impl Template {
     #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]

@@ -103,7 +103,7 @@ impl Widget for &mut ContainerList {
             List::from_iter(
                 statuses
                     .into_iter()
-                    .sorted_unstable_by_key(|i| i.0.clone())
+                    .sorted_unstable_by(|a, b| a.0.cmp(&b.0))
                     .map(result_to_list_item),
             )
             .render(area, buf);

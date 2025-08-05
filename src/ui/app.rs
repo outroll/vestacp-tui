@@ -36,6 +36,7 @@ impl App {
         let properties = Property::load_properties()?;
         Ok(Self {
             properties: PropertyList::new(properties),
+
             ..Default::default()
         })
     }

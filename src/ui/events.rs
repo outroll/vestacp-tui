@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use itertools::Itertools;
 use ratatui::crossterm::event::{self, Event, KeyCode, poll};
 use tracing::{debug_span, error, info, warn};
 
@@ -137,7 +136,8 @@ fn handle_global_events(app: &mut App, event: &Event) {
             KeyCode::Enter => app.focus = Focus::Containers,
             KeyCode::Char('a') => {
                 app.focus = Focus::Modal(Box::new(Modal::CreateProperty(CreateProperty::new(
-                    TEMPLATES.values().sorted(),
+                    // Arcs are cheap clone
+                    TEMPLATES.values().cloned(),
                 ))));
             }
             KeyCode::Char('d') => {

@@ -18,7 +18,11 @@ impl Widget for &PropertyDetails<'_> {
                 property.name,
                 property.domain,
                 property.aliases.iter().join(";"),
-                property.template.name,
+                property
+                    .template
+                    .read()
+                    .expect("Only one thread should run for now")
+                    .name,
                 property.custom_params
             )),
         })

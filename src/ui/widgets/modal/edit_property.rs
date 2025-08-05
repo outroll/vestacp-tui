@@ -137,13 +137,18 @@ impl Widget for &mut EditProperty {
             Constraint::Fill(1),
         ])
         .areas(area);
+        let template = self
+            .property
+            .template
+            .read()
+            .expect("Only one thread should run for now");
 
         let list = Table::default()
             .rows([
                 Row::new(["Name:", self.input_name.value()]),
                 Row::new(["Domain:", self.input_domain.value()]),
                 Row::new(["Aliases:", self.input_aliases.value()]),
-                Row::new(["Template:", &self.property.template.name]),
+                Row::new(["Template:", &template.name]),
                 Row::new(["Custom params:", &self.property.custom_params]),
                 Row::new(["[Edit]".to_span().magenta(), "[Cancel]".to_span().magenta()]),
             ])
@@ -156,7 +161,7 @@ impl Widget for &mut EditProperty {
 
         StatefulWidget::render(list, inputs, buf, &mut self.state);
 
-        Paragraph::new(&*self.property.template.description)
+        Paragraph::new(&*template.description)
             .wrap(Wrap { trim: true })
             .block(
                 Block::new()

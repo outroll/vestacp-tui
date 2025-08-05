@@ -41,10 +41,15 @@ impl Property {
 
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
     pub(crate) fn create_containers(&mut self) -> ContainerResult<()> {
-        for container in &self.template.containers {
-            let yaml_config = container.download_yaml()?;
+        for container in &mut self
+            .template
+            .write()
+            .expect("Only one thread should run for now")
+            .containers
+        {
+            let yaml_config = container.get_yaml()?;
             let yaml_config = ContainerTemplate::replace_vars(
-                &yaml_config,
+                yaml_config,
                 &[("cpu".to_string(), "2".to_string())].into_iter().collect(),
             )
             .expect("Placeholder for now");

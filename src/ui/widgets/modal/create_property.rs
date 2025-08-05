@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use itertools::Itertools as _;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -12,29 +16,32 @@ use tui_input::backend::crossterm::EventHandler;
 use crate::models::{Property, Template};
 use crate::ui::widgets::modal::{ShouldQuit, TextInputModal, modal_block};
 
-#[derive(Debug)]
-pub struct CreateProperty {
-    pub available_templates: Cursor<&'static Template>,
-    state: TableState,
-    input_name: Input,
-    input_domain: Input,
-    input_aliases: Input,
-    input_custom_params: Input,
-}
-
 #[derive(Debug, Error)]
 enum InputValidationError {
     #[error("Name cannot be empty")]
     NameCannotBeEmpty,
     #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
     NameOnlyAlphanumericAndDash,
+    #[error("Template not selected")]
+    TemplateIsNone,
+}
+
+#[derive(Debug)]
+pub struct CreateProperty {
+    pub available_templates: Cursor<Arc<RwLock<Template>>>,
+    state: TableState,
+    input_name: Input,
+    input_domain: Input,
+    input_aliases: Input,
+    input_custom_params: Input,
+    popup_focus: Option<FillVariables>,
 }
 
 impl CreateProperty {
     /// Create a new `CreateProperty` modal with the given available templates.
     pub fn new<I>(templates: I) -> Self
     where
-        I: IntoIterator<Item = &'static Template>,
+        I: IntoIterator<Item = Arc<RwLock<Template>>>,
     {
         let mut state = TableState::default();
         state.select_first();
@@ -46,6 +53,7 @@ impl CreateProperty {
             input_aliases: Input::default(),
             input_custom_params: Input::default(),
             available_templates: Cursor::new(templates),
+            popup_focus: None,
         }
     }
 
@@ -163,14 +171,56 @@ impl CreateProperty {
         }
     }
 
+    fn handle_create_property(&mut self) -> Result<Property, InputValidationError> {
+        if let Err(err) = self.validate_inputs() {
+            error!(?err, "Failed to create property due to validation error.");
+            return Err(err);
+        }
+
+        let Some(template) = self.available_templates.current() else {
+            tracing::error!(
+                "Failed to place selected template into the building property: template is none."
+            );
+            return Err(InputValidationError::TemplateIsNone);
+        };
+
+        // if let
+
+        Ok(Property {
+            name: self.input_name.value().to_string(),
+            domain: self.input_domain.value().to_string(),
+            template: template.clone(),
+            aliases: Property::parse_semi_separated(self.input_aliases.value()),
+            custom_params: self.input_custom_params.value().to_string(),
+            containers: vec![],
+            deployment_key: None,
+        })
+    }
+
     /// Handles key events for the Create Property modal.
     #[must_use]
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<Property>) {
-        let Event::Key(KeyEvent { code: key, .. }) = event else {
+        if let Some(fill_vars) = &mut self.popup_focus {
+            let Some(vars) = fill_vars.handle_event(event) else {
+                return (false, None);
+            };
+        }
+
+        let Event::Key(KeyEvent { code, .. }) = event else {
+            if let Some(input) = self.focused_input_mut() {
+                input.handle_event(event);
+            }
             return (false, None);
         };
-        match (key, self.state.selected_cell()) {
+
+        match (code, self.state.selected_cell()) {
+            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
+                let Ok(property) = self.handle_create_property() else {
+                    return (false, None);
+                };
+                return (true, Some(property));
+            }
             (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
                 self.state.select_previous_column();
             }
@@ -197,34 +247,7 @@ impl CreateProperty {
             }
             (KeyCode::Esc, _)
             | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
-            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => {
-                return (true, None);
-            }
-            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                // Place the input values into the property
-
-                if let Err(err) = self.validate_inputs() {
-                    error!(?err, "Failed to create property due to validation error.");
-                    return (false, None);
-                }
-
-                let Some(template) = self.available_templates.current() else {
-                    tracing::error!(
-                        "Failed to place selected template into the building property: template is none."
-                    );
-                    return (true, None);
-                };
-                let property = Property {
-                    name: self.input_name.value().to_string(),
-                    domain: self.input_domain.value().to_string(),
-                    template,
-                    aliases: Property::parse_semi_separated(self.input_aliases.value()),
-                    custom_params: self.input_custom_params.value().to_string(),
-                    containers: vec![],
-                    deployment_key: None,
-                };
-                return (true, Some(property));
-            }
+            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => return (true, None),
             (KeyCode::Enter, _) => self.state.select_next(),
             _ => {
                 if let Some(input) = self.focused_input_mut() {
@@ -259,7 +282,11 @@ impl Widget for &mut CreateProperty {
             template_name = self
                 .available_templates
                 .current()
-                .map(|t| t.name.as_str())
+                .map(|t| t
+                    .read()
+                    .expect("Only one thread should run for now")
+                    .name
+                    .clone())
                 .unwrap_or_default(),
             left_arrow = if self.available_templates.peek_previous().is_some() {
                 "<-"
@@ -296,7 +323,14 @@ impl Widget for &mut CreateProperty {
 
         Paragraph::new(self.available_templates.current().map_or_else(
             || "No description for selected template.".to_span().dim(),
-            |c| c.description.to_span(),
+            |c| {
+                Span::raw(
+                    c.read()
+                        .expect("Only one thread should run for now")
+                        .description
+                        .clone(),
+                )
+            },
         ))
         .wrap(Wrap { trim: true })
         .block(
