@@ -58,15 +58,6 @@ impl FillVariables {
         }
     }
 
-    fn popup_area(area: Rect) -> Rect {
-        Rect {
-            x: area.width / 4,
-            y: area.height / 4,
-            width: area.width / 2,
-            height: 17,
-        }
-    }
-
     #[must_use]
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     pub(crate) fn handle_event(&mut self, event: &Event) -> Option<HashMap<String, String>> {
@@ -84,7 +75,7 @@ impl Widget for &mut FillVariables {
         Self: Sized,
     {
         let area = modal_block(
-            FillVariables::popup_area(area),
+            self.popup_area(area),
             Block::bordered().title("Template variables"),
             buf,
         );
@@ -124,7 +115,6 @@ impl Widget for &mut FillVariables {
 impl Modal for FillVariables {
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     fn handle_event(&mut self, event: &Event, _state: &mut ModalStateAccess) -> ModalAction {
-        // TODO: Implement variable filling logic
         ModalAction::Close
     }
 
@@ -134,10 +124,15 @@ impl Modal for FillVariables {
             Block::bordered().title("Fill Variables"),
             f.buffer_mut(),
         );
-        // TODO: Implement rendering
+        self.render(area, f.buffer_mut())
     }
 
     fn popup_area(&self, area: Rect) -> Rect {
-        area // TODO: Implement proper popup area calculation
+        Rect {
+            x: area.width / 4,
+            y: area.height / 4,
+            width: area.width / 2,
+            height: 17,
+        }
     }
 }

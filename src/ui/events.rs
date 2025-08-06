@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use itertools::Itertools as _;
 use ratatui::crossterm::event::{self, Event, KeyCode, poll};
 use tracing::warn;
 
@@ -58,8 +59,13 @@ impl State {
                 KeyCode::Enter => self.focus = Focus::Containers,
                 KeyCode::Char('a') => {
                     self.focus = Focus::Modal(Box::new(CreateProperty::new(
-                        // Iters and Arcs are cheap clone
-                        TEMPLATES.values().cloned(),
+                        // Iters and Arcs are cheap clone. Use the key only to
+                        // sort without accessing Arcs and locking the RwLock
+                        TEMPLATES
+                            .iter()
+                            .sorted_by(|(a, _), (b, _)| a.cmp(b))
+                            .map(|(_, val)| val)
+                            .cloned(),
                     )));
                 }
                 KeyCode::Char('d') => {

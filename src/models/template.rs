@@ -7,11 +7,29 @@ use tracing::{debug, error, trace, warn};
 
 use crate::models::PersistencyError;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, Eq)]
 pub struct Template {
     pub name: String,
     pub description: String,
     pub containers: Vec<ContainerTemplate>,
+}
+
+impl PartialEq for Template {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl PartialOrd for Template {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Template {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.name.cmp(&other.name)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -128,8 +146,9 @@ impl ContainerTemplate {
     }
 }
 
-/// A static collection of templates loaded from a remote source, or an empty map if loading fails.
-// TODO having this as non-static, held by App
+/// A static collection of templates loaded from a remote source, or an empty
+/// map if loading fails. This is declared as a static to have it available for
+/// Serde deserialization of Template
 pub(crate) static TEMPLATES: LazyLock<HashMap<String, Arc<RwLock<Template>>>> =
     LazyLock::new(|| {
         let templates = Template::load_templates();
