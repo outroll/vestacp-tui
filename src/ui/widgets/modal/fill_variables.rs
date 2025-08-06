@@ -1,16 +1,15 @@
-use std::collections::HashMap;
+use std::iter::once;
 
 use itertools::Itertools as _;
-use ratatui::{
-    crossterm::event::{Event, KeyEvent},
-    prelude::*,
-    widgets::{Block, HighlightSpacing, Row, Table, TableState},
-};
-use tui_input::Input;
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::prelude::*;
+use ratatui::text::ToSpan as _;
+use ratatui::widgets::{Block, Row, Table, TableState};
+use tui_input::{Input, backend::crossterm::EventHandler as _};
 
 use crate::{
     models::Property,
-    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
+    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block},
     util::Cursor,
 };
 
@@ -51,20 +50,75 @@ impl FillVariables {
                 )
             })
             .sorted_by(|(a, _), (b, _)| a.cmp(b));
+        let mut state = TableState::default();
+        state.select_first();
+        state.select_last_column();
         Self {
             inputs: Cursor::new(inputs),
             property,
-            state: TableState::default(),
+            state,
         }
     }
 
-    #[must_use]
-    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) fn handle_event(&mut self, event: &Event) -> Option<HashMap<String, String>> {
-        let Event::Key(KeyEvent { code: key, .. }) = event else {
-            return None;
-        };
-        None
+    fn inputs_flat_mut(&mut self) -> impl Iterator<Item = &mut Input> {
+        self.inputs
+            .items
+            .iter_mut()
+            .flat_map(|(_, container)| container.items.iter_mut().map(|(_, input)| input))
+    }
+
+    fn inputs_flat(&self) -> impl Iterator<Item = &Input> {
+        self.inputs
+            .items
+            .iter()
+            .flat_map(|(_, container)| container.items.iter().map(|(_, input)| input))
+    }
+
+    /// Which field is currently focused
+    pub fn focused_input_mut(&mut self) -> Option<&mut Input> {
+        self.state
+            .selected()
+            .and_then(|selection_idx| self.inputs_flat_mut().nth(selection_idx))
+    }
+
+    /// Which field is currently focused
+    pub fn focused_input(&self) -> Option<&Input> {
+        self.state
+            .selected()
+            .and_then(|selection_idx| self.inputs_flat().nth(selection_idx))
+    }
+
+    fn table(&self) -> impl Iterator<Item = (&String, &String, &Input)> {
+        self.inputs
+            .items
+            .iter()
+            .flat_map(|(c1, i)| i.items.iter().map(move |(c2, c3)| (c1, c2, c3)))
+    }
+
+    fn first_col_width(&self) -> usize {
+        self.table()
+            .map(|(col, _, _)| col.len())
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn second_col_width(&self) -> usize {
+        self.table()
+            .map(|(_, col, _)| col.len())
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn buttons_row(&self) -> usize {
+        self.table().count()
+    }
+
+    fn create_button_cell(&self) -> (usize, usize) {
+        (self.buttons_row(), 0)
+    }
+
+    fn cancel_button_cell(&self) -> (usize, usize) {
+        (self.buttons_row(), 1)
     }
 }
 
@@ -74,39 +128,45 @@ impl Widget for &mut FillVariables {
     where
         Self: Sized,
     {
-        let area = modal_block(
-            self.popup_area(area),
-            Block::bordered().title("Template variables"),
-            buf,
-        );
-
+        let in_buttons_row = self
+            .state
+            .selected()
+            .is_some_and(|s| s == self.buttons_row());
+        let highlight_style = Style::default().bg(Color::Yellow).bold();
         let table = Table::default()
-            .rows(self.inputs.items.iter().flat_map(|(container_name, vars)| {
-                vars.items.iter().map(|(var_name, var_value)| {
-                    Row::new([container_name, var_name, var_value.value()])
-                })
-            }))
+            .rows(
+                self.inputs
+                    .items
+                    .iter()
+                    .flat_map(|(container_name, vars)| {
+                        vars.items.iter().map(|(var_name, var_value)| {
+                            Row::new([
+                                Line::raw(&**container_name).centered(),
+                                Line::raw(var_name).right_aligned(),
+                                Line::raw(var_value.value()),
+                            ])
+                        })
+                    })
+                    .chain(once(Row::new([
+                        "[Create]".to_span().magenta(),
+                        "[Cancel]".to_span().magenta(),
+                    ]))),
+            )
             .widths([
-                Constraint::Length(
-                    self.inputs
-                        .items
-                        .iter()
-                        .map(|(i, _)| i.len())
-                        .max()
-                        .unwrap_or_default() as u16,
-                ),
-                Constraint::Length(
-                    self.inputs
-                        .items
-                        .iter()
-                        .flat_map(|(_, c)| c.items.iter().map(|(n, _)| n.len()))
-                        .max()
-                        .unwrap_or_default() as u16,
-                ),
+                Constraint::Length(self.first_col_width() as u16),
+                Constraint::Length(self.second_col_width() as u16),
                 Constraint::Min(10),
             ])
-            .highlight_spacing(HighlightSpacing::Always)
-            .cell_highlight_style(Style::default().bg(Color::Yellow).bold());
+            .row_highlight_style(if in_buttons_row {
+                Style::default()
+            } else {
+                highlight_style
+            })
+            .cell_highlight_style(if in_buttons_row {
+                highlight_style
+            } else {
+                Style::default().reset()
+            });
 
         StatefulWidget::render(table, area, buf, &mut self.state);
     }
@@ -114,17 +174,94 @@ impl Widget for &mut FillVariables {
 
 impl Modal for FillVariables {
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, _state: &mut ModalStateAccess) -> ModalAction {
-        ModalAction::Close
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+        let Event::Key(KeyEvent { code, .. }) = event else {
+            // We only handle navigation with a keycode
+            // Other codes will only be sent to the input
+            if let Some(input) = self.focused_input_mut() {
+                input.handle_event(event);
+            }
+            return ModalAction::None;
+        };
+        match (code, self.state.selected_cell()) {
+            (KeyCode::Enter | KeyCode::Char(' '), Some(cell))
+                if cell == self.create_button_cell() =>
+            {
+                todo!();
+                // ModalAction::Close
+            }
+            (KeyCode::Up | KeyCode::BackTab, Some(cell)) if cell == self.cancel_button_cell() => {
+                self.state.select_previous_column();
+                ModalAction::None
+            }
+            (KeyCode::Up | KeyCode::BackTab, Some(cell)) if cell == self.create_button_cell() => {
+                self.state.select_last_column();
+                self.state.select_previous();
+                ModalAction::None
+            }
+            (KeyCode::Down | KeyCode::Tab, Some(cell))
+                if cell.0 + 1 == self.create_button_cell().0 =>
+            {
+                self.state.select_cell(Some(self.create_button_cell()));
+                ModalAction::None
+            }
+            (KeyCode::Down | KeyCode::Tab, Some(cell)) if cell == self.cancel_button_cell() => {
+                ModalAction::None
+            }
+            (KeyCode::Up | KeyCode::BackTab, _) => {
+                self.state.select_previous();
+                ModalAction::None
+            }
+            (KeyCode::Down | KeyCode::Tab, Some(cell)) if cell == self.create_button_cell() => {
+                self.state.select_next_column();
+                ModalAction::None
+            }
+            (KeyCode::Right, Some((row, _))) if row == self.buttons_row() => {
+                self.state.select_cell(Some(self.cancel_button_cell()));
+                ModalAction::None
+            }
+            (KeyCode::Left, Some((row, _))) if row == self.buttons_row() => {
+                self.state.select_cell(Some(self.create_button_cell()));
+                ModalAction::None
+            }
+            (KeyCode::Esc, _) | (KeyCode::Char('q'), None) => ModalAction::Close,
+            (KeyCode::Enter | KeyCode::Char(' '), Some(cell))
+                if cell == self.cancel_button_cell() =>
+            {
+                ModalAction::Close
+            }
+            (KeyCode::Char('q'), Some((row, _))) if row == self.buttons_row() => ModalAction::Close,
+            (KeyCode::Enter | KeyCode::Down | KeyCode::Tab, _) => {
+                self.state.select_next();
+                ModalAction::None
+            }
+            _ => {
+                // All navigation is done, any remaining match is sent to the input
+                if let Some(input) = self.focused_input_mut() {
+                    input.handle_event(event);
+                }
+                ModalAction::None
+            }
+        }
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
         let area = modal_block(
             self.popup_area(f.area()),
-            Block::bordered().title("Fill Variables"),
+            Block::bordered().title(format!(
+                "Variables for {}",
+                self.property
+                    .template
+                    .read()
+                    .expect("There should only be one thread running")
+                    .name
+            )),
             f.buffer_mut(),
         );
-        self.render(area, f.buffer_mut())
+        self.render(area, f.buffer_mut());
+        if let Some(pos) = self.get_cursor_position(f.area()) {
+            f.set_cursor_position(pos);
+        }
     }
 
     fn popup_area(&self, area: Rect) -> Rect {
@@ -133,6 +270,29 @@ impl Modal for FillVariables {
             y: area.height / 4,
             width: area.width / 2,
             height: 17,
+        }
+    }
+}
+
+impl TextInputModal for FillVariables {
+    #[allow(clippy::cast_possible_truncation)]
+    fn get_cursor_position(&self, area: Rect) -> Option<Position> {
+        if let Some(selected_row) = self.state.selected()
+            && selected_row != self.buttons_row()
+        {
+            let area = Block::bordered().inner(self.popup_area(area));
+
+            self.focused_input().map(|input| Position {
+                x: area.x
+                    + self.first_col_width() as u16
+                    + 1
+                    + self.second_col_width() as u16
+                    + 1
+                    + input.cursor() as u16, // Use `input` instead of `i`
+                y: area.y + selected_row as u16,
+            })
+        } else {
+            None
         }
     }
 }

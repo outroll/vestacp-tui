@@ -25,6 +25,20 @@ impl SmallScreen {
         let area = f.area();
         (area.width < MIN_WIDTH || area.height < MIN_HEIGHT) && !SmallScreen::dismissed()
     }
+
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    pub fn handle_event(event: &Event) {
+        if let Event::Key(KeyEvent {
+            code: KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter,
+            ..
+        }) = event
+        {
+            unsafe {
+                // Thread safety is not an issue here because this is a single-threaded application
+                WAS_DISMISSED = true;
+            }
+        }
+    }
 }
 
 impl Widget for &SmallScreen {
@@ -47,21 +61,9 @@ impl Widget for &SmallScreen {
     }
 }
 impl Modal for SmallScreen {
-    #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> super::ModalAction {
-        match event {
-            Event::Key(KeyEvent {
-                code: KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter,
-                ..
-            }) => {
-                unsafe {
-                    // Thread safety is not an issue here because this is a single-threaded application
-                    WAS_DISMISSED = true;
-                }
-                ModalAction::None
-            }
-            _ => ModalAction::None,
-        }
+    fn handle_event(&mut self, event: &Event, _state: &mut ModalStateAccess) -> ModalAction {
+        Self::handle_event(event);
+        ModalAction::None
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

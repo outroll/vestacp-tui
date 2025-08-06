@@ -52,6 +52,7 @@ pub(crate) trait Modal: std::fmt::Debug {
     /// Handles an event for the modal widget.
     /// The event may modify the modal state, the app state or trigger some
     ///other action. Returns an action to be handled by the caller.
+    #[must_use]
     fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction;
     /// Renders the modal widget.
     ///

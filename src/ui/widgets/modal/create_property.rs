@@ -76,16 +76,7 @@ impl CreateProperty {
         }
         Ok(())
     }
-}
 
-const TEMPLATES_ROW: usize = 2;
-/// The number of rows that are input fields
-const BUTTONS_ROW: usize = 5;
-const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
-const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
-const FIRST_COL_SIZE: usize = "Custom params:".len();
-
-impl CreateProperty {
     /// Which field is currently focused in the Create Property modal.
     pub fn focused_input(&self) -> Option<&Input> {
         match self.state.selected() {
@@ -101,7 +92,7 @@ impl CreateProperty {
         }
     }
 
-    /// Which field is currently focused in the Create Property modal.
+    /// Which field is currently focused
     pub fn focused_input_mut(&mut self) -> Option<&mut Input> {
         match self.state.selected() {
             Some(0) => Some(&mut self.input_name),
@@ -160,6 +151,13 @@ impl CreateProperty {
         Ok(PropertyCreationStatus::Done(property))
     }
 }
+
+const TEMPLATES_ROW: usize = 2;
+/// The number of rows that are input fields
+const BUTTONS_ROW: usize = 5;
+const CREATE_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 0);
+const CANCEL_BUTTON_CELL: (usize, usize) = (BUTTONS_ROW, 1);
+const FIRST_COL_SIZE: usize = "Custom params:".len();
 
 impl Widget for &mut CreateProperty {
     #[allow(clippy::cast_possible_truncation)]

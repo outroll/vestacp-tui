@@ -9,7 +9,7 @@ use crate::ui::State;
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{
     CreateProperty, DeleteProperty, DeploymentKey, EditProperty, Help, ModalAction,
-    ModalStateAccess,
+    ModalStateAccess, SmallScreen,
 };
 
 impl State {
@@ -19,6 +19,11 @@ impl State {
             return Ok(());
         }
         let event = event::read()?;
+
+        if self.small_screen {
+            SmallScreen::handle_event(&event);
+            return Ok(());
+        }
 
         if let Focus::Modal(modal) = &mut self.focus {
             let mut modal_state = ModalStateAccess {
