@@ -10,7 +10,7 @@ use crate::{
     models::{PersistencyError, Template, status::ContainerStatus},
 };
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Property {
     pub name: String,
     pub domain: String,
@@ -103,9 +103,10 @@ impl Property {
     pub fn finish_create_property(
         mut self,
         list: &mut PropertyList,
+        vars: &HashMap<String, HashMap<String, String>>,
     ) -> Result<(), ContainerOperationError> {
         // Create container and capture output
-        self.create_containers()?;
+        self.create_containers(vars)?;
 
         list.push(self);
         // Save property to projects.json

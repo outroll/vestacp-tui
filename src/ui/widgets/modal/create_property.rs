@@ -12,7 +12,7 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::{ContainerTemplate, Property, Template};
+use crate::models::{ContainerTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{
     FillVariables, Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block,
@@ -29,6 +29,8 @@ enum PropertyCreationError {
     TemplateIsNone,
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
+    #[error(transparent)]
+    ContainerTemplate(#[from] ContainerTemplateError),
 }
 
 #[derive(Debug, Clone)]
@@ -127,8 +129,7 @@ impl CreateProperty {
             .expect("Only one thread should run for now");
         let mut container_vars = HashMap::new();
         for container in &mut template_read.containers {
-            let config = container.get_yaml()?;
-            let vars = ContainerTemplate::find_vars(config);
+            let vars = container.get_vars()?;
             container_vars.insert(container.name.as_str(), vars);
         }
         let property = Property {
@@ -264,7 +265,9 @@ impl Modal for CreateProperty {
                     PropertyCreationStatus::Done(property) => property,
                 };
 
-                if let Err(err) = property.finish_create_property(state.properties) {
+                if let Err(err) =
+                    property.finish_create_property(state.properties, &HashMap::default())
+                {
                     tracing::error!(
                         ?err,
                         "Failed to finish creating property. This is a bug, please report it on https://github.com/outroll/vestacp-lite."

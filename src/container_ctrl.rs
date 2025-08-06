@@ -1,10 +1,11 @@
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 
 use thiserror::Error;
 use tracing::{debug, error};
 
-use crate::models::{ContainerTemplate, PersistencyError, Property};
+use crate::models::{ContainerTemplateError, PersistencyError, Property};
 
 #[derive(Debug, Error)]
 pub enum ContainerOperationError {
@@ -22,6 +23,8 @@ pub enum ContainerOperationError {
     Reqwest(#[from] reqwest::Error),
     #[error(transparent)]
     PersistencyError(#[from] PersistencyError),
+    #[error(transparent)]
+    ContainerTemplate(#[from] ContainerTemplateError),
 }
 
 type ContainerResult<T> = std::result::Result<T, ContainerOperationError>;
@@ -40,19 +43,19 @@ impl Property {
     }
 
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
-    pub(crate) fn create_containers(&mut self) -> ContainerResult<()> {
+    pub(crate) fn create_containers(
+        &mut self,
+        vars: &HashMap<String, HashMap<String, String>>,
+    ) -> ContainerResult<()> {
         for container in &mut self
             .template
             .write()
             .expect("Only one thread should run for now")
             .containers
         {
-            let yaml_config = container.get_yaml()?;
-            let yaml_config = ContainerTemplate::replace_vars(
-                yaml_config,
-                &[("cpu".to_string(), "2".to_string())].into_iter().collect(),
-            )
-            .expect("Placeholder for now");
+            let container_vars = vars.get(&container.name).cloned().unwrap_or_default();
+            debug!(%container.name, ?container_vars);
+            let yaml_config = container.get_ready_template(&container_vars)?;
             debug!(%yaml_config, "Replaced variables");
 
             let instance_name = format!(

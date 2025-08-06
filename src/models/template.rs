@@ -3,9 +3,28 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use tracing::{debug, error, trace, warn};
 
 use crate::models::PersistencyError;
+
+/// A static collection of templates loaded from a remote source, or an empty
+/// map if loading fails. This is declared as a static to have it available for
+/// Serde deserialization of Template
+pub(crate) static TEMPLATES: LazyLock<HashMap<String, Arc<RwLock<Template>>>> =
+    LazyLock::new(|| {
+        let templates = Template::load_templates();
+
+        if let Err(ref err) = templates {
+            warn!(?err, "Failed to load templates, using empty collection.");
+        }
+
+        templates
+            .unwrap_or_default()
+            .into_iter()
+            .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
+            .collect()
+    });
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, Eq)]
 pub struct Template {
@@ -32,6 +51,27 @@ impl Ord for Template {
     }
 }
 
+impl Template {
+    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
+    pub fn load_templates() -> Result<Vec<Self>, PersistencyError> {
+        const DEFAULT_URL: &str = "https://get.vestacp.com/templates/index.json";
+        const ENV_NAME: &str = "VESTA_TEMPLATES_URL";
+        let env = std::env::var(ENV_NAME);
+        let url = env.unwrap_or_else(|_| {
+            warn!(%ENV_NAME, "Environment variable not set, using default URL.");
+            DEFAULT_URL.to_string()
+        });
+        let templates: serde_json::Value = reqwest::blocking::get(url)?.json()?;
+        trace!(?templates);
+
+        let templates: Vec<Self> = serde_json::from_value(templates)?;
+        if templates.is_empty() {
+            warn!("Templates index loaded successfully but is empty.");
+        }
+        Ok(templates)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContainerTemplate {
     pub name: String,
@@ -41,24 +81,51 @@ pub struct ContainerTemplate {
     downloaded_template: Option<String>,
 }
 
+#[derive(Debug, Error)]
+pub enum ContainerTemplateError {
+    #[error(transparent)]
+    Download(#[from] reqwest::Error),
+    #[error(transparent)]
+    Regex(#[from] regex::Error),
+    #[error("Error occurred during variable replacement")]
+    VariableReplacement(String),
+}
+
 impl ContainerTemplate {
-    pub fn get_yaml(&mut self) -> Result<&str, reqwest::Error> {
+    /// Downloads the template from the URL and returns the ready-to-use YAML configuration
+    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
+    pub fn get_ready_template(
+        &mut self,
+        vars: &HashMap<String, String>,
+    ) -> Result<String, ContainerTemplateError> {
+        let yaml = self.get_yaml()?;
+        ContainerTemplate::replace_vars(yaml, vars)
+            .map_err(ContainerTemplateError::VariableReplacement)
+    }
+
+    /// Retrieves the variables defined in the template file.
+    ///
+    /// Also saves the download for future use (hence the `&mut self`).
+    pub fn get_vars(&mut self) -> Result<HashMap<String, Option<String>>, ContainerTemplateError> {
+        Ok(Self::find_vars(self.get_yaml()?))
+    }
+
+    fn get_yaml(&mut self) -> Result<&str, reqwest::Error> {
         if self.downloaded_template.is_none() {
-            self.downloaded_template = Some(self.download_yaml()?);
+            self.downloaded_template = Some({
+                let this = &self;
+                debug!("Downloading yaml config");
+                // We could just get the bytes, as that is all that is needed to pass to standard input
+                // But getting text makes this way more debuggable
+                let yaml_config = reqwest::blocking::get(&this.url)?.text()?;
+                trace!(%this.name, %yaml_config, "Downloaded config from template");
+                Ok(yaml_config)
+            }?);
         }
         Ok(self
             .downloaded_template
             .as_ref()
             .expect("We just set it above"))
-    }
-
-    fn download_yaml(&self) -> Result<String, reqwest::Error> {
-        debug!("Downloading yaml config");
-        // We could just get the bytes, as that is all that is needed to pass to standard input
-        // But getting text makes this way more debuggable
-        let yaml_config = reqwest::blocking::get(&self.url)?.text()?;
-        trace!(%self.name, %yaml_config, "Downloaded config from template");
-        Ok(yaml_config)
     }
 
     /// Finds variables in the template files
@@ -78,27 +145,6 @@ impl ContainerTemplate {
             .collect()
     }
 
-    fn replace_all<E>(
-        re: &Regex,
-        haystack: &str,
-        replacement: impl Fn(&regex::Captures) -> Result<String, E>,
-    ) -> Result<String, E> {
-        let mut new = String::with_capacity(haystack.len());
-        let mut last_match = 0;
-        for caps in re.captures_iter(haystack) {
-            let m = caps.get(0).unwrap();
-            new.push_str(&haystack[last_match..m.start()]);
-            new.push_str(&replacement(&caps)?);
-            last_match = m.end();
-        }
-        new.push_str(&haystack[last_match..]);
-        Ok(new)
-    }
-
-    fn vars_regex() -> Result<Regex, regex::Error> {
-        Regex::new(r"\{\{(?<name>.+?)\| default\('(?<default>[^']*)'\)\}\}")
-    }
-
     /// Replaces the variables in the file with the provided values.
     /// Examples of form:
     /// ```txt
@@ -110,10 +156,7 @@ impl ContainerTemplate {
     /// ```
     /// 'something'
     /// ```
-    pub(crate) fn replace_vars(
-        file: &str,
-        vars: &HashMap<String, String>,
-    ) -> Result<String, String> {
+    fn replace_vars(file: &str, vars: &HashMap<String, String>) -> Result<String, String> {
         let replacer = |caps: &regex::Captures| -> Result<String, String> {
             let Some(binding) = caps.name("name") else {
                 error!(?caps, "Variable name not matched.");
@@ -144,44 +187,25 @@ impl ContainerTemplate {
 
         Self::replace_all(&re, file, replacer)
     }
-}
-
-/// A static collection of templates loaded from a remote source, or an empty
-/// map if loading fails. This is declared as a static to have it available for
-/// Serde deserialization of Template
-pub(crate) static TEMPLATES: LazyLock<HashMap<String, Arc<RwLock<Template>>>> =
-    LazyLock::new(|| {
-        let templates = Template::load_templates();
-
-        if let Err(ref err) = templates {
-            warn!(?err, "Failed to load templates, using empty collection.");
+    fn replace_all<E>(
+        re: &Regex,
+        haystack: &str,
+        replacement: impl Fn(&regex::Captures) -> Result<String, E>,
+    ) -> Result<String, E> {
+        let mut new = String::with_capacity(haystack.len());
+        let mut last_match = 0;
+        for caps in re.captures_iter(haystack) {
+            let m = caps.get(0).unwrap();
+            new.push_str(&haystack[last_match..m.start()]);
+            new.push_str(&replacement(&caps)?);
+            last_match = m.end();
         }
+        new.push_str(&haystack[last_match..]);
+        Ok(new)
+    }
 
-        templates
-            .unwrap_or_default()
-            .into_iter()
-            .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
-            .collect()
-    });
-
-impl Template {
-    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
-    pub fn load_templates() -> Result<Vec<Self>, PersistencyError> {
-        const DEFAULT_URL: &str = "https://get.vestacp.com/templates/index.json";
-        const ENV_NAME: &str = "VESTA_TEMPLATES_URL";
-        let env = std::env::var(ENV_NAME);
-        let url = env.unwrap_or_else(|_| {
-            warn!(%ENV_NAME, "Environment variable not set, using default URL.");
-            DEFAULT_URL.to_string()
-        });
-        let templates: serde_json::Value = reqwest::blocking::get(url)?.json()?;
-        trace!(?templates);
-
-        let templates: Vec<Self> = serde_json::from_value(templates)?;
-        if templates.is_empty() {
-            warn!("Templates index loaded successfully but is empty is empty.");
-        }
-        Ok(templates)
+    fn vars_regex() -> Result<Regex, regex::Error> {
+        Regex::new(r"\{\{(?<name>.+?)\| default\('(?<default>[^']*)'\)\}\}")
     }
 }
 

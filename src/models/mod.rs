@@ -3,7 +3,7 @@ use thiserror::Error;
 pub(crate) mod status;
 
 mod template;
-pub(crate) use template::{ContainerTemplate, TEMPLATES, Template};
+pub(crate) use template::{ContainerTemplateError, TEMPLATES, Template};
 mod property;
 pub(crate) use property::Property;
 

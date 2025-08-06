@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::iter::once;
 
 use itertools::Itertools as _;
@@ -5,6 +6,7 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Row, Table, TableState};
+use tracing::error;
 use tui_input::{Input, backend::crossterm::EventHandler as _};
 
 use crate::{
@@ -187,8 +189,27 @@ impl Modal for FillVariables {
             (KeyCode::Enter | KeyCode::Char(' '), Some(cell))
                 if cell == self.create_button_cell() =>
             {
-                todo!();
-                // ModalAction::Close
+                // All variables are treated as filled
+                // TODO ask for confirmation if one of the fields is empty.
+                // For now, empty string is assumed for these cases.
+
+                let mut vars = HashMap::new();
+                for (container_name, container_vars) in &self.inputs.items {
+                    let mut container_map = HashMap::new();
+                    for (var_name, var_value) in &container_vars.items {
+                        container_map.insert(var_name.to_string(), var_value.value().to_string());
+                    }
+                    vars.insert(container_name.to_string(), container_map);
+                }
+
+                if let Err(err) = self
+                    .property
+                    .clone()
+                    .finish_create_property(state.properties, &vars)
+                {
+                    error!(?err, "Failed to create property from fill variables");
+                }
+                ModalAction::Close
             }
             (KeyCode::Up | KeyCode::BackTab, Some(cell)) if cell == self.cancel_button_cell() => {
                 self.state.select_previous_column();
