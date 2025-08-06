@@ -4,17 +4,17 @@ use itertools::Itertools as _;
 use ratatui::{
     crossterm::event::{Event, KeyEvent},
     prelude::*,
-    text::ToSpan,
     widgets::{Block, HighlightSpacing, Row, Table, TableState},
 };
 use tui_input::Input;
 
 use crate::{
     models::Property,
-    ui::widgets::modal::{Cursor, modal_block},
+    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
+    util::Cursor,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FillVariables {
     property: Property,
     inputs: Cursor<(String, Cursor<(String, Input)>)>,
@@ -118,5 +118,26 @@ impl Widget for &mut FillVariables {
             .cell_highlight_style(Style::default().bg(Color::Yellow).bold());
 
         StatefulWidget::render(table, area, buf, &mut self.state);
+    }
+}
+
+impl Modal for FillVariables {
+    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
+    fn handle_event(&mut self, event: &Event, _state: &mut ModalStateAccess) -> ModalAction {
+        // TODO: Implement variable filling logic
+        ModalAction::Close
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered().title("Fill Variables"),
+            f.buffer_mut(),
+        );
+        // TODO: Implement rendering
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        area // TODO: Implement proper popup area calculation
     }
 }

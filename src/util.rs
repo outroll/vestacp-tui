@@ -1,10 +1,13 @@
+//! Utility functions and types for the application.
+
 /// A cursor to navigate through a list of items.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Cursor<T>
 where
     T: std::fmt::Debug,
 {
-    items: Vec<T>,
+    /// The items to navigate through.
+    pub items: Vec<T>,
     pos: usize,
 }
 
@@ -12,6 +15,7 @@ impl<T> Cursor<T>
 where
     T: std::fmt::Debug,
 {
+    /// Creates a new cursor with the given items.
     pub fn new<I>(items: I) -> Self
     where
         I: IntoIterator<Item = T>,
@@ -22,6 +26,7 @@ where
         }
     }
 
+    #[must_use]
     pub fn current(&self) -> Option<&T> {
         self.items.get(self.pos)
     }
@@ -44,10 +49,12 @@ where
         }
     }
 
+    #[must_use]
     pub fn peek_next(&self) -> Option<&T> {
         self.items.get(self.pos + 1)
     }
 
+    #[must_use]
     pub fn peek_previous(&self) -> Option<&T> {
         self.items.get(self.pos.wrapping_sub(1))
     }

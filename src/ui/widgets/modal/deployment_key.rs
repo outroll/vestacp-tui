@@ -5,9 +5,10 @@ use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Paragraph};
-use tracing::debug;
+use tracing::{debug, error, warn};
 
-use crate::ui::widgets::modal::{ShouldQuit, modal_block};
+use crate::models::Property;
+use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
 pub struct DeploymentKey {
@@ -40,29 +41,6 @@ impl DeploymentKey {
             .as_ref()
             .unwrap_or_else(|| &*self.generated_key)
     }
-
-    #[must_use]
-    #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<String>) {
-        match event {
-            Event::Key(KeyEvent {
-                code: KeyCode::Enter,
-                ..
-            }) => (true, Some(self.key().clone())),
-            Event::Key(KeyEvent {
-                code: KeyCode::Esc, ..
-            }) => (true, None),
-            Event::Key(KeyEvent {
-                code: KeyCode::Char('c'),
-                modifiers: KeyModifiers::CONTROL,
-                ..
-            }) => {
-                debug!("Clipboard copy functionality yet to be implemented.");
-                (false, None)
-            }
-            _ => (false, None),
-        }
-    }
 }
 
 impl Widget for &mut DeploymentKey {
@@ -70,17 +48,6 @@ impl Widget for &mut DeploymentKey {
     where
         Self: Sized,
     {
-        let area = modal_block(
-            Rect {
-                x: area.width / 12,
-                y: area.height / 3,
-                width: area.width * 5 / 6,
-                height: 11,
-            },
-            Block::bordered().title("Deployment key"),
-            buf,
-        );
-
         let [info_area, key_area, buttons_area] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(3),
@@ -135,5 +102,64 @@ impl Widget for &mut DeploymentKey {
             .block(Block::bordered())
             .yellow()
             .render(key_area, buf);
+    }
+}
+
+impl Modal for DeploymentKey {
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                let Some(property) = state.properties.selected_mut() else {
+                    error!("No property selected to change the deployment key of!");
+                    return ModalAction::None;
+                };
+                if let Some(key) = &property.deployment_key
+                    && key != self.key()
+                {
+                    warn!(property.name, "Old deployment key being overriden");
+                }
+                property.deployment_key = Some(self.key().clone());
+                if let Err(err) = Property::save_properties(state.properties) {
+                    error!(?err, "Error saving properties");
+                }
+
+                ModalAction::Close
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Esc, ..
+            }) => ModalAction::Close,
+
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('c'),
+                modifiers: KeyModifiers::CONTROL,
+                ..
+            }) => {
+                debug!("Clipboard copy functionality yet to be implemented.");
+                ModalAction::Close
+            }
+            _ => ModalAction::None,
+        }
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered().title("Deployment key"),
+            f.buffer_mut(),
+        );
+        self.render(area, f.buffer_mut());
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        Rect {
+            x: area.width / 12,
+            y: area.height / 3,
+            width: area.width * 5 / 6,
+            height: 11,
+        }
     }
 }

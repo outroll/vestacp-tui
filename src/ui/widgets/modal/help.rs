@@ -3,24 +3,10 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan;
 use ratatui::widgets::{Block, BorderType, Widget};
 
-use crate::ui::widgets::modal::{ShouldQuit, modal_block};
+use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
 pub struct Help;
-
-impl Help {
-    #[must_use]
-    #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub fn handle_event(event: &Event) -> ShouldQuit {
-        matches!(
-            event,
-            Event::Key(KeyEvent {
-                code: KeyCode::Char('q' | 'h') | KeyCode::Esc | KeyCode::Enter,
-                ..
-            })
-        )
-    }
-}
 
 impl Widget for &Help {
     #[allow(clippy::cast_possible_truncation)]
@@ -29,21 +15,6 @@ impl Widget for &Help {
     where
         Self: Sized,
     {
-        let area = Rect {
-            x: area.width / 6,
-            y: area.height / 6,
-            width: area.width * 2 / 3,
-            height: area.height * 2 / 3,
-        };
-
-        let area = modal_block(
-            area,
-            Block::bordered()
-                .border_type(BorderType::Rounded)
-                .title("Help"),
-            buf,
-        );
-
         let help_text = [
             ("h", "Show/Hide this help menu"),
             ("a", "Add Property"),
@@ -89,5 +60,42 @@ impl Widget for &Help {
         Text::from_iter(formatted_help_text.into_iter().map(|(_, text)| text))
             .left_aligned()
             .render(text_area, buf);
+    }
+}
+
+impl Modal for Help {
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+        if matches!(
+            event,
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('q' | 'h') | KeyCode::Esc | KeyCode::Enter,
+                ..
+            })
+        ) {
+            ModalAction::Close
+        } else {
+            ModalAction::None
+        }
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .title("Help"),
+            f.buffer_mut(),
+        );
+        self.render(area, f.buffer_mut());
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        Rect {
+            x: area.width / 6,
+            y: area.height / 6,
+            width: area.width * 2 / 3,
+            height: area.height * 2 / 3,
+        }
     }
 }

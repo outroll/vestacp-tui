@@ -3,11 +3,13 @@ use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, Paragraph};
+use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::ui::widgets::modal::{ShouldDelete, ShouldQuit};
-use crate::ui::widgets::modal::{TextInputModal, modal_block};
+use crate::models::Property;
+use crate::ui::widgets::modal::Modal;
+use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, TextInputModal, modal_block};
 
 #[derive(Debug)]
 pub struct DeleteProperty {
@@ -22,36 +24,6 @@ impl DeleteProperty {
             input: Input::default(),
         }
     }
-
-    fn popup_area(area: Rect) -> Rect {
-        Rect {
-            x: area.width / 4,
-            y: area.height / 3,
-            width: area.width / 2,
-            height: 10,
-        }
-    }
-
-    #[must_use]
-    #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, ShouldDelete) {
-        match event {
-            Event::Key(KeyEvent {
-                code: KeyCode::Enter,
-                ..
-            }) => {
-                let should_delete = self.input.value() == self.confirmation_text;
-                (true, should_delete)
-            }
-            Event::Key(KeyEvent {
-                code: KeyCode::Esc, ..
-            }) => (true, false),
-            event => {
-                self.input.handle_event(event);
-                (false, false)
-            }
-        }
-    }
 }
 
 impl Widget for &mut DeleteProperty {
@@ -59,12 +31,6 @@ impl Widget for &mut DeleteProperty {
     where
         Self: Sized,
     {
-        let area = modal_block(
-            DeleteProperty::popup_area(area),
-            Block::bordered().title("Delete Property"),
-            buf,
-        );
-
         let [prompt_area, input_area, buttons_area] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Min(1),
@@ -109,10 +75,60 @@ impl Widget for &mut DeleteProperty {
     }
 }
 
+impl Modal for DeleteProperty {
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if self.input.value() == self.confirmation_text {
+                    state.properties.remove_selected();
+                    if let Err(err) = Property::save_properties(state.properties) {
+                        error!(?err, "Error saving properties");
+                    }
+                    ModalAction::Close
+                } else {
+                    ModalAction::None
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Esc, ..
+            }) => ModalAction::Close,
+            event => {
+                self.input.handle_event(event);
+                ModalAction::None
+            }
+        }
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered().title("Delete Property"),
+            f.buffer_mut(),
+        );
+        self.render(area, f.buffer_mut());
+        if let Some(pos) = self.get_cursor_position(f.area()) {
+            f.set_cursor_position(pos);
+        }
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        Rect {
+            x: area.width / 4,
+            y: area.height / 3,
+            width: area.width / 2,
+            height: 10,
+        }
+    }
+}
+
 impl TextInputModal for DeleteProperty {
     #[allow(clippy::cast_possible_truncation)]
-    fn get_cursor_pos(&self, area: Rect) -> Option<Position> {
-        let area = Block::bordered().inner(Self::popup_area(area));
+    fn get_cursor_position(&self, area: Rect) -> Option<Position> {
+        let area = Block::bordered().inner(self.popup_area(area));
         let [_, input_area, _] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Min(1),

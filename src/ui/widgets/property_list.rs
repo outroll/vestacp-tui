@@ -5,7 +5,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
 
-use crate::{models::Property, ui::widgets::modal::ShouldQuit};
+use crate::models::Property;
 
 #[derive(Debug, Default)]
 pub struct PropertyList {
@@ -51,22 +51,17 @@ impl PropertyList {
         self.state.selected().map(|i| &mut self.list[i])
     }
 
-    #[must_use]
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub fn handle_event(&mut self, event: &Event) -> ShouldQuit {
+    pub fn handle_event(&mut self, event: &Event) {
         if let Event::Key(key) = event {
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(_)) => self.state.select_previous(),
                 (KeyCode::Down, Some(upper)) if upper < self.list.len() - 1 => {
                     self.state.select_next();
                 }
-                (KeyCode::Char('q' | 'Q') | KeyCode::Esc, _) => {
-                    return true;
-                }
                 _ => {}
             }
         }
-        false
     }
 }
 

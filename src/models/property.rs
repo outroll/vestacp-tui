@@ -4,6 +4,7 @@ use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ui::widgets::PropertyList;
 use crate::{
     container_ctrl::ContainerOperationError,
     models::{PersistencyError, Template, status::ContainerStatus},
@@ -96,6 +97,19 @@ impl Property {
         obj.insert("properties".to_string(), serde_json::to_value(properties)?);
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
         std::fs::write(Self::SAVE_PATH, json)?;
+        Ok(())
+    }
+
+    pub fn finish_create_property(
+        mut self,
+        list: &mut PropertyList,
+    ) -> Result<(), ContainerOperationError> {
+        // Create container and capture output
+        self.create_containers()?;
+
+        list.push(self);
+        // Save property to projects.json
+        Property::save_properties(list)?;
         Ok(())
     }
 }

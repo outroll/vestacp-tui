@@ -1,5 +1,4 @@
-use std::fmt::Display;
-
+use ratatui::crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
 
@@ -7,7 +6,7 @@ mod help;
 pub(crate) use help::Help;
 
 mod create_property;
-pub(crate) use create_property::{CreateProperty, PropertyCreationStatus};
+pub(crate) use create_property::CreateProperty;
 
 mod edit_property;
 pub(crate) use edit_property::EditProperty;
@@ -24,70 +23,56 @@ pub(crate) use deployment_key::DeploymentKey;
 mod fill_variables;
 pub(crate) use fill_variables::FillVariables;
 
+use crate::ui::state::Focus;
+use crate::ui::widgets::PropertyList;
+
+/// Actions that can be taken by a modal
 #[derive(Debug)]
-#[non_exhaustive]
-pub enum Modal {
-    Help(Help),
-    CreateProperty(CreateProperty),
-    EditProperty(EditProperty),
-    DeleteProperty(DeleteProperty),
-    DeploymentKey(DeploymentKey),
-    SmallScreen(SmallScreen),
-    FillVariables(FillVariables),
+pub(crate) enum ModalAction {
+    /// Keep the modal open, no action
+    None,
+    /// Close the modal and return to the default focus
+    Close,
+    /// Close this modal and focus on another element
+    TransitionTo(Focus),
 }
 
-// TODO: Modal trait and dynamic dispatch?
+/// A subset of State that modals can mutate
+#[derive(Debug)]
+pub(crate) struct ModalStateAccess<'a> {
+    pub properties: &'a mut PropertyList,
+}
 
-pub(crate) type ShouldQuit = bool;
-pub(crate) type ShouldDelete = bool;
+/// A special kind of widget that can be rendered on top of the main UI. It,
+/// however, does not implement [`Widget`] or [`StatefulWidget`], because
+/// it can't know which one to implement, as it depends on the Modal's state
+/// handling characteristic. Instead, a function is used to call the respective
+/// [`render`] methods.
+pub(crate) trait Modal: std::fmt::Debug {
+    /// Handles an event for the modal widget.
+    /// The event may modify the modal state, the app state or trigger some
+    ///other action. Returns an action to be handled by the caller.
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction;
+    /// Renders the modal widget.
+    ///
+    /// This is not modeled as any kind of supertrait due to there being several
+    /// Widget-related trait, which can be implemented on &Self and &mut Self.
+    /// This dependency injection is a simple solution to the problem
+    fn render_modal(&mut self, f: &mut Frame);
 
-/// Renders a modal block with a cleared background.
-pub(crate) fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
+    /// Returns the area of the modal widget, based on the given area.
+    fn popup_area(&self, area: Rect) -> Rect;
+}
+
+/// Renders a modal block with a cleared background. Returns the area inside
+/// the block
+fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
     Clear.render(area, buf);
     let inner_area = block.inner(area);
     block.render(area, buf);
     inner_area
 }
 
-pub(crate) trait TextInputModal {
-    fn get_cursor_pos(&self, area: Rect) -> Option<Position>;
-}
-
-impl Widget for &mut Modal {
-    fn render(self, area: Rect, buf: &mut Buffer)
-    where
-        Self: Sized,
-    {
-        match self {
-            Modal::Help(help) => help.render(area, buf),
-            Modal::CreateProperty(create_property) => create_property.render(area, buf),
-            Modal::EditProperty(edit_property) => edit_property.render(area, buf),
-            Modal::DeleteProperty(delete_property) => delete_property.render(area, buf),
-            Modal::SmallScreen(small_screen) => small_screen.render(area, buf),
-            Modal::DeploymentKey(deployment_key) => deployment_key.render(area, buf),
-            Modal::FillVariables(fill_variables) => fill_variables.render(area, buf),
-        }
-    }
-}
-
-impl Display for Modal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Modal::Help(_) => write!(f, "Help",),
-            Modal::CreateProperty(_) => write!(f, "CreateProperty"),
-            Modal::EditProperty(_) => write!(f, "EditProperty"),
-            Modal::DeleteProperty(_) => {
-                write!(f, "DeleteProperty")
-            }
-            Modal::DeploymentKey(_) => {
-                write!(f, "DeploymentKey")
-            }
-            Modal::SmallScreen(_) => {
-                write!(f, "SmallScreen")
-            }
-            Modal::FillVariables(_) => {
-                write!(f, "FillVariables")
-            }
-        }
-    }
+pub(crate) trait TextInputModal: Modal {
+    fn get_cursor_position(&self, area: Rect) -> Option<Position>;
 }

@@ -13,7 +13,11 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::{ContainerTemplate, Property, Template};
-use crate::ui::widgets::modal::{Cursor, FillVariables, ShouldQuit, TextInputModal, modal_block};
+use crate::ui::state::Focus;
+use crate::ui::widgets::modal::{
+    FillVariables, Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block,
+};
+use crate::util::Cursor;
 
 #[derive(Debug, Error)]
 enum PropertyCreationError {
@@ -27,8 +31,8 @@ enum PropertyCreationError {
     Reqwest(#[from] reqwest::Error),
 }
 
-#[derive(Debug)]
-pub enum PropertyCreationStatus {
+#[derive(Debug, Clone)]
+pub(crate) enum PropertyCreationStatus {
     Done(Property),
     FillVariables(FillVariables),
 }
@@ -112,15 +116,7 @@ impl CreateProperty {
         }
     }
 
-    fn popup_area(area: Rect) -> Rect {
-        Rect {
-            x: area.width / 4,
-            y: area.height / 4,
-            width: area.width / 2,
-            height: 17,
-        }
-    }
-
+    /// The fields are now completely edited, and the Property instance can begin building.
     fn handle_create_property(&mut self) -> Result<PropertyCreationStatus, PropertyCreationError> {
         if let Err(err) = self.validate_inputs() {
             error!(?err, "Failed to create property due to validation error.");
@@ -163,61 +159,6 @@ impl CreateProperty {
 
         Ok(PropertyCreationStatus::Done(property))
     }
-
-    /// Handles key events for the Create Property modal.
-    #[must_use]
-    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub fn handle_event(&mut self, event: &Event) -> (ShouldQuit, Option<PropertyCreationStatus>) {
-        let Event::Key(KeyEvent { code, .. }) = event else {
-            if let Some(input) = self.focused_input_mut() {
-                input.handle_event(event);
-            }
-            return (false, None);
-        };
-
-        match (code, self.state.selected_cell()) {
-            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                let Ok(property) = self.handle_create_property() else {
-                    return (false, None);
-                };
-                return (true, Some(property));
-            }
-            (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
-                self.state.select_previous_column();
-            }
-            (KeyCode::Up | KeyCode::BackTab, _) => {
-                self.state.select_previous();
-            }
-            (KeyCode::Down | KeyCode::Tab, Some(CREATE_BUTTON_CELL)) => {
-                self.state.select_next_column();
-            }
-            (KeyCode::Down | KeyCode::Tab, _) => {
-                self.state.select_next();
-            }
-            (KeyCode::Right, Some((TEMPLATES_ROW, _))) => {
-                self.available_templates.next();
-            }
-            (KeyCode::Left, Some((TEMPLATES_ROW, _))) => {
-                self.available_templates.previous();
-            }
-            (KeyCode::Right, Some((BUTTONS_ROW, _))) => {
-                self.state.select_cell(Some(CANCEL_BUTTON_CELL));
-            }
-            (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
-                self.state.select_cell(Some(CREATE_BUTTON_CELL));
-            }
-            (KeyCode::Esc, _)
-            | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
-            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => return (true, None),
-            (KeyCode::Enter, _) => self.state.select_next(),
-            _ => {
-                if let Some(input) = self.focused_input_mut() {
-                    input.handle_event(event);
-                }
-            }
-        }
-        (false, None)
-    }
 }
 
 impl Widget for &mut CreateProperty {
@@ -226,12 +167,6 @@ impl Widget for &mut CreateProperty {
     where
         Self: Sized,
     {
-        let area = modal_block(
-            CreateProperty::popup_area(area),
-            Block::bordered().title("Add Property"),
-            buf,
-        );
-
         let [inputs, template_description] = Layout::vertical([
             Constraint::Length(BUTTONS_ROW as u16 + 1),
             Constraint::Fill(1),
@@ -305,10 +240,112 @@ impl Widget for &mut CreateProperty {
     }
 }
 
+impl Modal for CreateProperty {
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+        let Event::Key(KeyEvent { code, .. }) = event else {
+            // We only handle navigation with a keycode
+            // Other codes will only be sent to the input
+            if let Some(input) = self.focused_input_mut() {
+                input.handle_event(event);
+            }
+            return ModalAction::None;
+        };
+
+        match (code, self.state.selected_cell()) {
+            (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
+                let Ok(property) = self.handle_create_property() else {
+                    return ModalAction::None;
+                };
+                let property = match property {
+                    PropertyCreationStatus::FillVariables(fill_variables) => {
+                        // There are still variables needing to be filled.
+                        // The process will continue in the next modal
+                        return ModalAction::TransitionTo(Focus::Modal(Box::new(fill_variables)));
+                    }
+                    PropertyCreationStatus::Done(property) => property,
+                };
+
+                if let Err(err) = property.finish_create_property(state.properties) {
+                    tracing::error!(
+                        ?err,
+                        "Failed to finish creating property. This is a bug, please report it on https://github.com/outroll/vestacp-lite."
+                    );
+                    return ModalAction::None;
+                }
+                ModalAction::Close
+            }
+            (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
+                self.state.select_previous_column();
+                ModalAction::None
+            }
+            (KeyCode::Up | KeyCode::BackTab, _) => {
+                self.state.select_previous();
+                ModalAction::None
+            }
+            (KeyCode::Down | KeyCode::Tab, Some(CREATE_BUTTON_CELL)) => {
+                self.state.select_next_column();
+                ModalAction::None
+            }
+            (KeyCode::Right, Some((TEMPLATES_ROW, _))) => {
+                self.available_templates.next();
+                ModalAction::None
+            }
+            (KeyCode::Left, Some((TEMPLATES_ROW, _))) => {
+                self.available_templates.previous();
+                ModalAction::None
+            }
+            (KeyCode::Right, Some((BUTTONS_ROW, _))) => {
+                self.state.select_cell(Some(CANCEL_BUTTON_CELL));
+                ModalAction::None
+            }
+            (KeyCode::Left, Some((BUTTONS_ROW, _))) => {
+                self.state.select_cell(Some(CREATE_BUTTON_CELL));
+                ModalAction::None
+            }
+            (KeyCode::Esc, _)
+            | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
+            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => ModalAction::Close,
+            (KeyCode::Enter | KeyCode::Down | KeyCode::Tab, _) => {
+                self.state.select_next();
+                ModalAction::None
+            }
+            _ => {
+                // All navigation is done, any remaining match is sent to the input
+                if let Some(input) = self.focused_input_mut() {
+                    input.handle_event(event);
+                }
+                ModalAction::None
+            }
+        }
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered().title("Add Property"),
+            f.buffer_mut(),
+        );
+        self.render(area, f.buffer_mut());
+        if let Some(pos) = self.get_cursor_position(f.area()) {
+            f.set_cursor_position(pos);
+        }
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        Rect {
+            x: area.width / 4,
+            y: area.height / 4,
+            width: area.width / 2,
+            height: 17,
+        }
+    }
+}
+
 impl TextInputModal for CreateProperty {
     #[allow(clippy::cast_possible_truncation)]
-    fn get_cursor_pos(&self, area: Rect) -> Option<Position> {
-        let area = Block::bordered().inner(Self::popup_area(area));
+    fn get_cursor_position(&self, area: Rect) -> Option<Position> {
+        let area = Block::bordered().inner(self.popup_area(area));
 
         self.focused_input().map(|i| Position {
             x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,

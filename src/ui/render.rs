@@ -4,30 +4,26 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
 use crate::models::Deployment;
-use crate::ui::App;
-use crate::ui::app::Focus;
-use crate::ui::widgets::modal::{Modal, SmallScreen, TextInputModal as _};
+use crate::ui::State;
+use crate::ui::state::Focus;
+use crate::ui::widgets::modal::{Modal as _, SmallScreen};
 use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
-impl App {
+impl State {
     pub(crate) fn draw(&mut self, f: &mut Frame) {
-        // Check terminal size and show modal if too small (only once per execution)
-        let min_width = 100;
-        let min_height = 30;
-        if f.area().width < min_width || f.area().height < min_height {
-            self.show_screen_too_small_modal = true;
-        }
-
         render_main_layout(f, self);
-        render_modals(f, self);
 
-        if self.show_screen_too_small_modal {
-            SmallScreen.render(f.area(), f.buffer_mut());
+        if let Focus::Modal(modal) = &mut self.focus {
+            modal.render_modal(f);
         }
+
+        // Check terminal size and show modal if too small
+        SmallScreen {}.render_modal(f);
+        self.small_screen = SmallScreen::should_render(f);
     }
 }
 
-fn render_main_layout(f: &mut Frame, app: &mut App) {
+fn render_main_layout(f: &mut Frame, state: &mut State) {
     // Top menu bar and logo
     let [header_area, content_area, footer_area] = Layout::vertical([
         Constraint::Length(3),
@@ -36,16 +32,17 @@ fn render_main_layout(f: &mut Frame, app: &mut App) {
     ])
     .areas(f.area());
 
-    render_header(f, app, header_area);
-    render_content(f, app, content_area);
-    render_footer(f, app, footer_area);
+    render_header(f, state, header_area);
+    render_content(f, state, content_area);
+    render_footer(f, state, footer_area);
 }
 
-fn render_header(f: &mut Frame, app: &App, area: Rect) {
-    // Place the logo on the left in its own box, and the menu to the right spanning the rest of the width
+fn render_header(f: &mut Frame, state: &State, area: Rect) {
+    // Place the logo on the left in its own box, and the menu to the right
+    // spanning the rest of the width
 
-    let menu = if !app.properties.is_empty()
-        && app
+    let menu = if !state.properties.is_empty()
+        && state
             .properties
             .selected()
             .is_some_and(|p| !p.containers.is_empty())
@@ -84,7 +81,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(&menu, menu_area);
 }
 
-fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
+fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     use ratatui::symbols::{border, line};
 
     // Main content (properties/containers/details)
@@ -99,7 +96,7 @@ fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(&properties_block, properties_area);
     let properties_area = properties_block.inner(properties_area);
 
-    f.render_widget(&mut app.properties, properties_area);
+    f.render_widget(&mut state.properties, properties_area);
 
     // Split right column into: details, containers, deployments, guide
     let [details_area, containers_area, deployments_area] = Layout::default()
@@ -121,7 +118,7 @@ fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
         .title("Property Details");
     f.render_widget(&details_block, details_area);
     let details_area = details_block.inner(details_area);
-    f.render_widget(&PropertyDetails(app.properties.selected()), details_area);
+    f.render_widget(&PropertyDetails(state.properties.selected()), details_area);
 
     let containers_set = border::Set {
         top_left: line::VERTICAL_RIGHT,
@@ -135,54 +132,53 @@ fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(&containers_block, containers_area);
     let containers_area = containers_block.inner(containers_area);
     f.render_widget(
-        &mut ContainerList::new(app.properties.selected().cloned()),
+        &mut ContainerList::new(state.properties.selected().cloned()),
         containers_area,
     );
 
-    {
-        // Deployments section (mockup)
-        use rand::{Rng, rng};
-        let gen_commit_hash =
-            || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
-        let gen_timestamp = || -> String {
-            let mut rng = rng();
-            let year = 2020 + rng.random_range(0..5);
-            let month = rng.random_range(1..=12);
-            let day = rng.random_range(1..=28); // Avoid invalid dates
-            let hour = rng.random_range(0..24);
-            let minute = rng.random_range(0..60);
-            format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-        };
-
-        let gen_byte_count = || -> u128 { u128::from(rng().random::<u16>()) };
-
-        let gen_random_deployment = || Deployment {
-            commit_hash: gen_commit_hash(),
-            timestamp: gen_timestamp(),
-            size_bytes: gen_byte_count(),
-        };
-
-        let deployments_set = border::Set {
-            top_left: line::VERTICAL_RIGHT,
-            top_right: line::VERTICAL_LEFT,
-            bottom_left: line::HORIZONTAL_UP,
-            ..Default::default()
-        };
-        let deployments_block = Block::bordered()
-            .border_set(deployments_set)
-            .title("Deployments");
-        f.render_widget(&deployments_block, deployments_area);
-        let deployments_area = deployments_block.inner(deployments_area);
-
-        let deployments = (0..10).map(|_| gen_random_deployment()).collect_vec();
-        f.render_widget(&mut Deployments::new(&deployments), deployments_area);
-    }
+    render_deployments(f, deployments_area);
 }
 
-fn render_footer(f: &mut Frame, app: &App, area: Rect) {
+/// (Mockup)
+fn render_deployments(f: &mut Frame<'_>, deployments_area: Rect) {
+    use rand::{Rng, rng};
+    use ratatui::symbols::{border, line};
+    let gen_commit_hash =
+        || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
+    let gen_timestamp = || -> String {
+        let mut rng = rng();
+        let year = 2020 + rng.random_range(0..5);
+        let month = rng.random_range(1..=12);
+        let day = rng.random_range(1..=28); // Avoid invalid dates
+        let hour = rng.random_range(0..24);
+        let minute = rng.random_range(0..60);
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+    };
+    let gen_byte_count = || -> u128 { u128::from(rng().random::<u16>()) };
+    let gen_random_deployment = || Deployment {
+        commit_hash: gen_commit_hash(),
+        timestamp: gen_timestamp(),
+        size_bytes: gen_byte_count(),
+    };
+    let deployments_set = border::Set {
+        top_left: line::VERTICAL_RIGHT,
+        top_right: line::VERTICAL_LEFT,
+        bottom_left: line::HORIZONTAL_UP,
+        ..Default::default()
+    };
+    let deployments_block = Block::bordered()
+        .border_set(deployments_set)
+        .title("Deployments");
+    f.render_widget(&deployments_block, deployments_area);
+    let deployments_area = deployments_block.inner(deployments_area);
+    let deployments = (0..10).map(|_| gen_random_deployment()).collect_vec();
+    f.render_widget(&mut Deployments::new(&deployments), deployments_area);
+}
+
+fn render_footer(f: &mut Frame, state: &State, area: Rect) {
     let guide = Menu {
         title: "Guide",
-        content: if app.properties.is_empty() {
+        content: if state.properties.is_empty() {
             &[
                 (&[KeyCode::Up, KeyCode::Down], "Navigate"),
                 (&[KeyCode::Enter], "Select Property"),
@@ -196,17 +192,4 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
         },
     };
     f.render_widget(&guide, area);
-}
-
-fn render_modals(f: &mut Frame, app: &mut App) {
-    if let Focus::Modal(modal) = &mut app.focus {
-        modal.render(f.area(), f.buffer_mut());
-        if let Some(pos) = match &**modal {
-            Modal::CreateProperty(cp) => cp.get_cursor_pos(f.area()),
-            Modal::EditProperty(ep) => ep.get_cursor_pos(f.area()),
-            _ => None,
-        } {
-            f.set_cursor_position(pos);
-        }
-    }
 }

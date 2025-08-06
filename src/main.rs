@@ -5,14 +5,15 @@ use std::fs::File;
 mod container_ctrl;
 mod models;
 mod ui;
-pub mod util;
+pub(crate) mod util;
 
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{EnvFilter, Layer as _};
-use ui::App;
+use ui::State;
 
 fn init_logging() -> std::io::Result<()> {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    use tracing_subscriber::{EnvFilter, Layer as _};
+
     let log_file = File::create(format!("{}.log", env!("CARGO_CRATE_NAME")))?;
 
     let file_subscriber = tracing_subscriber::fmt::layer()
@@ -55,7 +56,7 @@ macro_rules! dbg {
 fn main() -> Result<(), std::io::Error> {
     init_logging()?;
     let mut terminal = ratatui::init();
-    let app_result = App::load().unwrap_or_default().run(&mut terminal);
+    let app_result = State::load().unwrap_or_default().run(&mut terminal);
     ratatui::restore();
 
     app_result
