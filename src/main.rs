@@ -5,6 +5,7 @@ use std::fs::File;
 mod container_ctrl;
 mod models;
 mod ui;
+pub mod util;
 
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
