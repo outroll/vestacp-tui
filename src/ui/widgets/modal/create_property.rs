@@ -125,10 +125,10 @@ impl CreateProperty {
         let mut template_read = template
             .write()
             .expect("Only one thread should run for now");
-        let mut container_vars = HashMap::new();
+        let mut property_vars = HashMap::new();
         for container in &mut template_read.containers {
-            let vars = container.get_vars()?;
-            container_vars.insert(container.name.as_str(), vars);
+            let container_vars = container.get_vars()?;
+            property_vars.insert(container.name.as_str(), container_vars);
         }
         let property = Property {
             name: self.input_name.value().to_string(),
@@ -139,10 +139,10 @@ impl CreateProperty {
             containers: vec![],
             deployment_key: None,
         };
-        if !container_vars.is_empty() {
+        if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.
             return Ok(PropertyCreationStatus::FillVariables(FillVariables::new(
-                container_vars,
+                property_vars,
                 property,
             )));
         }
