@@ -63,6 +63,10 @@ pub(crate) trait Modal: std::fmt::Debug {
 
     /// Returns the area of the modal widget, based on the given area.
     fn popup_area(&self, area: Rect) -> Rect;
+
+    fn get_cursor_position(&self, _area: Rect) -> Option<Position> {
+        None
+    }
 }
 
 /// Renders a modal block with a cleared background. Returns the area inside
@@ -72,8 +76,4 @@ fn modal_block(area: Rect, block: Block, buf: &mut Buffer) -> Rect {
     let inner_area = block.inner(area);
     block.render(area, buf);
     inner_area
-}
-
-pub(crate) trait TextInputModal: Modal {
-    fn get_cursor_position(&self, area: Rect) -> Option<Position>;
 }

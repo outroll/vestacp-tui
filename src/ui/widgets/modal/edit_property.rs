@@ -11,9 +11,7 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::dbg;
 use crate::models::Property;
-use crate::ui::widgets::modal::{
-    Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block,
-};
+use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
 pub struct EditProperty {
@@ -115,6 +113,7 @@ impl Widget for &mut EditProperty {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 impl Modal for EditProperty {
     fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
@@ -184,7 +183,7 @@ impl Modal for EditProperty {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        if let Some(pos) = self.get_cursor_position(f.area()) {
+        if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
         }
     }
@@ -197,13 +196,8 @@ impl Modal for EditProperty {
             height: 17,
         }
     }
-}
 
-impl TextInputModal for EditProperty {
-    #[allow(clippy::cast_possible_truncation)]
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
-        let area = Block::bordered().inner(self.popup_area(area));
-
         self.focused_input().map(|i| Position {
             x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,
             y: area.y + self.state.selected().unwrap_or_default() as u16,

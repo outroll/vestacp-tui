@@ -11,7 +11,7 @@ use tui_input::{Input, backend::crossterm::EventHandler as _};
 
 use crate::{
     models::Property,
-    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block},
+    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
     util::Cursor,
 };
 
@@ -174,6 +174,7 @@ impl Widget for &mut FillVariables {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 impl Modal for FillVariables {
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
@@ -280,7 +281,7 @@ impl Modal for FillVariables {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        if let Some(pos) = self.get_cursor_position(f.area()) {
+        if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
         }
     }
@@ -293,16 +294,11 @@ impl Modal for FillVariables {
             height: 17,
         }
     }
-}
 
-impl TextInputModal for FillVariables {
-    #[allow(clippy::cast_possible_truncation)]
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
         if let Some(selected_row) = self.state.selected()
             && selected_row != self.buttons_row()
         {
-            let area = Block::bordered().inner(self.popup_area(area));
-
             self.focused_input().map(|input| Position {
                 x: area.x
                     + self.first_col_width() as u16

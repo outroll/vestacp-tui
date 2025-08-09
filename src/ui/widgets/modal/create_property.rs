@@ -14,9 +14,7 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::{ContainerTemplateError, Property, Template};
 use crate::ui::state::Focus;
-use crate::ui::widgets::modal::{
-    FillVariables, Modal, ModalAction, ModalStateAccess, TextInputModal, modal_block,
-};
+use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
 use crate::util::Cursor;
 
 #[derive(Debug, Error)]
@@ -239,6 +237,7 @@ impl Widget for &mut CreateProperty {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 impl Modal for CreateProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
     fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
@@ -328,7 +327,7 @@ impl Modal for CreateProperty {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        if let Some(pos) = self.get_cursor_position(f.area()) {
+        if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
         }
     }
@@ -341,13 +340,8 @@ impl Modal for CreateProperty {
             height: 17,
         }
     }
-}
 
-impl TextInputModal for CreateProperty {
-    #[allow(clippy::cast_possible_truncation)]
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
-        let area = Block::bordered().inner(self.popup_area(area));
-
         self.focused_input().map(|i| Position {
             x: area.x + FIRST_COL_SIZE as u16 + 1 + i.cursor() as u16,
             y: area.y + self.state.selected().unwrap_or_default() as u16,

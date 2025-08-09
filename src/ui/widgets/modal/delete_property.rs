@@ -9,7 +9,7 @@ use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::Property;
 use crate::ui::widgets::modal::Modal;
-use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, TextInputModal, modal_block};
+use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
 pub struct DeleteProperty {
@@ -24,6 +24,15 @@ impl DeleteProperty {
             input: Input::default(),
         }
     }
+
+    fn layout(area: Rect) -> [Rect; 3] {
+        Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .areas(area)
+    }
 }
 
 impl Widget for &mut DeleteProperty {
@@ -31,12 +40,7 @@ impl Widget for &mut DeleteProperty {
     where
         Self: Sized,
     {
-        let [prompt_area, input_area, buttons_area] = Layout::vertical([
-            Constraint::Fill(1),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
-        .areas(area);
+        let [prompt_area, input_area, buttons_area] = DeleteProperty::layout(area);
 
         Paragraph::new(format!(
             "Type '{}' to confirm deletion:",
@@ -75,6 +79,7 @@ impl Widget for &mut DeleteProperty {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
 impl Modal for DeleteProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
     fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
@@ -110,7 +115,7 @@ impl Modal for DeleteProperty {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        if let Some(pos) = self.get_cursor_position(f.area()) {
+        if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
         }
     }
@@ -123,19 +128,9 @@ impl Modal for DeleteProperty {
             height: 10,
         }
     }
-}
 
-impl TextInputModal for DeleteProperty {
-    #[allow(clippy::cast_possible_truncation)]
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
-        let area = Block::bordered().inner(self.popup_area(area));
-        let [_, input_area, _] = Layout::vertical([
-            Constraint::Fill(1),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
-        .flex(Flex::Center)
-        .areas(area);
+        let [_, input_area, _] = Self::layout(area);
 
         Some(Position {
             x: area.x + self.input.cursor() as u16,
