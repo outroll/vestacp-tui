@@ -5,10 +5,17 @@ use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Paragraph};
+use thiserror::Error;
 use tracing::{debug, error, warn};
 
 use crate::models::Property;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
+
+#[derive(Debug, Error)]
+enum DeploymentKeyError {
+    #[error("Deployment key requested, but no property is selected")]
+    PropertyNotSelected,
+}
 
 #[derive(Debug)]
 pub struct DeploymentKey {
@@ -107,15 +114,19 @@ impl Widget for &mut DeploymentKey {
 
 impl Modal for DeploymentKey {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
-        match event {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
             }) => {
                 let Some(property) = state.properties.selected_mut() else {
                     error!("No property selected to change the deployment key of!");
-                    return ModalAction::None;
+                    return Err(Box::new(DeploymentKeyError::PropertyNotSelected));
                 };
                 if let Some(key) = &property.deployment_key
                     && key != self.key()
@@ -125,6 +136,7 @@ impl Modal for DeploymentKey {
                 property.deployment_key = Some(self.key().clone());
                 if let Err(err) = Property::save_properties(state.properties) {
                     error!(?err, "Error saving properties");
+                    return Err(Box::new(err));
                 }
 
                 ModalAction::Close
@@ -142,7 +154,7 @@ impl Modal for DeploymentKey {
                 ModalAction::Close
             }
             _ => ModalAction::None,
-        }
+        })
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

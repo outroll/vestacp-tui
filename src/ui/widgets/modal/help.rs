@@ -65,18 +65,18 @@ impl Widget for &Help {
 
 impl Modal for Help {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
-        if matches!(
-            event,
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Char('q' | 'h') | KeyCode::Esc | KeyCode::Enter,
                 ..
-            })
-        ) {
-            ModalAction::Close
-        } else {
-            ModalAction::None
-        }
+            }) => ModalAction::Close,
+            _ => ModalAction::None,
+        })
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

@@ -17,6 +17,10 @@ impl State {
             modal.render_modal(f);
         }
 
+        if let Some(modal) = &mut self.error_message {
+            modal.render_modal(f);
+        }
+
         // Check terminal size and show modal if too small
         SmallScreen {}.render_modal(f);
         self.small_screen = SmallScreen::should_render(f);

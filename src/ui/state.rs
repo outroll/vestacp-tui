@@ -4,7 +4,7 @@ use ratatui::DefaultTerminal;
 
 use crate::models::{PersistencyError, Property};
 use crate::ui::widgets::PropertyList;
-use crate::ui::widgets::modal::Modal;
+use crate::ui::widgets::modal::{ErrorMessage, Modal};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
@@ -20,6 +20,8 @@ pub(crate) struct State {
     pub focus: Focus,
     /// List of properties (containers) managed by the app.
     pub properties: PropertyList,
+    /// An active error message
+    pub error_message: Option<ErrorMessage>,
 
     /// Flag informing that the user's screen may be too small.
     pub small_screen: bool,

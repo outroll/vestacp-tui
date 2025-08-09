@@ -23,6 +23,9 @@ pub(crate) use deployment_key::DeploymentKey;
 mod fill_variables;
 pub(crate) use fill_variables::FillVariables;
 
+mod error_message;
+pub(crate) use error_message::ErrorMessage;
+
 use crate::ui::state::Focus;
 use crate::ui::widgets::PropertyList;
 
@@ -52,8 +55,12 @@ pub(crate) trait Modal: std::fmt::Debug {
     /// Handles an event for the modal widget.
     /// The event may modify the modal state, the app state or trigger some
     ///other action. Returns an action to be handled by the caller.
-    #[must_use]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction;
+    #[must_use = "The returned ModalAction must be handled by the caller"]
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>>;
     /// Renders the modal widget.
     ///
     /// This is not modeled as any kind of supertrait due to there being several

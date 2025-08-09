@@ -177,16 +177,20 @@ impl Widget for &mut FillVariables {
 #[allow(clippy::cast_possible_truncation)]
 impl Modal for FillVariables {
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
             if let Some(input) = self.focused_input_mut() {
                 input.handle_event(event);
             }
-            return ModalAction::None;
+            return Ok(ModalAction::None);
         };
-        match (code, self.state.selected_cell()) {
+        let res = match (code, self.state.selected_cell()) {
             (KeyCode::Enter | KeyCode::Char(' '), Some(cell))
                 if cell == self.create_button_cell() =>
             {
@@ -209,6 +213,7 @@ impl Modal for FillVariables {
                     .finish_create_property(state.properties, &vars)
                 {
                     error!(?err, "Failed to create property from fill variables");
+                    return Err(Box::new(err));
                 }
                 ModalAction::Close
             }
@@ -264,7 +269,8 @@ impl Modal for FillVariables {
                 }
                 ModalAction::None
             }
-        }
+        };
+        Ok(res)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

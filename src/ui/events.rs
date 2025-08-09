@@ -8,8 +8,8 @@ use crate::models::TEMPLATES;
 use crate::ui::State;
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{
-    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, Help, ModalAction,
-    ModalStateAccess, SmallScreen,
+    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
+    ModalAction, ModalStateAccess, SmallScreen,
 };
 
 impl State {
@@ -24,28 +24,56 @@ impl State {
             SmallScreen::handle_event(&event);
             return Ok(());
         }
-
-        if let Focus::Modal(modal) = &mut self.focus {
+        {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
             };
-            let action = modal.handle_event(&event, &mut modal_state);
-            match action {
-                ModalAction::None => {}
-                ModalAction::Close => {
-                    self.focus = Focus::default();
-                }
-                ModalAction::TransitionTo(new_focus) => {
-                    self.focus = new_focus;
-                }
-            }
-            // A modal is open, so any other event is ignored.
-            return Ok(());
-        }
 
-        self.properties.handle_event(&event);
-        self.handle_global_events(&event);
-        Ok(())
+            // An error message is basically the same as any other modal, but with higher priority.
+            if let Some(modal) = &mut self.error_message {
+                let action = match modal.handle_event(&event, &mut modal_state) {
+                    Ok(action) => action,
+                    Err(err) => {
+                        self.error_message = Some(ErrorMessage(err));
+                        return Ok(());
+                    }
+                };
+                match action {
+                    ModalAction::None => {}
+                    ModalAction::Close => self.error_message = None,
+                    ModalAction::TransitionTo(new_focus) => {
+                        self.focus = new_focus;
+                    }
+                }
+                // A modal is open, so any other event is ignored.
+                return Ok(());
+            }
+
+            if let Focus::Modal(modal) = &mut self.focus {
+                let action = match modal.handle_event(&event, &mut modal_state) {
+                    Ok(action) => action,
+                    Err(err) => {
+                        self.error_message = Some(ErrorMessage(err));
+                        return Ok(());
+                    }
+                };
+                match action {
+                    ModalAction::None => {}
+                    ModalAction::Close => {
+                        self.focus = Focus::default();
+                    }
+                    ModalAction::TransitionTo(new_focus) => {
+                        self.focus = new_focus;
+                    }
+                }
+                // A modal is open, so any other event is ignored.
+                return Ok(());
+            }
+
+            self.properties.handle_event(&event);
+            self.handle_global_events(&event);
+            Ok(())
+        }
     }
 
     fn handle_global_events(&mut self, event: &Event) {

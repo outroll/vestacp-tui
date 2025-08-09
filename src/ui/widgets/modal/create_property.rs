@@ -240,26 +240,33 @@ impl Widget for &mut CreateProperty {
 #[allow(clippy::cast_possible_truncation)]
 impl Modal for CreateProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
             if let Some(input) = self.focused_input_mut() {
                 input.handle_event(event);
             }
-            return ModalAction::None;
+            return Ok(ModalAction::None);
         };
 
-        match (code, self.state.selected_cell()) {
+        let res = match (code, self.state.selected_cell()) {
             (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                let Ok(property) = self.handle_create_property() else {
-                    return ModalAction::None;
+                let property = match self.handle_create_property() {
+                    Ok(property) => property,
+                    Err(err) => return Err(Box::new(err)),
                 };
                 let property = match property {
                     PropertyCreationStatus::FillVariables(fill_variables) => {
                         // There are still variables needing to be filled.
                         // The process will continue in the next modal
-                        return ModalAction::TransitionTo(Focus::Modal(Box::new(fill_variables)));
+                        return Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
+                            fill_variables,
+                        ))));
                     }
                     PropertyCreationStatus::Done(property) => property,
                 };
@@ -271,7 +278,7 @@ impl Modal for CreateProperty {
                         ?err,
                         "Failed to finish creating property. This is a bug, please report it on https://github.com/outroll/vestacp-lite."
                     );
-                    return ModalAction::None;
+                    return Err(Box::new(err));
                 }
                 ModalAction::Close
             }
@@ -317,7 +324,8 @@ impl Modal for CreateProperty {
                 }
                 ModalAction::None
             }
-        }
+        };
+        Ok(res)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

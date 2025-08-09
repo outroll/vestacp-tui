@@ -5,6 +5,7 @@ use ratatui::text::ToSpan as _;
 use ratatui::widgets::{
     Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget, Wrap,
 };
+use thiserror::Error;
 use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
@@ -12,6 +13,12 @@ use tui_input::backend::crossterm::EventHandler;
 use crate::dbg;
 use crate::models::Property;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
+
+#[derive(Debug, Error)]
+enum EditPropertyError {
+    #[error("Property edition requested, but no property is selected")]
+    NoPropertySelected,
+}
 
 #[derive(Debug)]
 pub struct EditProperty {
@@ -115,16 +122,20 @@ impl Widget for &mut EditProperty {
 
 #[allow(clippy::cast_possible_truncation)]
 impl Modal for EditProperty {
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
             if let Some(input) = self.focused_input_mut() {
                 input.handle_event(event);
             }
-            return ModalAction::None;
+            return Ok(ModalAction::None);
         };
-        match dbg!((key, self.state.selected_cell())) {
+        let res = match dbg!((key, self.state.selected_cell())) {
             (KeyCode::Up | KeyCode::BackTab, Some(CANCEL_BUTTON_CELL)) => {
                 self.state.select_previous_column();
                 ModalAction::None
@@ -153,13 +164,15 @@ impl Modal for EditProperty {
                 self.property.domain = self.input_domain.value().to_string();
                 self.property.aliases = Property::parse_semi_separated(self.input_aliases.value());
                 let Some(selected) = state.properties.selected_mut() else {
-                    error!("No property selected for editing. State got corrupted?");
-                    return ModalAction::None;
+                    error!(
+                        "No property selected for editing. State got corrupted. This is a bug, please report it on https://github.com/outroll/vestacp-lite."
+                    );
+                    return Err(Box::new(EditPropertyError::NoPropertySelected));
                 };
                 *selected = self.property.clone();
                 if let Err(err) = Property::save_properties(state.properties) {
                     error!(?err, "Error saving properties");
-                    return ModalAction::None;
+                    return Err(Box::new(err));
                 }
                 ModalAction::Close
             }
@@ -173,7 +186,8 @@ impl Modal for EditProperty {
                 }
                 ModalAction::None
             }
-        }
+        };
+        Ok(res)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

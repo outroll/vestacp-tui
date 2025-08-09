@@ -61,9 +61,13 @@ impl Widget for &SmallScreen {
     }
 }
 impl Modal for SmallScreen {
-    fn handle_event(&mut self, event: &Event, _state: &mut ModalStateAccess) -> ModalAction {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        _state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         Self::handle_event(event);
-        ModalAction::None
+        Ok(ModalAction::None)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

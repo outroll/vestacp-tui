@@ -82,8 +82,12 @@ impl Widget for &mut DeleteProperty {
 #[allow(clippy::cast_possible_truncation)]
 impl Modal for DeleteProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(&mut self, event: &Event, state: &mut ModalStateAccess) -> ModalAction {
-        match event {
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
@@ -92,6 +96,7 @@ impl Modal for DeleteProperty {
                     state.properties.remove_selected();
                     if let Err(err) = Property::save_properties(state.properties) {
                         error!(?err, "Error saving properties");
+                        return Err(Box::new(err));
                     }
                     ModalAction::Close
                 } else {
@@ -105,7 +110,7 @@ impl Modal for DeleteProperty {
                 self.input.handle_event(event);
                 ModalAction::None
             }
-        }
+        })
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
