@@ -19,6 +19,7 @@ pub struct Property {
     pub aliases: HashSet<String>,
     pub custom_params: String,
     pub deployment_key: Option<String>,
+    #[serde(serialize_with = "serialize_variables_with_secrets")]
     pub variables: HashMap<String, HashMap<String, String>>, // Container ID -> Variable name -> Variable value
 }
 
@@ -57,6 +58,35 @@ mod serde_template_by_name {
             })
             .cloned()
     }
+}
+
+const PRIVATE_PLACEHOLDER: &str = "[private]";
+
+pub(super) fn serialize_variables_with_secrets<S>(
+    variables: &HashMap<String, HashMap<String, String>>,
+    ser: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    let sanitized_variables: HashMap<&str, HashMap<&str, &str>> = variables
+        .iter()
+        .map(|(container_id, container_vars)| {
+            let sanitized_vars: HashMap<&str, &str> = container_vars
+                .iter()
+                .map(|(var_name, var_value)| {
+                    if var_name.to_lowercase().starts_with("secret_") {
+                        (var_name.as_str(), PRIVATE_PLACEHOLDER)
+                    } else {
+                        (var_name.as_str(), var_value.as_str())
+                    }
+                })
+                .collect();
+            (container_id.as_str(), sanitized_vars)
+        })
+        .collect();
+
+    sanitized_variables.serialize(ser)
 }
 
 impl Property {
@@ -331,5 +361,35 @@ mod tests {
         let result = new_property.check_port_conflicts(&existing_properties);
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_secret_variable_serialization() {
+        // Create a property with both regular and secret variables
+        let mut vars = HashMap::new();
+        let mut container_vars = HashMap::new();
+        container_vars.insert("regular_var".to_string(), "regular_value".to_string());
+        container_vars.insert("secret_password".to_string(), "very_secret".to_string());
+        container_vars.insert("SECRET_TOKEN".to_string(), "another_secret".to_string());
+        container_vars.insert("Secret_Key".to_string(), "mixed_case_secret".to_string());
+        container_vars.insert("not_secret_port".to_string(), "8080".to_string());
+        vars.insert("web".to_string(), container_vars);
+
+        let property = create_test_property("test_secrets", vars);
+
+        // Serialize the property
+        let serialized = serde_json::to_string(&property).expect("Failed to serialize property");
+
+        // Check that secret variables are replaced with [private]
+        assert!(serialized.contains("\"regular_var\":\"regular_value\""));
+        assert!(serialized.contains("\"not_secret_port\":\"8080\""));
+        assert!(serialized.contains("\"secret_password\":\"[private]\""));
+        assert!(serialized.contains("\"SECRET_TOKEN\":\"[private]\""));
+        assert!(serialized.contains("\"Secret_Key\":\"[private]\""));
+
+        // Ensure actual secret values are not in the serialized output
+        assert!(!serialized.contains("very_secret"));
+        assert!(!serialized.contains("another_secret"));
+        assert!(!serialized.contains("mixed_case_secret"));
     }
 }
