@@ -3,7 +3,7 @@ use std::{collections::HashMap, process::Command};
 use serde::Deserialize;
 use tracing::{debug, trace};
 
-use crate::container_ctrl::ContainerOperationError;
+use crate::{container_ctrl::ContainerOperationError, util::command_to_vec};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ContainerStatus {
@@ -33,7 +33,10 @@ impl ContainerStatus {
         trace!(?output);
 
         if !output.status.success() {
-            return Err(ContainerOperationError::UnsuccessfulCommand(output));
+            return Err(ContainerOperationError::UnsuccessfulCommand {
+                command: command_to_vec(&command),
+                output,
+            });
         }
         serde_json::from_slice(&output.stdout).map_err(ContainerOperationError::SerdeIncusOutput)
     }

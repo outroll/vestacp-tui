@@ -8,6 +8,12 @@ use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_bloc
 #[derive(Debug)]
 pub struct ErrorMessage(pub Box<dyn std::error::Error>);
 
+impl ErrorMessage {
+    fn formatted_message(&self) -> String {
+        format!("{}", self.0)
+    }
+}
+
 impl Widget for &ErrorMessage {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
@@ -15,7 +21,7 @@ impl Widget for &ErrorMessage {
     {
         let [paragraph_area, buttons_area] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-        Paragraph::new(self.0.to_string())
+        Paragraph::new(self.formatted_message())
             // To make sure we don't miss a stray line of text in the error message
             .wrap(Wrap { trim: false })
             .render(paragraph_area, buf);
@@ -38,7 +44,7 @@ impl Modal for ErrorMessage {
     ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         Ok(match event {
             Event::Key(KeyEvent {
-                code: KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter,
+                code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,
                 ..
             }) => ModalAction::Close,
             _ => ModalAction::None,
@@ -65,15 +71,15 @@ impl Modal for ErrorMessage {
             x: area.width / (2 * WIDTH_RATIO),
             y: area.height / (2 * WIDTH_RATIO),
             width,
-            height: (
-                self.0.to_string().len() as u16 /
-                    (width - 2 /*borders*/)
-                 + 1 // Minimum
-                 + 2 // Vertical Borders
-                 + 1
-                // Footer buttons
-            )
-            .min(area.height),
+            height: 25, // height: (
+                        //     self.0.to_string().len() as u16 /
+                        //         (width - 2 /*borders*/)
+                        //      + 1 // Minimum
+                        //      + 2 // Vertical Borders
+                        //      + 1
+                        //     // Footer buttons
+                        // )
+                        // .min(area.height),
         }
     }
 }

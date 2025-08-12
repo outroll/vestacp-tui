@@ -1,5 +1,14 @@
 //! Utility functions and types for the application.
 
+use std::process::Command;
+
+pub(crate) fn command_to_vec(cmd: &Command) -> Vec<String> {
+    let mut result = Vec::new();
+    result.push(cmd.get_program().to_string_lossy().to_string());
+    result.extend(cmd.get_args().map(|arg| arg.to_string_lossy().to_string()));
+    result
+}
+
 /// A cursor to navigate through a list of items.
 #[derive(Debug, Clone)]
 pub struct Cursor<T>

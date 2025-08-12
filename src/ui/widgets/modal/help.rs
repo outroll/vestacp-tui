@@ -72,7 +72,7 @@ impl Modal for Help {
     ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         Ok(match event {
             Event::Key(KeyEvent {
-                code: KeyCode::Char('q' | 'h') | KeyCode::Esc | KeyCode::Enter,
+                code: KeyCode::Char('q' | 'Q' | 'h') | KeyCode::Esc | KeyCode::Enter,
                 ..
             }) => ModalAction::Close,
             _ => ModalAction::None,

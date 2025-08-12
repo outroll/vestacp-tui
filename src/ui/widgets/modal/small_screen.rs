@@ -29,7 +29,7 @@ impl SmallScreen {
     #[tracing::instrument(level = tracing::Level::TRACE)]
     pub fn handle_event(event: &Event) {
         if let Event::Key(KeyEvent {
-            code: KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter,
+            code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,
             ..
         }) = event
         {

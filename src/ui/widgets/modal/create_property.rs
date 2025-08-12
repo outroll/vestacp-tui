@@ -312,7 +312,7 @@ impl Modal for CreateProperty {
             }
             (KeyCode::Esc, _)
             | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
-            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => ModalAction::Close,
+            | (KeyCode::Char('q' | 'Q'), Some((BUTTONS_ROW.., _)) | None) => ModalAction::Close,
             (KeyCode::Enter | KeyCode::Down | KeyCode::Tab, _) => {
                 self.state.select_next();
                 ModalAction::None

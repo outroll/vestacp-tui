@@ -158,7 +158,7 @@ impl Modal for EditProperty {
             }
             (KeyCode::Esc, _)
             | (KeyCode::Enter | KeyCode::Char(' '), Some(CANCEL_BUTTON_CELL))
-            | (KeyCode::Char('q'), Some((BUTTONS_ROW.., _)) | None) => ModalAction::Close,
+            | (KeyCode::Char('q' | 'Q'), Some((BUTTONS_ROW.., _)) | None) => ModalAction::Close,
             (KeyCode::Enter, Some(EDIT_BUTTON_CELL)) => {
                 self.property.name = self.input_name.value().to_string();
                 self.property.domain = self.input_domain.value().to_string();

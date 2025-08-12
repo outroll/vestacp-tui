@@ -251,13 +251,15 @@ impl Modal for FillVariables {
                 self.state.select_cell(Some(self.create_button_cell()));
                 ModalAction::None
             }
-            (KeyCode::Esc, _) | (KeyCode::Char('q'), None) => ModalAction::Close,
+            (KeyCode::Esc, _) | (KeyCode::Char('q' | 'Q'), None) => ModalAction::Close,
             (KeyCode::Enter | KeyCode::Char(' '), Some(cell))
                 if cell == self.cancel_button_cell() =>
             {
                 ModalAction::Close
             }
-            (KeyCode::Char('q'), Some((row, _))) if row == self.buttons_row() => ModalAction::Close,
+            (KeyCode::Char('q' | 'Q'), Some((row, _))) if row == self.buttons_row() => {
+                ModalAction::Close
+            }
             (KeyCode::Enter | KeyCode::Down | KeyCode::Tab, _) => {
                 self.state.select_next();
                 ModalAction::None

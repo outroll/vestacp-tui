@@ -6,8 +6,10 @@ use thiserror::Error;
 use tracing::{debug, error};
 
 use crate::models::{ContainerTemplateError, PersistencyError, Property};
+use crate::util::command_to_vec;
 
 #[derive(Debug, Error)]
+#[allow(clippy::large_enum_variant)]
 pub enum ContainerOperationError {
     #[error("Error in cloud-settings: {0}")]
     CloudInit(String),
@@ -17,8 +19,11 @@ pub enum ContainerOperationError {
     SerdeIncusOutput(serde_json::Error),
     #[error(transparent)]
     CommandIO(#[from] std::io::Error),
-    #[error("Command exited with failure: {0:?}")]
-    UnsuccessfulCommand(Output),
+    #[error("Command exited with failure: {command:?}, {output:#?}")]
+    UnsuccessfulCommand {
+        command: Vec<String>,
+        output: Output,
+    },
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
     #[error(transparent)]
@@ -81,16 +86,19 @@ impl Property {
                 .expect("Stdin was manually set to piped.");
             debug!(?command, "Spawning command");
             std::thread::spawn(move || stdin.write_all(yaml_config.as_bytes()));
-            let response = child.wait_with_output()?;
-            if response.status.success() {
+            let output = child.wait_with_output()?;
+            if output.status.success() {
                 self.containers.push(instance_name);
             } else {
                 error!(
-                    ?response,
+                    ?output,
                     %instance_name,
                     "At least one container creation was not successful. Halting"
                 );
-                return Err(ContainerOperationError::UnsuccessfulCommand(response));
+                return Err(ContainerOperationError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                });
             }
         }
         Ok(())
