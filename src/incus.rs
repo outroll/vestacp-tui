@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 
@@ -44,7 +43,7 @@ fn command() -> Command {
     Command::new("incus")
 }
 
-/// Cleans up a String to an Incus-valid Identifier String (alphanumeric and dash only).
+/// Cleans up a String to an Incus-valid Identifier String (i.e., alphanumeric and dash only).
 pub(crate) fn clean_identifier(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -97,20 +96,21 @@ pub(crate) fn launch_container(
 
 impl Property {
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
-    pub fn create_containers(
-        &mut self,
-        vars: &HashMap<String, HashMap<String, String>>,
-    ) -> Result<(), ContainerOperationError> {
+    pub fn create_containers(&mut self) -> Result<(), ContainerOperationError> {
         for container in &mut self
             .template
             .write()
             .expect("Only one thread should run for now")
             .containers
         {
-            let container_vars = vars.get(&container.name).cloned().unwrap_or_default();
-            debug!(%container.name, ?container_vars);
             let yaml_config = container
-                .get_ready_template(&container_vars)
+                .get_ready_template(self.variables.get(&container.name).ok_or_else(|| {
+                    ContainerOperationError::ContainerTemplate(
+                        ContainerTemplateError::VariableReplacement(
+                            "Container is not set for property".to_string(),
+                        ),
+                    )
+                })?)
                 .map_err(ContainerOperationError::ContainerTemplate)?;
             debug!(%yaml_config, "Replaced variables");
 
@@ -122,8 +122,6 @@ impl Property {
 
             launch_container(&container.image, &instance_name, &yaml_config)
                 .map_err(ContainerOperationError::Incus)?;
-
-            self.containers.push(instance_name);
         }
         Ok(())
     }

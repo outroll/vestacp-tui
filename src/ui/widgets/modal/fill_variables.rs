@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Row, Table, TableState};
 use tracing::error;
 use tui_input::{Input, backend::crossterm::EventHandler as _};
 
+use crate::incus::clean_identifier;
 use crate::{
     models::Property,
     ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
@@ -207,10 +208,12 @@ impl Modal for FillVariables {
                     vars.insert(container_name.to_string(), container_map);
                 }
 
+                self.property.variables = vars;
+
                 if let Err(err) = self
                     .property
                     .clone()
-                    .finish_create_property(state.properties, &vars)
+                    .finish_create_property(state.properties)
                 {
                     error!(?err, "Failed to create property from fill variables");
                     return Err(Box::new(err));
@@ -279,12 +282,16 @@ impl Modal for FillVariables {
         let area = modal_block(
             self.popup_area(f.area()),
             Block::bordered().title(format!(
-                "Variables for {}",
-                self.property
-                    .template
-                    .read()
-                    .expect("There should only be one thread running")
-                    .name
+                "Variables for {prop}-{cont}",
+                prop = clean_identifier(&self.property.name),
+                cont = clean_identifier(
+                    &self
+                        .property
+                        .template
+                        .read()
+                        .expect("There should only be one thread running")
+                        .name
+                )
             )),
             f.buffer_mut(),
         );

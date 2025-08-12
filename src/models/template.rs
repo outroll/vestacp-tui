@@ -135,7 +135,7 @@ impl ContainerTemplate {
     /// ```
     /// The left part is the variable name, and the right part is the default value
     pub fn find_vars(file: &str) -> HashMap<String, Option<String>> {
-        let re = Regex::new(r"\{\{(.+?)(?:\| default\('([^']*)'\))?\}\}").unwrap();
+        let re = Regex::new(r"\{\{\s*(.+?)\s*(?:\|\s*default\('([^']*)'\))?\s*\}\}").unwrap();
         re.captures_iter(file)
             .map(|cap| {
                 let name = cap.get(1).map_or("", |m| m.as_str()).to_string();
@@ -205,7 +205,7 @@ impl ContainerTemplate {
     }
 
     fn vars_regex() -> Result<Regex, regex::Error> {
-        Regex::new(r"\{\{(?<name>.+?)\| default\('(?<default>[^']*)'\)\}\}")
+        Regex::new(r"\{\{\s*(?<name>.+?)\s*\|\s*default\('(?<default>[^']*)'\)\s*\}\}")
     }
 }
 

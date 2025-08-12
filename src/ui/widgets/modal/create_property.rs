@@ -12,13 +12,14 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
+use crate::incus::ContainerOperationError;
 use crate::models::{ContainerTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
 use crate::util::Cursor;
 
 #[derive(Debug, Error)]
-enum PropertyCreationError {
+pub enum PropertyCreationError {
     #[error("Name cannot be empty")]
     NameCannotBeEmpty,
     #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
@@ -29,6 +30,17 @@ enum PropertyCreationError {
     Reqwest(#[from] reqwest::Error),
     #[error(transparent)]
     ContainerTemplate(#[from] ContainerTemplateError),
+    #[error(
+        "Port conflict: Port {port} is already used by property '{existing_property}' in container '{existing_container}' (variable '{existing_variable}')"
+    )]
+    PortConflict {
+        port: String,
+        existing_property: String,
+        existing_container: String,
+        existing_variable: String,
+    },
+    #[error(transparent)]
+    ContainerOperation(#[from] ContainerOperationError),
 }
 
 #[derive(Debug, Clone)]
@@ -136,8 +148,8 @@ impl CreateProperty {
             template: template.clone(),
             aliases: Property::parse_semi_separated(self.input_aliases.value()),
             custom_params: self.input_custom_params.value().to_string(),
-            containers: vec![],
             deployment_key: None,
+            variables: HashMap::new(), // Will be populated later in finish_create_property
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.
@@ -271,9 +283,7 @@ impl Modal for CreateProperty {
                     PropertyCreationStatus::Done(property) => property,
                 };
 
-                if let Err(err) =
-                    property.finish_create_property(state.properties, &HashMap::default())
-                {
+                if let Err(err) = property.finish_create_property(state.properties) {
                     tracing::error!(
                         ?err,
                         "Failed to finish creating property. This is a bug, please report it on https://github.com/outroll/vestacp-lite."

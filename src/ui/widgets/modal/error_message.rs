@@ -71,15 +71,15 @@ impl Modal for ErrorMessage {
             x: area.width / (2 * WIDTH_RATIO),
             y: area.height / (2 * WIDTH_RATIO),
             width,
-            height: 25, // height: (
-                        //     self.0.to_string().len() as u16 /
-                        //         (width - 2 /*borders*/)
-                        //      + 1 // Minimum
-                        //      + 2 // Vertical Borders
-                        //      + 1
-                        //     // Footer buttons
-                        // )
-                        // .min(area.height),
+            height: (
+                self.formatted_message().len() as u16 /
+                             (width - 2 /*borders*/)
+                          + 1 // Minimum
+                          + 2 // Vertical Borders
+                          + 1
+                // Footer buttons
+            )
+            .min(area.height),
         }
     }
 }

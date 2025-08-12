@@ -49,7 +49,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
         && state
             .properties
             .selected()
-            .is_some_and(|p| !p.containers.is_empty())
+            .is_some_and(|p| !p.variables.is_empty())
     {
         Menu {
             title: "Container Menu",

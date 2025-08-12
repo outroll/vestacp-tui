@@ -6,7 +6,7 @@ mod help;
 pub(crate) use help::Help;
 
 mod create_property;
-pub(crate) use create_property::CreateProperty;
+pub(crate) use create_property::{CreateProperty, PropertyCreationError};
 
 mod edit_property;
 pub(crate) use edit_property::EditProperty;
