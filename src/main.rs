@@ -3,6 +3,7 @@
 use std::fs::File;
 
 mod container_ctrl;
+mod incus;
 mod models;
 mod ui;
 pub(crate) mod util;

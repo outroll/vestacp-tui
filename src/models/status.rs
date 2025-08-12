@@ -1,9 +1,6 @@
-use std::{collections::HashMap, process::Command};
+use std::collections::HashMap;
 
 use serde::Deserialize;
-use tracing::{debug, trace};
-
-use crate::{container_ctrl::ContainerOperationError, util::command_to_vec};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ContainerStatus {
@@ -16,30 +13,6 @@ pub struct ContainerStatus {
     pub started_at: String,
     pub status: String,
     pub status_code: u64,
-}
-
-impl ContainerStatus {
-    #[tracing::instrument]
-    pub fn get(
-        instance_name: impl std::fmt::Display + std::fmt::Debug,
-    ) -> Result<Self, ContainerOperationError> {
-        let mut command = Command::new("incus");
-        command
-            .arg("query")
-            .arg(format!("/1.0/instances/{instance_name}/state"));
-        debug!(?command);
-
-        let output = command.output()?;
-        trace!(?output);
-
-        if !output.status.success() {
-            return Err(ContainerOperationError::UnsuccessfulCommand {
-                command: command_to_vec(&command),
-                output,
-            });
-        }
-        serde_json::from_slice(&output.stdout).map_err(ContainerOperationError::SerdeIncusOutput)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
