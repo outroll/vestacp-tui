@@ -4,11 +4,9 @@ use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::incus::ContainerOperationError;
+use crate::models::{PersistencyError, Template, status::ContainerStatus};
 use crate::ui::widgets::PropertyList;
-use crate::{
-    container_ctrl::ContainerOperationError,
-    models::{PersistencyError, Template, status::ContainerStatus},
-};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Property {

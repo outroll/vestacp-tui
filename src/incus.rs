@@ -5,13 +5,23 @@ use std::process::{Command, Output, Stdio};
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
-use crate::container_ctrl::ContainerOperationError;
-use crate::models::Property;
 use crate::models::status::ContainerStatus;
+use crate::models::{ContainerTemplateError, PersistencyError, Property};
 use crate::util::command_to_vec;
 
 #[derive(Debug, Error)]
-#[allow(clippy::large_enum_variant)]
+pub enum ContainerOperationError {
+    #[error(transparent)]
+    Incus(#[from] IncusError),
+    #[error(transparent)]
+    Reqwest(#[from] reqwest::Error),
+    #[error(transparent)]
+    PersistencyError(#[from] PersistencyError),
+    #[error(transparent)]
+    ContainerTemplate(#[from] ContainerTemplateError),
+}
+
+#[derive(Debug, Error)]
 pub enum IncusError {
     #[error("Error in cloud-settings: {0}")]
     CloudInit(String),
