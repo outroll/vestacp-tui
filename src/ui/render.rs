@@ -147,22 +147,23 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 fn render_deployments(f: &mut Frame<'_>, deployments_area: Rect) {
     use rand::{Rng, rng};
     use ratatui::symbols::{border, line};
-    let gen_commit_hash =
-        || -> Vec<u8> { (0..20).map(|_| rng().random_range(b'0'..=b'f')).collect() };
-    let gen_timestamp = || -> String {
+
+    let gen_random_deployment = || {
         let mut rng = rng();
-        let year = 2020 + rng.random_range(0..5);
-        let month = rng.random_range(1..=12);
-        let day = rng.random_range(1..=28); // Avoid invalid dates
-        let hour = rng.random_range(0..24);
-        let minute = rng.random_range(0..60);
-        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-    };
-    let gen_byte_count = || -> u128 { u128::from(rng().random::<u16>()) };
-    let gen_random_deployment = || Deployment {
-        commit_hash: gen_commit_hash(),
-        timestamp: gen_timestamp(),
-        size_bytes: gen_byte_count(),
+        let commit_hash: Vec<u8> = (0..20).map(|_| rng.random_range(b'0'..=b'f')).collect();
+        let (year, month, day) = (
+            2020 + rng.random_range(0..5),
+            rng.random_range(1..=12),
+            rng.random_range(1..=28),
+        );
+        let (hour, minute) = (rng.random_range(0..24), rng.random_range(0..60));
+        let timestamp = format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}");
+
+        Deployment {
+            commit_hash,
+            timestamp,
+            size_bytes: u128::from(rng.random::<u16>()),
+        }
     };
     let deployments_set = border::Set {
         top_left: line::VERTICAL_RIGHT,

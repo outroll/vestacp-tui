@@ -8,6 +8,12 @@ use tracing::{debug, error, trace, warn};
 
 use crate::models::PersistencyError;
 
+/// Regex for matching template variables with named groups
+static NAMED_VARS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\{\{\s*(?<name>.+?)\s*\|\s*default\('(?<default>[^']*)'\)\s*\}\}")
+        .expect("Named template variable regex should be valid")
+});
+
 /// A static collection of templates loaded from a remote source.
 ///
 /// Templates are loaded once at startup and cached in memory. If loading fails,
@@ -205,11 +211,11 @@ impl InstanceTemplate {
     /// assert_eq!(vars.get("memory"), Some(&Some("4GB".to_string())));
     /// ```
     pub fn find_vars(template_content: &str) -> HashMap<String, Option<String>> {
-        let re = Regex::new(r"\{\{\s*(.+?)\s*(?:\|\s*default\('([^']*)'\))?\s*\}\}").unwrap();
-        re.captures_iter(template_content)
+        NAMED_VARS_REGEX
+            .captures_iter(template_content)
             .map(|cap| {
-                let name = cap.get(1).map_or("", |m| m.as_str()).to_string();
-                let default = cap.get(2).map(|m| m.as_str().to_string());
+                let name = cap.name("name").map_or("", |m| m.as_str()).to_string();
+                let default = cap.name("default").map(|m| m.as_str().to_string());
                 (name, default)
             })
             .collect()
@@ -265,12 +271,7 @@ impl InstanceTemplate {
             Ok(value.to_string())
         };
 
-        let re = Self::vars_regex().map_err(|e| {
-            error!(?e, "Failed to compile regex for variable matching.");
-            e.to_string()
-        })?;
-
-        Self::replace_all(&re, template_content, replacer)
+        Self::replace_all(&NAMED_VARS_REGEX, template_content, replacer)
     }
     /// Helper function to replace all matches in a string using a closure.
     ///
@@ -290,18 +291,6 @@ impl InstanceTemplate {
         }
         new.push_str(&text_content[last_match..]);
         Ok(new)
-    }
-
-    /// Creates a regex pattern for matching template variables.
-    ///
-    /// The pattern matches variables in the format:
-    /// `{{variable_name| default('default_value')}}`
-    ///
-    /// Named capture groups:
-    /// - `name`: The variable name
-    /// - `default`: The default value (optional)
-    fn vars_regex() -> Result<Regex, regex::Error> {
-        Regex::new(r"\{\{\s*(?<name>.+?)\s*\|\s*default\('(?<default>[^']*)'\)\s*\}\}")
     }
 }
 

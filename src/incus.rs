@@ -58,7 +58,11 @@ pub enum IncusError {
 /// Creates a new Incus command with proper configuration.
 #[inline]
 fn command() -> Command {
-    Command::new("incus")
+    let mut cmd = Command::new("incus");
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
 }
 
 /// Cleans a string to create a valid Incus identifier.
@@ -103,20 +107,17 @@ pub(crate) fn launch_instance(
     instance_name: &str,
     yaml_config: &str,
 ) -> Result<(), IncusError> {
-    let mut command = Command::new("incus")
+    let mut command = command()
         .arg("launch")
         .arg(format!("images:{instance_image}"))
         .arg(instance_name)
         .arg("--config")
         .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(IncusError::CommandIO)?;
+        .spawn()?;
 
     debug!(?command, "Spawning instance launch command");
 
+    // Write config to stdin
     if let Some(stdin) = command.stdin.take() {
         let mut writer = std::io::BufWriter::new(stdin);
         writer.write_all(yaml_config.as_bytes())?;

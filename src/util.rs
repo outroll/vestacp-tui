@@ -19,10 +19,10 @@ use std::process::Command;
 /// assert_eq!(cmd_vec, vec!["incus", "list", "--format=json"]);
 /// ```
 pub(crate) fn command_to_vec(cmd: &Command) -> Vec<String> {
-    let mut result = Vec::new();
-    result.push(cmd.get_program().to_string_lossy().to_string());
-    result.extend(cmd.get_args().map(|arg| arg.to_string_lossy().to_string()));
-    result
+    std::iter::once(cmd.get_program().to_string_lossy())
+        .chain(cmd.get_args().map(|arg| arg.to_string_lossy()))
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// A cursor for navigating through a list of items.
@@ -88,20 +88,16 @@ where
     pub fn next(&mut self) -> Option<&T> {
         if self.current_position < self.items.len().saturating_sub(1) {
             self.current_position += 1;
-            self.current()
-        } else {
-            None
         }
+        self.current()
     }
 
     /// Moves to the previous item and returns it, or None if at the beginning.
     pub fn previous(&mut self) -> Option<&T> {
         if self.current_position > 0 {
             self.current_position = self.current_position.saturating_sub(1);
-            self.current()
-        } else {
-            None
         }
+        self.current()
     }
 
     /// Returns the next item without moving the cursor, or None if at the end.

@@ -87,11 +87,12 @@ where
             let sanitized_vars: HashMap<&str, &str> = instance_vars
                 .iter()
                 .map(|(var_name, var_value)| {
-                    if var_name.to_lowercase().starts_with("secret_") {
-                        (var_name.as_str(), PRIVATE_PLACEHOLDER)
+                    let value = if var_name.to_lowercase().starts_with("secret_") {
+                        PRIVATE_PLACEHOLDER
                     } else {
-                        (var_name.as_str(), var_value.as_str())
-                    }
+                        var_value.as_str()
+                    };
+                    (var_name.as_str(), value)
                 })
                 .collect();
             (instance_id.as_str(), sanitized_vars)
@@ -208,12 +209,9 @@ impl Property {
         }
 
         self.update_instance_variables_from_template();
-
-        // Create instance and capture output
         self.create_instances()?;
 
         property_list.push(self);
-        // Save property to projects.json
         Property::save_properties(property_list)
             .map_err(InstanceOperationError::PersistencyError)?;
         Ok(())
@@ -264,11 +262,13 @@ impl Property {
     ) -> Result<(), PropertyCreationError> {
         let mut used_ports = HashMap::new();
 
-        for (property_name, property_instance_vars) in existing_properties
+        // Collect all properties to check (existing + current)
+        let all_properties = existing_properties
             .iter()
             .map(|p| (&p.name, &p.instance_variables))
-            .chain([(&self.name, &self.instance_variables)])
-        {
+            .chain(std::iter::once((&self.name, &self.instance_variables)));
+
+        for (property_name, property_instance_vars) in all_properties {
             for (instance_name, instance_vars) in property_instance_vars {
                 for (var_name, port_value) in instance_vars
                     .iter()
