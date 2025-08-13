@@ -208,7 +208,7 @@ impl Modal for FillVariables {
                     vars.insert(container_name.to_string(), container_map);
                 }
 
-                self.property.variables = vars;
+                self.property.instance_variables = vars;
 
                 if let Err(err) = self
                     .property

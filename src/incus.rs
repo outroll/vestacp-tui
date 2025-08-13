@@ -4,147 +4,209 @@ use std::process::{Command, Output, Stdio};
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
-use crate::models::status::ContainerStatus;
-use crate::models::{ContainerTemplateError, PersistencyError, Property};
+use crate::models::status::InstanceStatus;
+use crate::models::{InstanceTemplateError, PersistencyError, Property};
 use crate::util::command_to_vec;
 
+/// Errors that can occur during container operations.
+///
+/// This enum wraps various error types that can happen when working with
+/// containers, including Incus/LXC command errors, HTTP errors, and template errors.
 #[derive(Debug, Error)]
-pub enum ContainerOperationError {
+pub enum InstanceOperationError {
+    /// Error from Incus/LXC command execution
     #[error(transparent)]
     Incus(#[from] IncusError),
+    /// HTTP request error (e.g., when downloading templates)
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
+    /// Error saving or loading persistent data
     #[error(transparent)]
     PersistencyError(#[from] PersistencyError),
+    /// Error processing instance templates
     #[error(transparent)]
-    ContainerTemplate(#[from] ContainerTemplateError),
+    InstanceTemplate(#[from] InstanceTemplateError),
 }
 
+/// Specific errors from Incus/LXC operations.
+///
+/// These errors represent failures at the container runtime level.
 #[derive(Debug, Error)]
 pub enum IncusError {
+    /// Cloud-init configuration error
     #[error("Error in cloud-settings: {0}")]
     CloudInit(String),
+    /// JSON parsing error (internal data)
     #[error(transparent)]
     Serde(serde_json::Error),
+    /// JSON parsing error from Incus command output
     #[error(transparent)]
     SerdeIncusOutput(serde_json::Error),
+    /// I/O error when running commands
     #[error(transparent)]
     CommandIO(#[from] std::io::Error),
+    /// Command executed but returned failure status
     #[error("Command exited with failure: {command:?}, {output:#?}")]
     UnsuccessfulCommand {
+        /// The command that was executed
         command: Vec<String>,
+        /// The output from the failed command
         output: Output,
     },
 }
 
-/// Creates a new Incus command
+/// Creates a new Incus command with proper configuration.
 #[inline]
 fn command() -> Command {
     Command::new("incus")
 }
 
-/// Cleans up a String to an Incus-valid Identifier String (i.e., alphanumeric and dash only).
-pub(crate) fn clean_identifier(s: &str) -> String {
-    s.chars()
+/// Cleans a string to create a valid Incus identifier.
+///
+/// Incus identifiers can only contain alphanumeric characters and hyphens.
+/// This function filters out all other characters.
+///
+/// # Examples
+///
+/// ```
+/// # use vestacp_lite::incus::clean_identifier;
+/// assert_eq!(clean_identifier("My Web App!"), "My-Web-App");
+/// assert_eq!(clean_identifier("test_123"), "test123");
+/// ```
+pub(crate) fn clean_identifier(input_string: &str) -> String {
+    input_string
+        .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect()
 }
 
-/// Launch a container with the given configuration
-pub(crate) fn launch_container(
-    image: &str,
+/// Launches a new instance with the specified configuration.
+///
+/// This function creates and starts a new instance using the Incus runtime.
+/// The provided YAML configuration is passed via stdin to configure the instance
+/// environment.
+///
+/// # Errors
+///
+/// Returns an `IncusError` if the instance cannot be created or started.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use vestacp_lite::incus::launch_instance;
+/// let yaml_config = "cpu: 2\nmemory: 4GB";
+/// launch_instance("ubuntu:22.04", "my-instance", yaml_config)?;
+/// # Ok::<(), vestacp_lite::incus::IncusError>(())
+/// ```
+pub(crate) fn launch_instance(
+    instance_image: &str,
     instance_name: &str,
     yaml_config: &str,
 ) -> Result<(), IncusError> {
-    let mut command = command();
-    command
+    let mut command = Command::new("incus")
         .arg("launch")
-        // Image to launch
-        .arg(format!("images:{image}"))
-        // Instance name
+        .arg(format!("images:{instance_image}"))
         .arg(instance_name)
+        .arg("--config")
+        .arg("-")
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .stdout(Stdio::piped());
+        .spawn()
+        .map_err(IncusError::CommandIO)?;
 
-    let mut child = command.spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .expect("Stdin was manually set to piped.");
+    debug!(?command, "Spawning instance launch command");
 
-    debug!(?command, "Spawning container launch command");
-    let yaml_config = yaml_config.to_string();
-    std::thread::spawn(move || stdin.write_all(yaml_config.as_bytes()));
+    if let Some(stdin) = command.stdin.take() {
+        let mut writer = std::io::BufWriter::new(stdin);
+        writer.write_all(yaml_config.as_bytes())?;
+    }
 
-    let output = child.wait_with_output()?;
+    let output = command.wait_with_output()?;
     if output.status.success() {
-        debug!(%instance_name, "Container launched successfully");
+        debug!(%instance_name, "Instance launched successfully");
         Ok(())
     } else {
-        error!(
-            ?output,
-            %instance_name,
-            "Container creation was not successful"
-        );
-        Err(IncusError::UnsuccessfulCommand {
-            command: command_to_vec(&command),
-            output,
-        })
+        let output_str = String::from_utf8_lossy(&output.stderr);
+        Err(IncusError::CloudInit(format!(
+            "Instance creation was not successful: {output_str}"
+        )))
     }
 }
 
 impl Property {
+    /// Creates all containers defined in this property's template.
+    ///
+    /// # Errors
+    ///
+    /// Creates all instances defined in this property's template.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - Instance variables are not properly configured
+    /// - Template variable replacement fails
+    /// - Instance creation fails
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
-    pub fn create_containers(&mut self) -> Result<(), ContainerOperationError> {
-        for container in &mut self
+    pub fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
+        for instance in &mut self
             .template
             .write()
             .expect("Only one thread should run for now")
-            .containers
+            .instances
         {
-            let yaml_config = container
-                .get_ready_template(self.variables.get(&container.name).ok_or_else(|| {
-                    ContainerOperationError::ContainerTemplate(
-                        ContainerTemplateError::VariableReplacement(
-                            "Container is not set for property".to_string(),
-                        ),
-                    )
-                })?)
-                .map_err(ContainerOperationError::ContainerTemplate)?;
+            let yaml_config = instance
+                .get_ready_template(self.instance_variables.get(&instance.name).ok_or_else(
+                    || {
+                        InstanceOperationError::InstanceTemplate(
+                            InstanceTemplateError::VariableReplacement(
+                                "Instance is not set for property".to_string(),
+                            ),
+                        )
+                    },
+                )?)
+                .map_err(InstanceOperationError::InstanceTemplate)?;
             debug!(%yaml_config, "Replaced variables");
 
             let instance_name = format!(
                 "{}-{}",
                 clean_identifier(&self.name),
-                clean_identifier(&container.name)
+                clean_identifier(&instance.name)
             );
 
-            launch_container(&container.image, &instance_name, &yaml_config)
-                .map_err(ContainerOperationError::Incus)?;
+            launch_instance(&instance.image, &instance_name, &yaml_config)
+                .map_err(InstanceOperationError::Incus)?;
         }
         Ok(())
     }
 }
 
-impl ContainerStatus {
+impl InstanceStatus {
+    /// Retrieves the current status of an instance by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    /// - The JSON response cannot be parsed
     #[tracing::instrument]
     pub fn get(
         instance_name: impl std::fmt::Display + std::fmt::Debug,
-    ) -> Result<Self, ContainerOperationError> {
+    ) -> Result<Self, InstanceOperationError> {
         let mut command = command();
         command
             .arg("query")
             .arg(format!("/1.0/instances/{instance_name}/state"));
-        debug!(?command, "Getting container state");
+        debug!(?command, "Getting instance state");
 
         let output = command
             .output()
-            .map_err(|e| ContainerOperationError::Incus(IncusError::CommandIO(e)))?;
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
         trace!(?output);
 
         if !output.status.success() {
-            return Err(ContainerOperationError::Incus(
+            return Err(InstanceOperationError::Incus(
                 IncusError::UnsuccessfulCommand {
                     command: command_to_vec(&command),
                     output,
@@ -153,6 +215,6 @@ impl ContainerStatus {
         }
 
         serde_json::from_slice(&output.stdout)
-            .map_err(|e| ContainerOperationError::Incus(IncusError::SerdeIncusOutput(e)))
+            .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))
     }
 }

@@ -2,6 +2,22 @@
 
 use std::process::Command;
 
+/// Converts a Command to a vector of strings for logging/debugging.
+///
+/// This helper function extracts the program name and arguments from a Command
+/// for use in error messages and logging.
+///
+/// # Examples
+///
+/// ```
+/// # use std::process::Command;
+/// # use vestacp_lite::util::command_to_vec;
+/// let mut cmd = Command::new("incus");
+/// cmd.arg("list").arg("--format=json");
+///
+/// let cmd_vec = command_to_vec(&cmd);
+/// assert_eq!(cmd_vec, vec!["incus", "list", "--format=json"]);
+/// ```
 pub(crate) fn command_to_vec(cmd: &Command) -> Vec<String> {
     let mut result = Vec::new();
     result.push(cmd.get_program().to_string_lossy().to_string());
@@ -9,7 +25,23 @@ pub(crate) fn command_to_vec(cmd: &Command) -> Vec<String> {
     result
 }
 
-/// A cursor to navigate through a list of items.
+/// A cursor for navigating through a list of items.
+///
+/// This utility provides a simple way to navigate forward and backward through
+/// a list while keeping track of the current position. It's commonly used in
+/// TUI applications for list selection.
+///
+/// # Examples
+///
+/// ```
+/// # use vestacp_lite::util::Cursor;
+/// let items = vec!["apple", "banana", "cherry"];
+/// let mut cursor = Cursor::new(items);
+///
+/// assert_eq!(cursor.current(), Some(&"apple"));
+/// assert_eq!(cursor.next(), Some(&"banana"));
+/// assert_eq!(cursor.previous(), Some(&"apple"));
+/// ```
 #[derive(Debug, Clone)]
 pub struct Cursor<T>
 where
@@ -17,7 +49,8 @@ where
 {
     /// The items to navigate through.
     pub items: Vec<T>,
-    pos: usize,
+    /// Current position in the list (0-indexed)
+    current_position: usize,
 }
 
 impl<T> Cursor<T>
@@ -25,46 +58,61 @@ where
     T: std::fmt::Debug,
 {
     /// Creates a new cursor with the given items.
+    ///
+    /// The cursor starts at position 0 (the first item).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use vestacp_lite::util::Cursor;
+    /// let cursor = Cursor::new(vec![1, 2, 3]);
+    /// assert_eq!(cursor.current(), Some(&1));
+    /// ```
     pub fn new<I>(items: I) -> Self
     where
         I: IntoIterator<Item = T>,
     {
         Self {
             items: items.into_iter().collect(),
-            pos: 0,
+            current_position: 0,
         }
     }
 
+    /// Returns the current item, or None if the list is empty.
     #[must_use]
     pub fn current(&self) -> Option<&T> {
-        self.items.get(self.pos)
+        self.items.get(self.current_position)
     }
 
+    /// Moves to the next item and returns it, or None if at the end.
     pub fn next(&mut self) -> Option<&T> {
-        if self.pos < self.items.len().saturating_sub(1) {
-            self.pos += 1;
+        if self.current_position < self.items.len().saturating_sub(1) {
+            self.current_position += 1;
             self.current()
         } else {
             None
         }
     }
 
+    /// Moves to the previous item and returns it, or None if at the beginning.
     pub fn previous(&mut self) -> Option<&T> {
-        if self.pos > 0 {
-            self.pos = self.pos.saturating_sub(1);
+        if self.current_position > 0 {
+            self.current_position = self.current_position.saturating_sub(1);
             self.current()
         } else {
             None
         }
     }
 
+    /// Returns the next item without moving the cursor, or None if at the end.
     #[must_use]
     pub fn peek_next(&self) -> Option<&T> {
-        self.items.get(self.pos + 1)
+        self.items.get(self.current_position + 1)
     }
 
+    /// Returns the previous item without moving the cursor, or None if at the beginning.
     #[must_use]
     pub fn peek_previous(&self) -> Option<&T> {
-        self.items.get(self.pos.wrapping_sub(1))
+        self.items.get(self.current_position.wrapping_sub(1))
     }
 }

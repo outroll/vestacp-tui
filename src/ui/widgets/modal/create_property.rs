@@ -12,8 +12,8 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::incus::ContainerOperationError;
-use crate::models::{ContainerTemplateError, Property, Template};
+use crate::incus::InstanceOperationError;
+use crate::models::{InstanceTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
 use crate::util::Cursor;
@@ -29,18 +29,18 @@ pub enum PropertyCreationError {
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
     #[error(transparent)]
-    ContainerTemplate(#[from] ContainerTemplateError),
+    InstanceTemplate(#[from] InstanceTemplateError),
     #[error(
-        "Port conflict: Port {port} is already used by property '{existing_property}' in container '{existing_container}' (variable '{existing_variable}')"
+        "Port conflict: Port {port} is already used by property '{existing_property}' in instance '{existing_instance}' (variable '{existing_variable}')"
     )]
     PortConflict {
         port: String,
         existing_property: String,
-        existing_container: String,
+        existing_instance: String,
         existing_variable: String,
     },
     #[error(transparent)]
-    ContainerOperation(#[from] ContainerOperationError),
+    ContainerOperation(#[from] InstanceOperationError),
 }
 
 #[derive(Debug, Clone)]
@@ -138,18 +138,18 @@ impl CreateProperty {
             .write()
             .expect("Only one thread should run for now");
         let mut property_vars = HashMap::new();
-        for container in &mut template_read.containers {
-            let container_vars = container.get_vars()?;
-            property_vars.insert(container.name.as_str(), container_vars);
+        for instance in &mut template_read.instances {
+            let instance_vars = instance.get_vars()?;
+            property_vars.insert(instance.name.as_str(), instance_vars);
         }
         let property = Property {
             name: self.input_name.value().to_string(),
             domain: self.input_domain.value().to_string(),
             template: template.clone(),
-            aliases: Property::parse_semi_separated(self.input_aliases.value()),
+            aliases: Property::parse_semi_separated(self.input_aliases.value()).collect(),
             custom_params: self.input_custom_params.value().to_string(),
             deployment_key: None,
-            variables: HashMap::new(), // Will be populated later in finish_create_property
+            instance_variables: HashMap::new(), // Will be populated later in finish_create_property
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.

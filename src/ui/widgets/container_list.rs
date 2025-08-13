@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, Paragraph, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::status::ContainerStatus;
+use crate::models::status::InstanceStatus;
 
 pub struct ContainerList {
     property: Option<Property>,
@@ -34,8 +34,8 @@ impl Widget for &mut ContainerList {
         };
 
         let result_to_list_item =
-            |(container_name, result): (String, Result<ContainerStatus, _>)| match result {
-                Err(e) => ListItem::new(Line::raw(format!("{container_name}: {e}")).red()),
+            |(instance_name, result): (String, Result<InstanceStatus, _>)| match result {
+                Err(e) => ListItem::new(Line::raw(format!("{instance_name}: {e}")).red()),
                 Ok(info) => {
                     let first_ipv4 = info
                         .network
@@ -76,7 +76,7 @@ impl Widget for &mut ContainerList {
                     };
 
                     Line::from_iter([
-                        Span::raw(container_name).bold(),
+                        Span::raw(instance_name).bold(),
                         " ".to_span(),
                         status,
                         " ".to_span(),
@@ -92,7 +92,7 @@ impl Widget for &mut ContainerList {
                 }
             };
 
-        let statuses = property.get_container_status();
+        let statuses = property.get_instance_status();
 
         if statuses.is_empty() {
             Paragraph::new("No instances found on property.")

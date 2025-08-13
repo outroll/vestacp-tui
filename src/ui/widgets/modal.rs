@@ -50,7 +50,7 @@ pub(crate) struct ModalStateAccess<'a> {
 /// however, does not implement [`Widget`] or [`StatefulWidget`], because
 /// it can't know which one to implement, as it depends on the Modal's state
 /// handling characteristic. Instead, a function is used to call the respective
-/// [`render`] methods.
+/// render methods.
 pub(crate) trait Modal: std::fmt::Debug {
     /// Handles an event for the modal widget.
     /// The event may modify the modal state, the app state or trigger some

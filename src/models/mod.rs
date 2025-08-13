@@ -3,30 +3,43 @@ use thiserror::Error;
 pub(crate) mod status;
 
 mod template;
-pub(crate) use template::{ContainerTemplateError, TEMPLATES, Template};
+pub(crate) use template::{InstanceTemplateError, TEMPLATES, Template};
 mod property;
 pub(crate) use property::Property;
 
+/// Error types for persistence operations.
+///
+/// This enum covers all the ways that saving or loading data can fail,
+/// including I/O errors, serialization errors, and format validation errors.
 #[derive(Debug, Error)]
 pub enum PersistencyError {
+    /// File system I/O error (file not found, permissions, etc.)
     #[error(transparent)]
     IO(#[from] std::io::Error),
+    /// JSON serialization/deserialization error
     #[error(transparent)]
     Serde(#[from] serde_json::Error),
+    /// Save file format validation error
     #[error("Error with save file format: {0}")]
     Format(String),
+    /// HTTP request error when downloading templates
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
 }
 
+/// Information about a deployment/release.
+///
+/// Deployments represent specific versions of a property that have been
+/// released or deployed. This tracks metadata like the commit hash and size.
 pub struct Deployment {
-    // Git historically uses SHA-1 hashes for commit IDs and object naming,
-    // which are 20 bytes in length. However, starting in recent years,
-    // Git has introduced optional support for SHA-256, which produces
-    // hashes of 32 bytes (256 bits). This transition is ongoing and
-    // not yet the default in most environments. Also, not storing String
-    // allows us to bypass UTF-8 encoding and decoding.
+    /// Git commit hash for this deployment.
+    ///
+    /// Git historically uses SHA-1 hashes (20 bytes) for commit IDs, but newer
+    /// versions support SHA-256 (32 bytes). Using `Vec<u8>` allows support for both
+    /// without UTF-8 encoding overhead.
     pub commit_hash: Vec<u8>,
-    pub timestamp: String, // TODO chrono
+    /// ISO 8601 timestamp of when this deployment was created
+    pub timestamp: String, // TODO: Replace with chrono::DateTime
+    /// Size of the deployment artifacts in bytes
     pub size_bytes: u128,
 }

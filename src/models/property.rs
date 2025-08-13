@@ -5,22 +5,30 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
-use crate::incus::{ContainerOperationError, clean_identifier};
-use crate::models::{PersistencyError, Template, status::ContainerStatus};
+use crate::incus::{InstanceOperationError, clean_identifier};
+use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
 
+/// A property represents a deployable service consisting of one or more instances. The main unit of management in vestacp-lite.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Property {
+    /// The unique name of the property
     pub name: String,
+    /// The unique domain associated with this property
     pub domain: String,
+    /// The template that defines the instances for this property
     #[serde(with = "serde_template_by_name")]
     pub template: Arc<RwLock<Template>>,
+    /// Alternative domain names for this property
     pub aliases: HashSet<String>,
+    /// Custom parameters for deployment
     pub custom_params: String,
+    /// Optional deployment key for CI/CD integration
     pub deployment_key: Option<String>,
+    /// Instance variables: Instance ID -> (Variable name -> Variable value)
     #[serde(serialize_with = "serialize_variables_with_secrets")]
-    pub variables: HashMap<String, HashMap<String, String>>, // Container ID -> Variable name -> Variable value
+    pub instance_variables: HashMap<String, HashMap<String, String>>,
 }
 
 mod serde_template_by_name {
@@ -62,17 +70,21 @@ mod serde_template_by_name {
 
 const PRIVATE_PLACEHOLDER: &str = "[private]";
 
+/// Sanitizes variables by replacing secret values with a placeholder for serialization.
+///
+/// Variables whose names start with "secret_" (case-insensitive) will have their
+/// values replaced with "[private]" to prevent secrets from being exposed in saved configurations.
 pub(super) fn serialize_variables_with_secrets<S>(
-    variables: &HashMap<String, HashMap<String, String>>,
+    instance_variables: &HashMap<String, HashMap<String, String>>,
     ser: S,
 ) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    let sanitized_variables: HashMap<&str, HashMap<&str, &str>> = variables
+    let sanitized_variables: HashMap<&str, HashMap<&str, &str>> = instance_variables
         .iter()
-        .map(|(container_id, container_vars)| {
-            let sanitized_vars: HashMap<&str, &str> = container_vars
+        .map(|(instance_id, instance_vars)| {
+            let sanitized_vars: HashMap<&str, &str> = instance_vars
                 .iter()
                 .map(|(var_name, var_value)| {
                     if var_name.to_lowercase().starts_with("secret_") {
@@ -82,7 +94,7 @@ where
                     }
                 })
                 .collect();
-            (container_id.as_str(), sanitized_vars)
+            (instance_id.as_str(), sanitized_vars)
         })
         .collect();
 
@@ -93,15 +105,30 @@ impl Property {
     pub const ALIASES_SEPARATOR: &str = ";";
     const SAVE_PATH: &str = "vestacp_properties.json";
 
-    pub fn parse_semi_separated(string: &str) -> HashSet<String> {
+    /// Parses a semicolon-separated string into a set of trimmed, non-empty strings.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use vestacp_lite::models::Property;
+    /// let aliases = Property::parse_semi_separated("www.example.com; api.example.com; ");
+    ///     .iter().map(|s| s.to_string()).collect();
+    /// assert_eq!(aliases, ["www.example.com", "api.example.com"].iter());
+    /// ```
+    pub fn parse_semi_separated(string: &str) -> impl Iterator<Item = String> {
         string
             .split_terminator(Self::ALIASES_SEPARATOR)
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(String::from)
-            .collect()
     }
 
+    /// Loads properties from the saved JSON file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the file cannot be read, parsed, or doesn't
+    /// contain the expected structure.
     pub fn load_properties() -> Result<Vec<Self>, PersistencyError> {
         let file_content = std::fs::read_to_string(Self::SAVE_PATH)?;
         let mut json: serde_json::Value = serde_json::from_str(&file_content)?;
@@ -113,24 +140,43 @@ impl Property {
         Ok(serde_json::from_value(props.take())?)
     }
 
-    pub fn get_container_status(
+    /// Gets the current status of all instances belonging to this property.
+    ///
+    /// Returns a map where keys are instance names and values are either the
+    /// instance status or an error if the status couldn't be retrieved.
+    pub fn get_instance_status(
         &self,
-    ) -> HashMap<String, Result<ContainerStatus, ContainerOperationError>> {
-        self.get_container_names()
+    ) -> HashMap<String, Result<InstanceStatus, InstanceOperationError>> {
+        self.get_instance_names()
             .into_iter()
-            .map(|c| (c.clone(), ContainerStatus::get(&c)))
+            .map(|c| (c.clone(), InstanceStatus::get(&c)))
             .collect()
     }
 
-    /// Get the actual container instance names (e.g., "property-name-container-id")
-    pub fn get_container_names(&self) -> Vec<String> {
+    /// Gets the actual instance names (e.g., "property-name-instance-id").
+    ///
+    /// Instance names are formed by combining the cleaned property name with the
+    /// cleaned instance ID from the template.
+    ///
+    /// # Examples
+    ///
+    /// For a property named "My Web App" with instance IDs "web" and "db":
+    /// - "My-Web-App-web"
+    /// - "My-Web-App-db"
+    pub fn get_instance_names(&self) -> Vec<String> {
         let clean_name = clean_identifier(&self.name);
-        self.variables
+        self.instance_variables
             .keys()
-            .map(|container_id| format!("{clean_name}-{}", clean_identifier(container_id)))
+            .map(|instance_id| format!("{clean_name}-{}", clean_identifier(instance_id)))
             .collect()
     }
 
+    /// Saves a list of properties to the JSON file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the properties cannot be serialized or
+    /// the file cannot be written.
     pub fn save_properties(properties: &[Self]) -> Result<(), PersistencyError> {
         let mut obj = serde_json::Map::new();
         obj.insert("properties".to_string(), serde_json::to_value(properties)?);
@@ -139,71 +185,107 @@ impl Property {
         Ok(())
     }
 
+    /// Finalizes the creation of a property by validating port conflicts and creating instances.
+    ///
+    /// This method performs the following steps:
+    /// 1. Checks for port conflicts with existing properties
+    /// 2. Updates variables from the template
+    /// 3. Creates the instances
+    /// 4. Adds the property to the list and saves to disk
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PropertyCreationError` if port conflicts are detected or instance
+    /// creation fails.
     pub fn finish_create_property(
         mut self,
-        list: &mut PropertyList,
+        property_list: &mut PropertyList,
     ) -> Result<(), PropertyCreationError> {
         // Check for port conflicts before creating the property
-        if let Err(err) = self.check_port_conflicts(list) {
+        if let Err(err) = self.check_port_conflicts(property_list) {
             tracing::error!(?err, "Port conflict detected while creating property.");
             return Err(err);
         }
 
-        self.update_variables_from_template();
+        self.update_instance_variables_from_template();
 
-        // Create container and capture output
-        self.create_containers()?;
+        // Create instance and capture output
+        self.create_instances()?;
 
-        list.push(self);
+        property_list.push(self);
         // Save property to projects.json
-        Property::save_properties(list).map_err(ContainerOperationError::PersistencyError)?;
+        Property::save_properties(property_list)
+            .map_err(InstanceOperationError::PersistencyError)?;
         Ok(())
     }
 
-    fn update_variables_from_template(&mut self) {
-        for container in &mut self
+    /// Updates instance variables based on the template definition.
+    ///
+    /// This ensures that all instances defined in the template have corresponding
+    /// variable maps in the property, using existing values or creating empty maps.
+    fn update_instance_variables_from_template(&mut self) {
+        for instance in &mut self
             .template
             .write()
             .expect("Only one thread should run for now")
-            .containers
+            .instances
         {
-            let container_vars = self
-                .variables
-                .get(&container.name)
+            let instance_vars = self
+                .instance_variables
+                .get(&instance.name)
                 .cloned()
                 .unwrap_or_default();
-            debug!(%container.name, ?container_vars);
-            self.variables
-                .insert(container.name.to_string(), container_vars);
+            debug!(%instance.name, ?instance_vars);
+            self.instance_variables
+                .insert(instance.name.to_string(), instance_vars);
         }
     }
 
-    /// Check for port conflicts in the given variables against all existing properties
+    /// Checks for port conflicts between this property and existing properties.
+    ///
+    /// This method scans all variables ending with "_port" (case-insensitive) across
+    /// all instances in all properties to detect conflicts.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PropertyCreationError::PortConflict` if a port is already in use
+    /// by another property.
+    ///
+    /// # Examples
+    ///
+    /// Port conflicts are detected when two properties try to use the same port:
+    /// - Property A: instance "web" has variable `listen_port` = "80"
+    /// - Property B: instance "server" has variable `http_port` = "80"
+    ///
+    /// This would result in a port conflict error.
     fn check_port_conflicts(
         &self,
         existing_properties: &[Property],
     ) -> Result<(), PropertyCreationError> {
-        let mut ports = HashMap::new();
+        let mut used_ports = HashMap::new();
 
-        for (property_name, property_vars) in existing_properties
+        for (property_name, property_instance_vars) in existing_properties
             .iter()
-            .map(|p| (&p.name, &p.variables))
-            .chain([(&self.name, &self.variables)])
+            .map(|p| (&p.name, &p.instance_variables))
+            .chain([(&self.name, &self.instance_variables)])
         {
-            for (container_name, container_vars) in property_vars {
-                for (var_name, var_value) in container_vars
+            for (instance_name, instance_vars) in property_instance_vars {
+                for (var_name, port_value) in instance_vars
                     .iter()
                     .filter(|(name, _)| name.to_lowercase().ends_with("_port"))
                 {
-                    if let Some((var_name, container_name, property_name)) =
-                        ports.insert(var_value, (var_name, container_name, property_name))
+                    if let Some((
+                        existing_var_name,
+                        existing_instance_name,
+                        existing_property_name,
+                    )) = used_ports.insert(port_value, (var_name, instance_name, property_name))
                     {
                         // A port conflict was found
                         return Err(PropertyCreationError::PortConflict {
-                            port: var_value.clone(),
-                            existing_property: property_name.to_string(),
-                            existing_container: container_name.to_string(),
-                            existing_variable: var_name.to_string(),
+                            port: port_value.clone(),
+                            existing_property: existing_property_name.to_string(),
+                            existing_instance: existing_instance_name.to_string(),
+                            existing_variable: existing_var_name.to_string(),
                         });
                     }
                 }
@@ -237,13 +319,13 @@ mod tests {
 
     fn create_test_property(
         name: &str,
-        variables: HashMap<String, HashMap<String, String>>,
+        instance_variables: HashMap<String, HashMap<String, String>>,
     ) -> Property {
         // Create a dummy template for testing
         let template = Arc::new(RwLock::new(Template {
             name: "test".to_string(),
             description: "Test template".to_string(),
-            containers: vec![],
+            instances: vec![],
         }));
 
         Property {
@@ -253,41 +335,41 @@ mod tests {
             aliases: HashSet::new(),
             custom_params: String::new(),
             deployment_key: None,
-            variables,
+            instance_variables,
         }
     }
 
     #[test]
     fn test_port_conflict_detection() {
         // Create existing property with port 80
-        let mut existing_vars = HashMap::new();
-        let mut container_vars = HashMap::new();
-        container_vars.insert("listen_port".to_string(), "80".to_string());
-        existing_vars.insert("web".to_string(), container_vars);
+        let mut existing_instance_vars = HashMap::new();
+        let mut web_instance_vars = HashMap::new();
+        web_instance_vars.insert("listen_port".to_string(), "80".to_string());
+        existing_instance_vars.insert("web".to_string(), web_instance_vars);
 
-        let existing_property = create_test_property("existing", existing_vars);
+        let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port 80
-        let mut new_vars = HashMap::new();
-        let mut new_container_vars = HashMap::new();
-        new_container_vars.insert("http_port".to_string(), "80".to_string());
-        new_vars.insert("server".to_string(), new_container_vars);
+        let mut new_instance_vars = HashMap::new();
+        let mut server_instance_vars = HashMap::new();
+        server_instance_vars.insert("http_port".to_string(), "80".to_string());
+        new_instance_vars.insert("server".to_string(), server_instance_vars);
 
-        let new_property = create_test_property("new_property", new_vars);
+        let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
         assert!(result.is_err());
         if let Err(PropertyCreationError::PortConflict {
             port,
             existing_property,
-            existing_container,
+            existing_instance,
             existing_variable,
         }) = result
         {
             assert_eq!(port, "80");
             assert_eq!(existing_property, "existing");
-            assert_eq!(existing_container, "web");
+            assert_eq!(existing_instance, "web");
             assert_eq!(existing_variable, "listen_port");
         } else {
             panic!("Expected PortConflict error");
@@ -297,21 +379,21 @@ mod tests {
     #[test]
     fn test_no_port_conflict() {
         // Create existing property with port 80
-        let mut existing_vars = HashMap::new();
-        let mut container_vars = HashMap::new();
-        container_vars.insert("listen_port".to_string(), "80".to_string());
-        existing_vars.insert("web".to_string(), container_vars);
+        let mut existing_instance_vars = HashMap::new();
+        let mut web_instance_vars = HashMap::new();
+        web_instance_vars.insert("listen_port".to_string(), "80".to_string());
+        existing_instance_vars.insert("web".to_string(), web_instance_vars);
 
-        let existing_property = create_test_property("existing", existing_vars);
+        let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with different port 8080
-        let mut new_vars = HashMap::new();
-        let mut new_container_vars = HashMap::new();
-        new_container_vars.insert("http_port".to_string(), "8080".to_string());
-        new_vars.insert("server".to_string(), new_container_vars);
+        let mut new_instance_vars = HashMap::new();
+        let mut server_instance_vars = HashMap::new();
+        server_instance_vars.insert("http_port".to_string(), "8080".to_string());
+        new_instance_vars.insert("server".to_string(), server_instance_vars);
 
-        let new_property = create_test_property("new_property", new_vars);
+        let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
         assert!(result.is_ok());
@@ -320,44 +402,44 @@ mod tests {
     #[test]
     fn test_case_insensitive_port_detection() {
         // Create existing property with port 80 using uppercase PORT
-        let mut existing_vars = HashMap::new();
-        let mut container_vars = HashMap::new();
-        container_vars.insert("HTTP_PORT".to_string(), "80".to_string());
-        existing_vars.insert("web".to_string(), container_vars);
+        let mut existing_instance_vars = HashMap::new();
+        let mut web_instance_vars = HashMap::new();
+        web_instance_vars.insert("HTTP_PORT".to_string(), "80".to_string());
+        existing_instance_vars.insert("web".to_string(), web_instance_vars);
 
-        let existing_property = create_test_property("existing", existing_vars);
+        let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port using lowercase port
-        let mut new_vars = HashMap::new();
-        let mut new_container_vars = HashMap::new();
-        new_container_vars.insert("listen_port".to_string(), "80".to_string());
-        new_vars.insert("server".to_string(), new_container_vars);
+        let mut new_instance_vars = HashMap::new();
+        let mut server_instance_vars = HashMap::new();
+        server_instance_vars.insert("listen_port".to_string(), "80".to_string());
+        new_instance_vars.insert("server".to_string(), server_instance_vars);
 
-        let new_property = create_test_property("new_property", new_vars);
+        let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
         assert!(result.is_err());
     }
 
     #[test]
-    fn test_case_insensitive_inconsistent_port_detection() {
-        // Create existing property with port 80 using uppercase PORT
-        let mut existing_vars = HashMap::new();
-        let mut container_vars = HashMap::new();
-        container_vars.insert("HTTP_PorT".to_string(), "80".to_string());
-        existing_vars.insert("web".to_string(), container_vars);
+    fn test_case_insensitive_mixed_case_port_detection() {
+        // Create existing property with port 80 using mixed case PORT
+        let mut existing_instance_vars = HashMap::new();
+        let mut web_instance_vars = HashMap::new();
+        web_instance_vars.insert("HTTP_PorT".to_string(), "80".to_string());
+        existing_instance_vars.insert("web".to_string(), web_instance_vars);
 
-        let existing_property = create_test_property("existing", existing_vars);
+        let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
-        // Try to create new property with same port using lowercase port
-        let mut new_vars = HashMap::new();
-        let mut new_container_vars = HashMap::new();
-        new_container_vars.insert("listen_poRt".to_string(), "80".to_string());
-        new_vars.insert("server".to_string(), new_container_vars);
+        // Try to create new property with same port using different mixed case
+        let mut new_instance_vars = HashMap::new();
+        let mut server_instance_vars = HashMap::new();
+        server_instance_vars.insert("listen_poRt".to_string(), "80".to_string());
+        new_instance_vars.insert("server".to_string(), server_instance_vars);
 
-        let new_property = create_test_property("new_property", new_vars);
+        let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
         assert!(result.is_err());
@@ -366,16 +448,16 @@ mod tests {
     #[test]
     fn test_secret_variable_serialization() {
         // Create a property with both regular and secret variables
-        let mut vars = HashMap::new();
-        let mut container_vars = HashMap::new();
-        container_vars.insert("regular_var".to_string(), "regular_value".to_string());
-        container_vars.insert("secret_password".to_string(), "very_secret".to_string());
-        container_vars.insert("SECRET_TOKEN".to_string(), "another_secret".to_string());
-        container_vars.insert("Secret_Key".to_string(), "mixed_case_secret".to_string());
-        container_vars.insert("not_secret_port".to_string(), "8080".to_string());
-        vars.insert("web".to_string(), container_vars);
+        let mut instance_vars = HashMap::new();
+        let mut web_instance_vars = HashMap::new();
+        web_instance_vars.insert("regular_var".to_string(), "regular_value".to_string());
+        web_instance_vars.insert("secret_password".to_string(), "very_secret".to_string());
+        web_instance_vars.insert("SECRET_TOKEN".to_string(), "another_secret".to_string());
+        web_instance_vars.insert("Secret_Key".to_string(), "mixed_case_secret".to_string());
+        web_instance_vars.insert("not_secret_port".to_string(), "8080".to_string());
+        instance_vars.insert("web".to_string(), web_instance_vars);
 
-        let property = create_test_property("test_secrets", vars);
+        let property = create_test_property("test_secrets", instance_vars);
 
         // Serialize the property
         let serialized = serde_json::to_string(&property).expect("Failed to serialize property");

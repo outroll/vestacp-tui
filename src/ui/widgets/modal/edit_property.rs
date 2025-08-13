@@ -162,7 +162,8 @@ impl Modal for EditProperty {
             (KeyCode::Enter, Some(EDIT_BUTTON_CELL)) => {
                 self.property.name = self.input_name.value().to_string();
                 self.property.domain = self.input_domain.value().to_string();
-                self.property.aliases = Property::parse_semi_separated(self.input_aliases.value());
+                self.property.aliases =
+                    Property::parse_semi_separated(self.input_aliases.value()).collect();
                 let Some(selected) = state.properties.selected_mut() else {
                     error!(
                         "No property selected for editing. State got corrupted. This is a bug, please report it on https://github.com/outroll/vestacp-lite."
