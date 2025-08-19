@@ -21,6 +21,7 @@ impl Widget for &Help {
             ("d", "Delete Property"),
             ("e", "Edit Property Name"),
             ("k", "Get Deployment Key"),
+            ("b", "Backup all containers of property"),
             ("q", "Quit the application"),
             ("Up/Down", "Navigate"),
             ("Enter", "Select/Confirm"),

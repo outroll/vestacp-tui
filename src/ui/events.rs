@@ -122,6 +122,11 @@ impl State {
                         )));
                     }
                 }
+                KeyCode::Char('b') => {
+                    if let Some(property) = self.properties.selected_mut() {
+                        property.start_backup();
+                    }
+                }
                 _ => {}
             }
         }

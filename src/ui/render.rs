@@ -135,8 +135,13 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         .title("Containers");
     f.render_widget(&containers_block, containers_area);
     let containers_area = containers_block.inner(containers_area);
+    let backup_status = state
+        .properties
+        .selected()
+        .map(|property| &property.backup_status);
     f.render_widget(
-        &mut ContainerList::new(state.properties.selected().cloned()),
+        &mut ContainerList::new(state.properties.selected().cloned())
+            .with_backup_status(backup_status.cloned()),
         containers_area,
     );
 

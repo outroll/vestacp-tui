@@ -1,10 +1,12 @@
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 
+use serde::Deserialize;
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
 use crate::models::status::InstanceStatus;
+use crate::models::backup::{InstanceBackup, CreateBackupRequest};
 use crate::models::{InstanceTemplateError, PersistencyError, Property};
 use crate::util::command_to_vec;
 
@@ -217,5 +219,102 @@ impl InstanceStatus {
 
         serde_json::from_slice(&output.stdout)
             .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))
+    }
+}
+
+/// Backup-related operations for instances.
+impl InstanceBackup {
+    /// Retrieves all backups for a specific instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    /// - The JSON response cannot be parsed
+    #[tracing::instrument]
+    #[allow(dead_code)] // Will be used for showing last backup in the future
+    pub(crate) fn list_backups(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+    ) -> Result<Vec<Self>, InstanceOperationError> {
+        let mut command = command();
+        command
+            .arg("query")
+            .arg(format!("/1.0/instances/{instance_name}/backups?recursion=1"));
+        debug!(?command, "Getting instance backups");
+
+        let output = command
+            .output()
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+        trace!(?output);
+
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ));
+        }
+
+        #[derive(Deserialize)]
+        struct Response {
+            metadata: Vec<InstanceBackup>,
+        }
+
+        let response: Response = serde_json::from_slice(&output.stdout)
+            .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))?;
+
+        Ok(response.metadata)
+    }
+
+    /// Creates a new backup for the specified instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    /// - The backup request cannot be serialized
+    #[tracing::instrument]
+    pub(crate) fn create_backup(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        backup_request: &CreateBackupRequest,
+    ) -> Result<(), InstanceOperationError> {
+        let mut command = command();
+        command
+            .arg("query")
+            .arg("-X")
+            .arg("POST")
+            .arg(format!("/1.0/instances/{instance_name}/backups"))
+            .arg("-d")
+            .arg("-");
+
+        debug!(?command, ?backup_request, "Creating instance backup");
+
+        let mut child = command
+            .spawn()
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        // Write the backup request as JSON to stdin
+        if let Some(stdin) = child.stdin.take() {
+            let mut writer = std::io::BufWriter::new(stdin);
+            serde_json::to_writer(&mut writer, backup_request)
+                .map_err(|e| InstanceOperationError::Incus(IncusError::Serde(e)))?;
+        }
+
+        let output = child
+            .wait_with_output()
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        if output.status.success() {
+            debug!(%instance_name, backup_name = %backup_request.name, "Backup created successfully");
+            Ok(())
+        } else {
+            Err(InstanceOperationError::Incus(IncusError::UnsuccessfulCommand {
+                command: command_to_vec(&command),
+                output,
+            }))
+        }
     }
 }

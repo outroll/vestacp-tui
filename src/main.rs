@@ -2,12 +2,7 @@
 
 use std::fs::File;
 
-mod incus;
-mod models;
-mod ui;
-pub(crate) mod util;
-
-use ui::State;
+use vestacp_lite::ui::State;
 
 fn init_logging() -> std::io::Result<()> {
     use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
@@ -34,32 +29,6 @@ fn init_logging() -> std::io::Result<()> {
         .init();
     Ok(())
 }
-
-/// Similar to the `std::dbg!` macro, but generates `tracing` events rather
-/// than printing to standard output.
-///
-/// By default, the verbosity level for the generated events is `DEBUG`, but
-/// this can be customized.
-#[macro_export]
-macro_rules! dbg {
-     (target: $target:expr, level: $level:expr, $ex:expr) => {
-         match $ex {
-             value => {
-                 tracing::event!(target: $target, $level, ?value, stringify!($ex));
-                 value
-             }
-         }
-     };
-     (level: $level:expr, $ex:expr) => {
-         dbg!(target: module_path!(), level: $level, $ex)
-     };
-     (target: $target:expr, $ex:expr) => {
-         dbg!(target: $target, level: tracing::Level::DEBUG, $ex)
-     };
-     ($ex:expr) => {
-         dbg!(level: tracing::Level::DEBUG, $ex)
-     };
- }
 
 fn main() -> Result<(), std::io::Error> {
     init_logging()?;

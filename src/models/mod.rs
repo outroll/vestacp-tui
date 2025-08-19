@@ -1,5 +1,6 @@
 use thiserror::Error;
 
+pub(crate) mod backup;
 pub(crate) mod status;
 
 mod template;

@@ -4,15 +4,25 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, Paragraph, Widget, Wrap};
 
 use crate::models::Property;
+use crate::models::backup::{BackupStatus, PropertyBackupStatus};
 use crate::models::status::InstanceStatus;
 
 pub struct ContainerList {
     property: Option<Property>,
+    backup_status: Option<PropertyBackupStatus>,
 }
 
 impl ContainerList {
     pub fn new(property: Option<Property>) -> Self {
-        Self { property }
+        Self {
+            property,
+            backup_status: None,
+        }
+    }
+
+    pub fn with_backup_status(mut self, backup_status: Option<PropertyBackupStatus>) -> Self {
+        self.backup_status = backup_status;
+        self
     }
 }
 
@@ -75,6 +85,23 @@ impl Widget for &mut ContainerList {
                         "no 'root' disk found".to_span().dim()
                     };
 
+                    // Add backup status indicator
+                    let backup_indicator = if let Some(backup_status) = &self.backup_status {
+                        match backup_status.instance_backups.get(&instance_name) {
+                            Some(BackupStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
+                            Some(BackupStatus::Failed { .. }) => " [LAST BACKUP FAILED]".to_span().red(),
+                            Some(BackupStatus::Idle {
+                                last_backup: Some(_),
+                            }) => " [BACKED UP]".to_span().green(),
+                            Some(BackupStatus::Idle { last_backup: None }) => {
+                                " [NO BACKUP]".to_span().dim()
+                            }
+                            None => " [NO BACKUP]".to_span().dim(),
+                        }
+                    } else {
+                        "".to_span()
+                    };
+
                     Line::from_iter([
                         Span::raw(instance_name).bold(),
                         " ".to_span(),
@@ -87,6 +114,7 @@ impl Widget for &mut ContainerList {
                         ram,
                         " ".to_span(),
                         disk,
+                        backup_indicator,
                     ])
                     .into()
                 }

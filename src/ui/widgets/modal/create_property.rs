@@ -13,6 +13,7 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::incus::InstanceOperationError;
+use crate::models::backup::PropertyBackupStatus;
 use crate::models::{InstanceTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
@@ -150,6 +151,7 @@ impl CreateProperty {
             custom_params: self.input_custom_params.value().to_string(),
             deployment_key: None,
             instance_variables: HashMap::new(), // Will be populated later in finish_create_property
+            backup_status: PropertyBackupStatus::default(),
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.
