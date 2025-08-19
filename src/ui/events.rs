@@ -5,8 +5,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, poll};
 use tracing::warn;
 
 use crate::models::TEMPLATES;
-use crate::ui::State;
-use crate::ui::state::Focus;
+use crate::ui::state::{Focus, State};
 use crate::ui::widgets::modal::{
     CreateProperty, DeleteProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SmallScreen,

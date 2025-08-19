@@ -5,8 +5,8 @@ use serde::Deserialize;
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
+use crate::models::backup::{CreateBackupRequest, InstanceBackup};
 use crate::models::status::InstanceStatus;
-use crate::models::backup::{InstanceBackup, CreateBackupRequest};
 use crate::models::{InstanceTemplateError, PersistencyError, Property};
 use crate::util::command_to_vec;
 
@@ -238,9 +238,9 @@ impl InstanceBackup {
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
     ) -> Result<Vec<Self>, InstanceOperationError> {
         let mut command = command();
-        command
-            .arg("query")
-            .arg(format!("/1.0/instances/{instance_name}/backups?recursion=1"));
+        command.arg("query").arg(format!(
+            "/1.0/instances/{instance_name}/backups?recursion=1"
+        ));
         debug!(?command, "Getting instance backups");
 
         let output = command
@@ -311,10 +311,12 @@ impl InstanceBackup {
             debug!(%instance_name, backup_name = %backup_request.name, "Backup created successfully");
             Ok(())
         } else {
-            Err(InstanceOperationError::Incus(IncusError::UnsuccessfulCommand {
-                command: command_to_vec(&command),
-                output,
-            }))
+            Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ))
         }
     }
 }

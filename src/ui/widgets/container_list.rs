@@ -89,7 +89,9 @@ impl Widget for &mut ContainerList {
                     let backup_indicator = if let Some(backup_status) = &self.backup_status {
                         match backup_status.instance_backups.get(&instance_name) {
                             Some(BackupStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
-                            Some(BackupStatus::Failed { .. }) => " [LAST BACKUP FAILED]".to_span().red(),
+                            Some(BackupStatus::Failed { .. }) => {
+                                " [LAST BACKUP FAILED]".to_span().red()
+                            }
                             Some(BackupStatus::Idle {
                                 last_backup: Some(_),
                             }) => " [BACKED UP]".to_span().green(),

@@ -14,10 +14,9 @@ pub(crate) enum Focus {
     Modal(Box<dyn Modal>),
 }
 
-
 /// Application state.
 #[derive(Debug, Default)]
-pub struct State {
+pub(crate) struct State {
     /// Which part of the UI is currently focused.
     pub(crate) focus: Focus,
     /// List of properties (containers) managed by the app.
@@ -33,7 +32,7 @@ pub struct State {
 }
 
 impl State {
-    pub fn load() -> Result<Self, PersistencyError> {
+    pub(crate) fn load() -> Result<Self, PersistencyError> {
         let properties = Property::load_properties()?;
         Ok(Self {
             properties: PropertyList::new(properties),
@@ -41,20 +40,12 @@ impl State {
         })
     }
 
-    pub fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+    pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
         while !self.exit {
             terminal.draw(|frame| self.draw(frame))?;
             self.handle_events(Duration::from_millis(1000))?;
         }
 
         Ok(())
-    }
-
-    /// Starts backup operations for all instances of a property.
-    pub(crate) fn start_property_backup(&mut self, property: &Property) {
-        // Find the property in the list and start backup
-        if let Some(selected_property) = self.properties.selected_mut() {
-            selected_property.start_backup();
-        }
     }
 }

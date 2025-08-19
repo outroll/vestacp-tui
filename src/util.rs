@@ -85,6 +85,7 @@ where
     }
 
     /// Moves to the next item and returns it, or None if at the end.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<&T> {
         if self.current_position < self.items.len().saturating_sub(1) {
             self.current_position += 1;

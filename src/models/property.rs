@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
-use std::sync::{Arc, RwLock};
 use std::sync::mpsc;
+use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
@@ -222,7 +222,9 @@ impl Property {
     }
 
     /// Starts backup operations for all instances of this property.
-    pub fn start_backup(&mut self) -> mpsc::Receiver<(String, Result<(), crate::incus::InstanceOperationError>)> {
+    pub fn start_backup(
+        &mut self,
+    ) -> mpsc::Receiver<(String, Result<(), crate::incus::InstanceOperationError>)> {
         use crate::models::backup::{BackupStatus, CreateBackupRequest, InstanceBackup};
         use std::thread;
 
@@ -249,7 +251,7 @@ impl Property {
                 let backup_request = CreateBackupRequest::new(backup_name);
 
                 let result = InstanceBackup::create_backup(&instance_name, &backup_request);
-                
+
                 match &result {
                     Ok(()) => {
                         tracing::info!(%instance_name, "Backup completed successfully");
@@ -258,10 +260,12 @@ impl Property {
                         tracing::error!(%instance_name, error = %e, "Backup failed");
                     }
                 }
-                
+
                 // Send result back to main thread
                 if tx.send((instance_name, result)).is_err() {
-                    tracing::warn!("Failed to send backup result to main thread - receiver may have been dropped");
+                    tracing::warn!(
+                        "Failed to send backup result to main thread - receiver may have been dropped"
+                    );
                     break;
                 }
             }

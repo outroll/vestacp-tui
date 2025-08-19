@@ -7,10 +7,6 @@ edition = "2024"
 name = "vestacp-lite"
 path = "src/main.rs"
 
-[lib]
-name = "vestacp_lite"
-path = "src/lib.rs"
-
 [dependencies]
 ratatui = { version = "0.29", features = ["unstable-widget-ref"] }
 serde = { version = "1.0", features = ["derive"] }

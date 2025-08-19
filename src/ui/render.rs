@@ -4,8 +4,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
 use crate::models::Deployment;
-use crate::ui::State;
-use crate::ui::state::Focus;
+use crate::ui::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
 use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
 
