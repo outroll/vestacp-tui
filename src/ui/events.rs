@@ -123,7 +123,8 @@ impl State {
                 }
                 KeyCode::Char('b') => {
                     if let Some(property) = self.properties.selected_mut() {
-                        property.start_backup();
+                        // Already logged by tracing::instrument
+                        let _ = property.start_snapshot();
                     }
                 }
                 _ => {}

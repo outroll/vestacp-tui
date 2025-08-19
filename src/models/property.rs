@@ -1,13 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
-use std::sync::mpsc;
 use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
 use crate::incus::{InstanceOperationError, clean_identifier};
-use crate::models::backup::PropertyBackupStatus;
+use crate::models::snapshot::{
+    SnapshotStatus, CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus,
+};
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
@@ -31,8 +33,8 @@ pub struct Property {
     /// Instance variables: Instance ID -> (Variable name -> Variable value)
     #[serde(serialize_with = "serialize_variables_with_secrets")]
     pub instance_variables: HashMap<String, HashMap<String, String>>,
-    /// Backup status for this property's instances
-    pub backup_status: PropertyBackupStatus,
+    /// Snapshot status for this property's instances
+    pub snapshot_status: PropertySnapshotStatus,
 }
 
 mod serde_template_by_name {
@@ -221,57 +223,30 @@ impl Property {
         Ok(())
     }
 
-    /// Starts backup operations for all instances of this property.
-    pub fn start_backup(
-        &mut self,
-    ) -> mpsc::Receiver<(String, Result<(), crate::incus::InstanceOperationError>)> {
-        use crate::models::backup::{BackupStatus, CreateBackupRequest, InstanceBackup};
-        use std::thread;
-
+    /// Starts snapshot operations for all instances of this property.
+    #[tracing::instrument(err)]
+    pub fn start_snapshot(&mut self) -> Result<(), InstanceOperationError> {
         let instance_names = self.get_instance_names();
-        let (tx, rx) = mpsc::channel();
 
-        // Initialize backup status for all instances
+        // Initialize snapshot status for all instances
         for instance_name in &instance_names {
-            self.backup_status
-                .instance_backups
-                .insert(instance_name.clone(), BackupStatus::InProgress);
+            self.snapshot_status
+                .instance_snapshots
+                .insert(instance_name.clone(), SnapshotStatus::InProgress);
         }
 
-        // Start backup operations in a background thread
-        thread::spawn(move || {
-            use std::time::{SystemTime, UNIX_EPOCH};
+        // Fine to start snapshot like this because we will ask incus to not block
+        for instance_name in instance_names {
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
+            let snapshot_request = CreateSnapshotRequest::new(snapshot_name);
 
-            for instance_name in instance_names {
-                let timestamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let backup_name = format!("backup-{timestamp}");
-                let backup_request = CreateBackupRequest::new(backup_name);
-
-                let result = InstanceBackup::create_backup(&instance_name, &backup_request);
-
-                match &result {
-                    Ok(()) => {
-                        tracing::info!(%instance_name, "Backup completed successfully");
-                    }
-                    Err(e) => {
-                        tracing::error!(%instance_name, error = %e, "Backup failed");
-                    }
-                }
-
-                // Send result back to main thread
-                if tx.send((instance_name, result)).is_err() {
-                    tracing::warn!(
-                        "Failed to send backup result to main thread - receiver may have been dropped"
-                    );
-                    break;
-                }
-            }
-        });
-
-        rx
+            InstanceSnapshot::create_snapshot(&instance_name, &snapshot_request)?;
+        }
+        Ok(())
     }
 
     /// Updates instance variables based on the template definition.
@@ -393,7 +368,7 @@ mod tests {
             custom_params: String::new(),
             deployment_key: None,
             instance_variables,
-            backup_status: PropertyBackupStatus::default(),
+            snapshot_status: PropertySnapshotStatus::default(),
         }
     }
 

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
-use crate::models::backup::{CreateBackupRequest, InstanceBackup};
+use crate::models::snapshot::{CreateSnapshotRequest, InstanceSnapshot};
 use crate::models::status::InstanceStatus;
 use crate::models::{InstanceTemplateError, PersistencyError, Property};
 use crate::util::command_to_vec;
@@ -19,6 +19,9 @@ pub enum InstanceOperationError {
     /// Error from Incus/LXC command execution
     #[error(transparent)]
     Incus(#[from] IncusError),
+    /// Error Serilizing or Deserializing JSON, for communicatin with Incus
+    #[error(transparent)]
+    Serde(#[from] serde_json::Error),
     /// HTTP request error (e.g., when downloading templates)
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
@@ -113,8 +116,6 @@ pub(crate) fn launch_instance(
         .arg("launch")
         .arg(format!("images:{instance_image}"))
         .arg(instance_name)
-        .arg("--config")
-        .arg("-")
         .spawn()?;
 
     debug!(?command, "Spawning instance launch command");
@@ -201,7 +202,7 @@ impl InstanceStatus {
         command
             .arg("query")
             .arg(format!("/1.0/instances/{instance_name}/state"));
-        debug!(?command, "Getting instance state");
+        trace!(?command, "Getting instance state");
 
         let output = command
             .output()
@@ -222,9 +223,9 @@ impl InstanceStatus {
     }
 }
 
-/// Backup-related operations for instances.
-impl InstanceBackup {
-    /// Retrieves all backups for a specific instance.
+/// Snapshot-related operations for instances.
+impl InstanceSnapshot {
+    /// Retrieves all snapshots for a specific instance.
     ///
     /// # Errors
     ///
@@ -233,15 +234,15 @@ impl InstanceBackup {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument]
-    #[allow(dead_code)] // Will be used for showing last backup in the future
-    pub(crate) fn list_backups(
+    #[allow(dead_code)] // Will be used for showing last snapshot in the future
+    pub(crate) fn list_snapshots(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
     ) -> Result<Vec<Self>, InstanceOperationError> {
         let mut command = command();
         command.arg("query").arg(format!(
-            "/1.0/instances/{instance_name}/backups?recursion=1"
+            "/1.0/instances/{instance_name}/snapshots?recursion=1"
         ));
-        debug!(?command, "Getting instance backups");
+        debug!(?command, "Getting instance snapshots");
 
         let output = command
             .output()
@@ -259,7 +260,7 @@ impl InstanceBackup {
 
         #[derive(Deserialize)]
         struct Response {
-            metadata: Vec<InstanceBackup>,
+            metadata: Vec<InstanceSnapshot>,
         }
 
         let response: Response = serde_json::from_slice(&output.stdout)
@@ -268,38 +269,36 @@ impl InstanceBackup {
         Ok(response.metadata)
     }
 
-    /// Creates a new backup for the specified instance.
+    /// Creates a new snapshot for the specified instance.
     ///
     /// # Errors
     ///
     /// Returns an `InstanceOperationError` if:
     /// - The instance doesn't exist
     /// - Incus command execution fails
-    /// - The backup request cannot be serialized
+    /// - The snapshot request cannot be serialized
     #[tracing::instrument]
-    pub(crate) fn create_backup(
+    pub(crate) fn create_snapshot(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
-        backup_request: &CreateBackupRequest,
+        snapshot_request: &CreateSnapshotRequest,
     ) -> Result<(), InstanceOperationError> {
         let mut command = command();
         command
-            .arg("query")
-            .arg("-X")
-            .arg("POST")
-            .arg(format!("/1.0/instances/{instance_name}/backups"))
-            .arg("-d")
-            .arg("-");
+            .args(["query", "--request", "POST"])
+            .arg(format!("/1.0/instances/{instance_name}/snapshots"))
+            .arg("--data")
+            .arg(serde_json::to_string(snapshot_request)?);
 
-        debug!(?command, ?backup_request, "Creating instance backup");
+        debug!(?command, ?snapshot_request, "Creating instance snapshot");
 
         let mut child = command
             .spawn()
             .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
 
-        // Write the backup request as JSON to stdin
+        // Write the snapshot request as JSON to stdin
         if let Some(stdin) = child.stdin.take() {
             let mut writer = std::io::BufWriter::new(stdin);
-            serde_json::to_writer(&mut writer, backup_request)
+            serde_json::to_writer(&mut writer, snapshot_request)
                 .map_err(|e| InstanceOperationError::Incus(IncusError::Serde(e)))?;
         }
 
@@ -308,7 +307,7 @@ impl InstanceBackup {
             .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
 
         if output.status.success() {
-            debug!(%instance_name, backup_name = %backup_request.name, "Backup created successfully");
+            debug!(%instance_name, snapshot_name = %snapshot_request.name, "Snapshot created successfully");
             Ok(())
         } else {
             Err(InstanceOperationError::Incus(

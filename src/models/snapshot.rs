@@ -1,0 +1,108 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Represents a snapshot operation for an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct InstanceSnapshot {
+    /// When the snapshot was created
+    pub created_at: String,
+    /// When the snapshot expires (gets auto-deleted)
+    pub expires_at: Option<String>,
+    /// Whether the snapshot only contains the instance (without snapshots)
+    pub instance_only: bool,
+    /// Snapshot name
+    pub name: String,
+    /// Whether the snapshot uses optimized storage format
+    pub optimized_storage: bool,
+    /// Size of the snapshot in bytes
+    pub size: u64,
+}
+
+/// Request structure for creating a new snapshot.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct CreateSnapshotRequest {
+    /// Snapshot name
+    pub name: String,
+    /// What compression algorithm to use
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression_algorithm: Option<String>,
+    /// When the snapshot expires (gets auto-deleted)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    /// Whether to ignore snapshots
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance_only: Option<bool>,
+    /// Whether to use a pool-optimized binary format
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub optimized_storage: Option<bool>,
+}
+
+impl CreateSnapshotRequest {
+    /// Creates a simple snapshot request with just a name.
+    pub(crate) fn new(name: String) -> Self {
+        Self {
+            name,
+            compression_algorithm: Some("gzip".to_string()),
+            expires_at: None,
+            instance_only: Some(true), // Only snapshot the instance, not snapshots
+            optimized_storage: Some(true),
+        }
+    }
+}
+
+/// Status of snapshot operations for a property.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PropertySnapshotStatus {
+    /// Map of instance name to snapshot status
+    pub instance_snapshots: HashMap<String, SnapshotStatus>,
+}
+
+/// Status of a snapshot operation for a single instance.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SnapshotStatus {
+    /// No snapshot operation is currently running
+    Idle {
+        /// The most recent successful snapshot, if any
+        last_snapshot: Option<InstanceSnapshot>,
+    },
+    /// Snapshot operation is in progress
+    InProgress,
+    /// Snapshot operation failed
+    Failed {
+        /// Error message
+        error: String,
+        /// The most recent successful snapshot, if any (before the failed one)
+        last_snapshot: Option<InstanceSnapshot>,
+    },
+}
+
+impl Default for SnapshotStatus {
+    fn default() -> Self {
+        Self::Idle {
+            last_snapshot: None,
+        }
+    }
+}
+
+impl SnapshotStatus {
+    /// Returns the last successful snapshot, if any.
+    pub fn last_snapshot(&self) -> Option<&InstanceSnapshot> {
+        match self {
+            Self::Idle { last_snapshot } | Self::Failed { last_snapshot, .. } => {
+                last_snapshot.as_ref()
+            }
+            Self::InProgress => None,
+        }
+    }
+
+    /// Returns true if a snapshot operation is currently in progress.
+    pub fn is_in_progress(&self) -> bool {
+        matches!(self, Self::InProgress)
+    }
+
+    /// Returns true if the last snapshot operation failed.
+    pub fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed { .. })
+    }
+}
