@@ -10,7 +10,7 @@ use crate::models::PersistencyError;
 
 /// Regex for matching template variables with named groups
 static NAMED_VARS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\{\{\s*(?<name>.+?)\s*\|\s*default\('(?<default>[^']*)'\)\s*\}\}")
+    Regex::new(r"(\{\{\s*(?<name>.+?)\s*(\|\s*default\('(?<default>[^']*)'\))?\s*\}\})")
         .expect("Named template variable regex should be valid")
 });
 
@@ -57,6 +57,7 @@ pub struct Template {
     /// A human-readable description of what this template provides
     pub description: String,
     /// The list of instances that make up this template
+    #[serde(rename = "containers")]
     pub instances: Vec<InstanceTemplate>,
 }
 
@@ -144,7 +145,7 @@ impl InstanceTemplate {
     ///
     /// Returns an `InstanceTemplateError` if downloading fails, regex compilation fails,
     /// or variable replacement encounters errors.
-    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
+    #[tracing::instrument(level = tracing::Level::DEBUG, err, skip(self))]
     pub fn get_ready_template(
         &mut self,
         template_vars: &HashMap<String, String>,
@@ -285,10 +286,12 @@ impl InstanceTemplate {
         let mut last_match = 0;
         for caps in re.captures_iter(text_content) {
             let m = caps.get(0).unwrap();
+            tracing::trace!(?m, "Found line match");
             new.push_str(&text_content[last_match..m.start()]);
             new.push_str(&replacement(&caps)?);
             last_match = m.end();
         }
+        tracing::trace!("Done matching");
         new.push_str(&text_content[last_match..]);
         Ok(new)
     }
