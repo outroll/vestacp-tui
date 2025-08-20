@@ -1,28 +1,131 @@
-use itertools::Itertools as _;
-use ratatui::style::Stylize as _;
+use itertools::Itertools;
+use ratatui::crossterm::event::{Event, KeyCode};
+use ratatui::prelude::*;
 use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
-use ratatui::widgets::{List, ListItem, Paragraph, Widget, Wrap};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::snapshot::{PropertySnapshotStatus, SnapshotStatus};
+use crate::models::snapshot::SnapshotStatus;
 use crate::models::status::InstanceStatus;
 
+#[derive(Debug, Default, Clone)]
 pub struct ContainerList {
     property: Option<Property>,
-    snapshot_status: Option<PropertySnapshotStatus>,
+    pub state: ListState,
 }
 
 impl ContainerList {
     pub fn new(property: Option<Property>) -> Self {
         Self {
             property,
-            snapshot_status: None,
+            state: ListState::default(),
         }
     }
 
-    pub fn with_snapshot_status(mut self, snapshot_status: Option<PropertySnapshotStatus>) -> Self {
-        self.snapshot_status = snapshot_status;
+    pub fn with_first_selected(mut self) -> Self {
+        if let Some(prop) = &self.property
+            && !prop.instance_variables.is_empty()
+        {
+            self.state.select_first();
+        }
         self
+    }
+
+    pub fn selected_index(&self) -> Option<usize> {
+        self.state.selected()
+    }
+
+    pub fn selected_container_name(&self) -> Option<String> {
+        if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
+            property.get_instance_name_by_index(index)
+        } else {
+            None
+        }
+    }
+
+    pub fn handle_event(&mut self, event: &Event) {
+        if let Event::Key(key) = event
+            && let Some(ref property) = self.property
+        {
+            let container_count = property.instance_variables.len();
+            match (key.code, self.state.selected()) {
+                (KeyCode::Up, Some(_)) => self.state.select_previous(),
+                (KeyCode::Down, Some(current)) if current < container_count - 1 => {
+                    self.state.select_next();
+                }
+                _ => {}
+            }
+        }
+    }
+
+
+    // Precision is not needed since we are only human-friendly values.
+    #[allow(clippy::cast_precision_loss)]
+    fn display_parts<'a>(
+        property: Option<&Property>,
+        instance_name: &str,
+        info: InstanceStatus,
+    ) -> impl Iterator<Item = Span<'a>> {
+        let first_ipv4 = info
+            .network
+            .into_iter()
+            .flat_map(|(_name, iface)| iface.addresses)
+            .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
+            .map(|addr| addr.address);
+
+        let mut status = Span::raw(format!("[{}]", info.status));
+        if info.status == "Running" {
+            status = status.green();
+        } else if info.status == "Stopped" {
+            status = status.red();
+        } else {
+            status = status.yellow();
+        }
+
+        let ipv4 = match first_ipv4 {
+            Some(ip) => Span::raw(ip),
+            None => "no ipv4 addr found".to_span().dim(),
+        };
+
+        let cpu = Span::raw(format!("{:.2}s", info.cpu.usage as f64 / 1_000_000_000.0));
+        let ram = Span::raw(format!(
+            "{:.1}MB",
+            info.memory.usage as f64 / 1024.0 / 1024.0
+        ));
+
+        let root = info.disk.get("root");
+
+        let disk = if let Some(root) = root {
+            Span::raw(format!(
+                "{:.2}GB",
+                root.usage as f64 / 1024.0 / 1024.0 / 1024.0
+            ))
+        } else {
+            "no 'root' disk found".to_span().dim()
+        };
+
+        // Add snapshot status indicator
+        let snapshot_indicator = if let Some(property) = property {
+            match property
+                .snapshot_status
+                .instance_snapshots
+                .get(instance_name)
+            {
+                Some(SnapshotStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
+                Some(SnapshotStatus::Failed { .. }) => " [LAST SNAPSHOT FAILED]".to_span().red(),
+                Some(SnapshotStatus::Idle {
+                    last_snapshot: Some(_),
+                }) => " [BACKED UP]".to_span().green(),
+                Some(SnapshotStatus::Idle {
+                    last_snapshot: None,
+                })
+                | None => " [NO SNAPSHOT]".to_span().dim(),
+            }
+        } else {
+            "".to_span()
+        };
+
+        [status, ipv4, cpu, ram, disk, snapshot_indicator].into_iter()
     }
 }
 
@@ -47,78 +150,14 @@ impl Widget for &mut ContainerList {
             |(instance_name, result): (String, Result<InstanceStatus, _>)| match result {
                 Err(e) => ListItem::new(Line::raw(format!("{instance_name}: {e}")).red()),
                 Ok(info) => {
-                    let first_ipv4 = info
-                        .network
-                        .into_iter()
-                        .flat_map(|(_name, iface)| iface.addresses)
-                        .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
-                        .map(|addr| addr.address);
-
-                    let mut status = Span::raw(format!("[{}]", info.status));
-                    if info.status == "Running" {
-                        status = status.green();
-                    } else if info.status == "Stopped" {
-                        status = status.red();
-                    } else {
-                        status = status.yellow();
-                    }
-
-                    let ipv4 = match first_ipv4 {
-                        Some(ip) => Span::raw(ip),
-                        None => "no ipv4 addr found".to_span().dim(),
-                    };
-
-                    let cpu = Span::raw(format!("{:.2}s", info.cpu.usage as f64 / 1_000_000_000.0));
-                    let ram = Span::raw(format!(
-                        "{:.1}MB",
-                        info.memory.usage as f64 / 1024.0 / 1024.0
+                    let line = Line::from_iter(Itertools::intersperse(
+                        std::iter::once(Span::raw(instance_name.to_string()).bold()).chain(
+                            ContainerList::display_parts(self.property.as_ref(), &instance_name, info),
+                        ),
+                        " ".to_span(),
                     ));
 
-                    let root = info.disk.get("root");
-
-                    let disk = if let Some(root) = root {
-                        Span::raw(format!(
-                            "{:.2}GB",
-                            root.usage as f64 / 1024.0 / 1024.0 / 1024.0
-                        ))
-                    } else {
-                        "no 'root' disk found".to_span().dim()
-                    };
-
-                    // Add snapshot status indicator
-                    let snapshot_indicator = if let Some(snapshot_status) = &self.snapshot_status {
-                        match snapshot_status.instance_snapshots.get(&instance_name) {
-                            Some(SnapshotStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
-                            Some(SnapshotStatus::Failed { .. }) => {
-                                " [LAST SNAPSHOT FAILED]".to_span().red()
-                            }
-                            Some(SnapshotStatus::Idle {
-                                last_snapshot: Some(_),
-                            }) => " [BACKED UP]".to_span().green(),
-                            Some(SnapshotStatus::Idle {
-                                last_snapshot: None,
-                            })
-                            | None => " [NO SNAPSHOT]".to_span().dim(),
-                        }
-                    } else {
-                        "".to_span()
-                    };
-
-                    Line::from_iter([
-                        Span::raw(instance_name).bold(),
-                        " ".to_span(),
-                        status,
-                        " ".to_span(),
-                        ipv4,
-                        " ".to_span(),
-                        cpu,
-                        " ".to_span(),
-                        ram,
-                        " ".to_span(),
-                        disk,
-                        snapshot_indicator,
-                    ])
-                    .into()
+                    ListItem::new(line)
                 }
             };
 
@@ -130,13 +169,20 @@ impl Widget for &mut ContainerList {
                 .wrap(Wrap { trim: true })
                 .render(area, buf);
         } else {
-            List::from_iter(
-                statuses
-                    .into_iter()
-                    .sorted_unstable_by(|a, b| a.0.cmp(&b.0))
-                    .map(result_to_list_item),
-            )
-            .render(area, buf);
+            let list_items: Vec<ListItem> = statuses
+                .into_iter()
+                .sorted_unstable_by(|a, b| a.0.cmp(&b.0))
+                .map(result_to_list_item)
+                .collect();
+
+            StatefulWidget::render(
+                List::new(list_items)
+                    .highlight_symbol(">")
+                    .highlight_style(Style::default().black().on_yellow().bold()),
+                area,
+                buf,
+                &mut self.state,
+            );
         }
     }
 }

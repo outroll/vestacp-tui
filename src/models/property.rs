@@ -145,12 +145,12 @@ impl Property {
             ));
         };
         let mut properties: Vec<Self> = serde_json::from_value(props.take())?;
-        
+
         // Refresh snapshot status for all properties
         for property in &mut properties {
             property.refresh_snapshot_status();
         }
-        
+
         Ok(properties)
     }
 
@@ -183,6 +183,16 @@ impl Property {
             .keys()
             .map(|instance_id| format!("{clean_name}-{}", clean_identifier(instance_id)))
             .collect()
+    }
+
+    /// Gets the instance name for a specific container index.
+    /// Returns None if the index is out of bounds.
+    pub fn get_instance_name_by_index(&self, index: usize) -> Option<String> {
+        let clean_name = clean_identifier(&self.name);
+        self.instance_variables
+            .keys()
+            .nth(index)
+            .map(|instance_id| format!("{clean_name}-{}", clean_identifier(instance_id)))
     }
 
     /// Saves a list of properties to the JSON file.
@@ -455,10 +465,10 @@ impl Property {
     }
 
     /// Refreshes the snapshot status by loading existing snapshots from Incus.
-    /// This should be called when loading properties to populate the last_snapshot field.
+    /// This should be called when loading properties to populate the `last_snapshot` field.
     pub fn refresh_snapshot_status(&mut self) {
         let instance_names = self.get_instance_names();
-        
+
         for instance_name in instance_names {
             // Try to get the most recent snapshot for this instance
             match InstanceSnapshot::list_snapshots(&instance_name) {
@@ -466,12 +476,14 @@ impl Property {
                     // Sort snapshots by creation date and get the most recent one
                     snapshots.sort_by(|a, b| b.created_at.cmp(&a.created_at));
                     let last_snapshot = snapshots.into_iter().next();
-                    
+
                     self.snapshot_status.instance_snapshots.insert(
                         instance_name.clone(),
-                        SnapshotStatus::Idle { last_snapshot: last_snapshot.clone() },
+                        SnapshotStatus::Idle {
+                            last_snapshot: last_snapshot.clone(),
+                        },
                     );
-                    
+
                     tracing::debug!(%instance_name, ?last_snapshot, "Refreshed snapshot status");
                 }
                 Err(e) => {
@@ -479,7 +491,9 @@ impl Property {
                     // Set to idle with no snapshot if we can't load them
                     self.snapshot_status.instance_snapshots.insert(
                         instance_name,
-                        SnapshotStatus::Idle { last_snapshot: None },
+                        SnapshotStatus::Idle {
+                            last_snapshot: None,
+                        },
                     );
                 }
             }

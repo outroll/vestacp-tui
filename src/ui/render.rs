@@ -44,34 +44,27 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
     // Place the logo on the left in its own box, and the menu to the right
     // spanning the rest of the width
 
-    let menu = if !state.properties.is_empty()
-        && state
-            .properties
-            .selected()
-            .is_some_and(|p| !p.instance_variables.is_empty())
-    {
-        Menu {
+    let menu = match &state.focus {
+        Focus::Containers(_containerlist) => Menu {
             title: "Container Menu",
             content: &[
-                (&[KeyCode::Char('r')], "Restart"),
-                (&[KeyCode::Char('s')], "Stop"),
-                (&[KeyCode::Char('t')], "Start"),
                 (&[KeyCode::Tab], "Back to Properties"),
                 (&[KeyCode::Char('q')], "Quit"),
-                (&[KeyCode::Char('b')], "Run Command"),
+                (&[KeyCode::Char('R')], "Restore Snapshot"),
             ],
-        }
-    } else {
-        Menu {
+        },
+        _ => Menu {
             title: "Menu",
             content: &[
                 (&[KeyCode::Char('h')], "Help"),
                 (&[KeyCode::Char('a')], "Add Property"),
                 (&[KeyCode::Char('d')], "Delete Property"),
                 (&[KeyCode::Char('e')], "Edit Property"),
+                (&[KeyCode::Enter], "Focus Containers"),
+                (&[KeyCode::Char('b')], "Backup Property"),
                 (&[KeyCode::Char('q')], "Quit"),
             ],
-        }
+        },
     };
 
     let [logo_area, menu_area] = Layout::horizontal([
@@ -134,15 +127,12 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         .title("Containers");
     f.render_widget(&containers_block, containers_area);
     let containers_area = containers_block.inner(containers_area);
-    let snapshot_status = state
-        .properties
-        .selected()
-        .map(|property| &property.snapshot_status);
-    f.render_widget(
+    let container_widget = if let Focus::Containers(containerlist) = &mut state.focus {
+        containerlist.as_mut()
+    } else {
         &mut ContainerList::new(state.properties.selected().cloned())
-            .with_snapshot_status(snapshot_status.cloned()),
-        containers_area,
-    );
+    };
+    f.render_widget(container_widget, containers_area);
 
     render_deployments(f, deployments_area);
 }

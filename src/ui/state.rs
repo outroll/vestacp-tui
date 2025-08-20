@@ -3,14 +3,14 @@ use std::time::Duration;
 use ratatui::DefaultTerminal;
 
 use crate::models::{PersistencyError, Property};
-use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
+use crate::ui::widgets::{ContainerList, PropertyList};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
     #[default]
     Properties,
-    Containers,
+    Containers(Box<ContainerList>),
     Modal(Box<dyn Modal>),
 }
 

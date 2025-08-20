@@ -6,6 +6,7 @@ use tracing::warn;
 
 use crate::models::TEMPLATES;
 use crate::ui::state::{Focus, State};
+use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
     CreateProperty, DeleteProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SmallScreen,
@@ -48,29 +49,36 @@ impl State {
                 return Ok(());
             }
 
-            if let Focus::Modal(modal) = &mut self.focus {
-                let action = match modal.handle_event(&event, &mut modal_state) {
-                    Ok(action) => action,
-                    Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
-                        return Ok(());
+            match &mut self.focus {
+                Focus::Modal(modal) => {
+                    let action = match modal.handle_event(&event, &mut modal_state) {
+                        Ok(action) => action,
+                        Err(err) => {
+                            self.error_message = Some(ErrorMessage(err));
+                            return Ok(());
+                        }
+                    };
+                    match action {
+                        ModalAction::None => {}
+                        ModalAction::Close => {
+                            self.focus = Focus::default();
+                        }
+                        ModalAction::TransitionTo(new_focus) => {
+                            self.focus = new_focus;
+                        }
                     }
-                };
-                match action {
-                    ModalAction::None => {}
-                    ModalAction::Close => {
-                        self.focus = Focus::default();
-                    }
-                    ModalAction::TransitionTo(new_focus) => {
-                        self.focus = new_focus;
-                    }
+                    return Ok(());
                 }
-                // A modal is open, so any other event is ignored.
-                return Ok(());
+                Focus::Properties => {
+                    self.properties.handle_event(&event);
+                }
+                Focus::Containers(containerlist) => {
+                    containerlist.handle_event(&event);
+                }
             }
 
-            self.properties.handle_event(&event);
             self.handle_global_events(&event);
+
             Ok(())
         }
     }
@@ -82,13 +90,24 @@ impl State {
                     self.exit = true;
                 }
                 KeyCode::Tab | KeyCode::BackTab => {
-                    match (&self.focus, self.properties.selected().is_some()) {
-                        (Focus::Properties, true) => self.focus = Focus::Containers,
-                        (Focus::Containers, _) => self.focus = Focus::Properties,
+                    match (&self.focus, self.properties.selected()) {
+                        (Focus::Properties, property) => {
+                            self.focus = Focus::Containers(Box::new(
+                                ContainerList::new(property.cloned()).with_first_selected(),
+                            ));
+                        }
+                        (Focus::Containers(_containerlist), _) => self.focus = Focus::Properties,
                         _ => {}
                     }
                 }
-                KeyCode::Enter => self.focus = Focus::Containers,
+                KeyCode::Enter => {
+                    if let (Focus::Properties, property) = (&self.focus, self.properties.selected())
+                    {
+                        self.focus = Focus::Containers(Box::new(
+                            ContainerList::new(property.cloned()).with_first_selected(),
+                        ));
+                    }
+                }
                 KeyCode::Char('a') => {
                     self.focus = Focus::Modal(Box::new(CreateProperty::new(
                         // Iters and Arcs are cheap clone. Use the key only to

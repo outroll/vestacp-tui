@@ -47,8 +47,17 @@ impl PropertyList {
     pub fn selected(&self) -> Option<&Property> {
         self.state.selected().map(|i| &self.list[i])
     }
+
     pub fn selected_mut(&mut self) -> Option<&mut Property> {
         self.state.selected().map(|i| &mut self.list[i])
+    }
+
+    pub fn selected_index(&self) -> Option<usize> {
+        self.state.selected()
+    }
+
+    pub fn get(&self, index: usize) -> Option<&Property> {
+        self.list.get(index)
     }
 
     #[tracing::instrument(level = tracing::Level::TRACE)]
@@ -85,7 +94,7 @@ impl Widget for &mut PropertyList {
                 List::from_iter(self.list.iter().map(ToString::to_string))
                     .highlight_symbol(">")
                     .highlight_spacing(HighlightSpacing::Always)
-                    .highlight_style(Style::default().yellow().bold()),
+                    .highlight_style(Style::default().black().on_yellow().bold()),
                 area,
                 buf,
                 &mut self.state,
