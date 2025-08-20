@@ -62,6 +62,7 @@ impl State {
     fn check_snapshot_completion(&mut self) {
         for property in &mut self.properties.list {
             property.check_snapshot_completion();
+            property.check_restore_completion();
         }
     }
 }

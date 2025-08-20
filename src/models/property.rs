@@ -6,9 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
-use crate::incus::{InstanceOperationError, clean_identifier};
+use crate::incus::{IncusError, InstanceOperationError, clean_identifier};
 use crate::models::snapshot::{
-    CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus, SnapshotStatus,
+    CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus, RestoreStatus, SnapshotStatus,
 };
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
@@ -380,6 +380,157 @@ impl Property {
                             .remove(&instance_name);
 
                         tracing::error!(%instance_name, error = ?e, "Error checking snapshot completion");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Starts a restore operation for a specific instance using its most recent snapshot.
+    #[tracing::instrument(err)]
+    pub fn start_restore(&mut self, instance_name: &str) -> Result<(), InstanceOperationError> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        // Check if there's a recent snapshot to restore from
+        let snapshot = match self.snapshot_status.instance_snapshots.get(instance_name) {
+            Some(
+                SnapshotStatus::Idle {
+                    last_snapshot: Some(snapshot),
+                }
+                | SnapshotStatus::Failed {
+                    last_snapshot: Some(snapshot),
+                    ..
+                },
+            ) => snapshot.clone(),
+            _ => {
+                return Err(InstanceOperationError::Incus(
+                    IncusError::NoAvailableSnapshot(
+                        "No recent snapshot found to restore".to_string(),
+                    ),
+                ));
+            }
+        };
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        // Set restore status to in progress
+        self.snapshot_status.instance_restores.insert(
+            instance_name.to_string(),
+            RestoreStatus::InProgress {
+                snapshot_name: snapshot.name.clone(),
+            },
+        );
+
+        // Track restore timestamp for timeout checking
+        self.snapshot_status
+            .restore_timestamps
+            .insert(instance_name.to_string(), timestamp);
+
+        // Start the restore operation
+        InstanceSnapshot::restore_snapshot_async(instance_name, &snapshot.name)?;
+
+        tracing::info!(%instance_name, snapshot_name = %snapshot.name, "Started restore operation");
+        Ok(())
+    }
+
+    /// Checks and updates the status of pending restore operations.
+    /// This should be called periodically to update the UI with restore completion status.
+    pub fn check_restore_completion(&mut self) {
+        let restoring_instances: Vec<String> = self
+            .snapshot_status
+            .instance_restores
+            .iter()
+            .filter_map(|(name, status)| {
+                if status.is_in_progress() {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        for instance_name in restoring_instances {
+            let creation_timestamp = self
+                .snapshot_status
+                .restore_timestamps
+                .get(&instance_name)
+                .copied();
+
+            if let Some(creation_timestamp) = creation_timestamp {
+                // Check if the instance is back to a normal state (restore might be complete)
+                match InstanceStatus::get(&instance_name) {
+                    Ok(status) => {
+                        // If the instance is running or stopped (not in some weird state),
+                        // consider the restore complete
+                        if status.status == "Running" || status.status == "Stopped" {
+                            self.snapshot_status
+                                .instance_restores
+                                .insert(instance_name.clone(), RestoreStatus::Idle);
+
+                            // Remove from tracking
+                            self.snapshot_status
+                                .restore_timestamps
+                                .remove(&instance_name);
+
+                            tracing::info!(%instance_name, "Restore completed successfully");
+                        } else {
+                            // Check for timeout (10 minutes)
+                            let current_time = SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0);
+
+                            if current_time - creation_timestamp > 600 {
+                                let snapshot_name = self
+                                    .snapshot_status
+                                    .instance_restores
+                                    .get(&instance_name)
+                                    .and_then(|status| status.snapshot_name())
+                                    .unwrap_or("unknown")
+                                    .to_string();
+
+                                self.snapshot_status.instance_restores.insert(
+                                    instance_name.clone(),
+                                    RestoreStatus::Failed {
+                                        error: "Restore operation timed out".to_string(),
+                                        snapshot_name,
+                                    },
+                                );
+
+                                self.snapshot_status
+                                    .restore_timestamps
+                                    .remove(&instance_name);
+
+                                tracing::warn!(%instance_name, "Restore operation timed out");
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        // Error checking instance status, mark restore as failed
+                        let snapshot_name = self
+                            .snapshot_status
+                            .instance_restores
+                            .get(&instance_name)
+                            .and_then(|status| status.snapshot_name())
+                            .unwrap_or("unknown")
+                            .to_string();
+
+                        self.snapshot_status.instance_restores.insert(
+                            instance_name.clone(),
+                            RestoreStatus::Failed {
+                                error: format!("Error checking restore status: {e}"),
+                                snapshot_name,
+                            },
+                        );
+
+                        self.snapshot_status
+                            .restore_timestamps
+                            .remove(&instance_name);
+
+                        tracing::error!(%instance_name, error = ?e, "Error checking restore completion");
                     }
                 }
             }

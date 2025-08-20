@@ -146,6 +146,19 @@ impl State {
                         let _ = property.start_snapshot();
                     }
                 }
+                KeyCode::Char('R') => {
+                    // Restore snapshot - only works when a container is selected
+                    if let Focus::Containers(containerlist) = &self.focus 
+                        && let Some(container_name) = containerlist.selected_container_name()
+                        && let Some(property) = self.properties.selected_mut()
+                    {
+                        if let Err(e) = property.start_restore(&container_name) {
+                            self.error_message = Some(ErrorMessage(format!("Failed to start restore: {e}").into()));
+                        } else {
+                            tracing::info!(%container_name, "Restore operation started");
+                        }
+                    }
+                }
                 _ => {}
             }
         }

@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::snapshot::SnapshotStatus;
+use crate::models::snapshot::{RestoreStatus, SnapshotStatus};
 use crate::models::status::InstanceStatus;
 
 #[derive(Debug, Default, Clone)]
@@ -58,6 +58,31 @@ impl ContainerList {
         }
     }
 
+    /// Returns the selected container name and whether it has a restore operation available
+    #[allow(clippy::match_like_matches_macro)]
+    pub fn can_restore(&self) -> bool {
+        if let Some(container_name) = self.selected_container_name()
+            && let Some(property) = &self.property
+        {
+            // Check if there's a snapshot available for restore
+            matches!(
+                property
+                    .snapshot_status
+                    .instance_snapshots
+                    .get(&container_name),
+                Some(
+                    SnapshotStatus::Idle {
+                        last_snapshot: Some(_),
+                    } | SnapshotStatus::Failed {
+                        last_snapshot: Some(_),
+                        ..
+                    },
+                )
+            )
+        } else {
+            false
+        }
+    }
 
     // Precision is not needed since we are only human-friendly values.
     #[allow(clippy::cast_precision_loss)]
@@ -104,28 +129,47 @@ impl ContainerList {
             "no 'root' disk found".to_span().dim()
         };
 
-        // Add snapshot status indicator
-        let snapshot_indicator = if let Some(property) = property {
+        // Add snapshot and restore status indicators
+        let status_indicator = if let Some(property) = property {
+            // Check restore status first (higher priority)
             match property
                 .snapshot_status
-                .instance_snapshots
+                .instance_restores
                 .get(instance_name)
             {
-                Some(SnapshotStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
-                Some(SnapshotStatus::Failed { .. }) => " [LAST SNAPSHOT FAILED]".to_span().red(),
-                Some(SnapshotStatus::Idle {
-                    last_snapshot: Some(_),
-                }) => " [BACKED UP]".to_span().green(),
-                Some(SnapshotStatus::Idle {
-                    last_snapshot: None,
-                })
-                | None => " [NO SNAPSHOT]".to_span().dim(),
+                Some(RestoreStatus::InProgress { snapshot_name }) => {
+                    Span::raw(format!(" [RESTORING {snapshot_name}]")).cyan()
+                }
+                Some(RestoreStatus::Failed {
+                    error,
+                    snapshot_name,
+                }) => Span::raw(format!(" [RESTORE FAILED: {snapshot_name} - {error}]")).red(),
+                _ => {
+                    // No restore in progress, check snapshot status
+                    match property
+                        .snapshot_status
+                        .instance_snapshots
+                        .get(instance_name)
+                    {
+                        Some(SnapshotStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
+                        Some(SnapshotStatus::Failed { .. }) => {
+                            " [LAST SNAPSHOT FAILED]".to_span().red()
+                        }
+                        Some(SnapshotStatus::Idle {
+                            last_snapshot: Some(_),
+                        }) => " [BACKED UP]".to_span().green(),
+                        Some(SnapshotStatus::Idle {
+                            last_snapshot: None,
+                        })
+                        | None => " [NO SNAPSHOT]".to_span().dim(),
+                    }
+                }
             }
         } else {
             "".to_span()
         };
 
-        [status, ipv4, cpu, ram, disk, snapshot_indicator].into_iter()
+        [status, ipv4, cpu, ram, disk, status_indicator].into_iter()
     }
 }
 
@@ -152,7 +196,11 @@ impl Widget for &mut ContainerList {
                 Ok(info) => {
                     let line = Line::from_iter(Itertools::intersperse(
                         std::iter::once(Span::raw(instance_name.to_string()).bold()).chain(
-                            ContainerList::display_parts(self.property.as_ref(), &instance_name, info),
+                            ContainerList::display_parts(
+                                self.property.as_ref(),
+                                &instance_name,
+                                info,
+                            ),
                         ),
                         " ".to_span(),
                     ));

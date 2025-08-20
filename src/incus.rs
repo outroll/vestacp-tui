@@ -37,6 +37,9 @@ pub enum InstanceOperationError {
 /// These errors represent failures at the container runtime level.
 #[derive(Debug, Error)]
 pub enum IncusError {
+    /// No available snapshot
+    #[error("No available snapshot for instance: {0}")]
+    NoAvailableSnapshot(String),
     /// Cloud-init configuration error
     #[error("Error in cloud-settings: {0}")]
     CloudInit(String),
@@ -316,6 +319,54 @@ impl InstanceSnapshot {
 
         if output.status.success() {
             debug!(%instance_name, snapshot_name = %snapshot_request.name, "Snapshot operation started successfully");
+            Ok(())
+        } else {
+            Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ))
+        }
+    }
+
+    /// Restores an instance from a snapshot asynchronously.
+    ///
+    /// This method starts the restore operation and returns immediately.
+    /// The restore happens in the background and can be monitored by checking
+    /// the instance status.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - The snapshot doesn't exist
+    /// - Incus command execution fails
+    #[tracing::instrument]
+    pub(crate) fn restore_snapshot_async(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        snapshot_name: impl std::fmt::Display + std::fmt::Debug,
+    ) -> Result<(), InstanceOperationError> {
+        let mut command = command();
+        command
+            .args(["query", "--request", "POST"])
+            .arg(format!("/1.0/instances/{instance_name}"))
+            .arg("--data")
+            .arg(format!(r#"{{"restore": "{snapshot_name}"}}"#));
+
+        debug!(
+            ?command,
+            %instance_name,
+            %snapshot_name,
+            "Starting async instance restore"
+        );
+
+        let output = command
+            .output()
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        if output.status.success() {
+            debug!(%instance_name, %snapshot_name, "Restore operation started successfully");
             Ok(())
         } else {
             Err(InstanceOperationError::Incus(

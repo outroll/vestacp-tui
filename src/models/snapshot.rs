@@ -58,6 +58,11 @@ pub struct PropertySnapshotStatus {
     /// Map of instance name to snapshot creation timestamp (for completion checking)
     #[serde(skip)]
     pub snapshot_timestamps: HashMap<String, u64>,
+    /// Map of instance name to restore status
+    pub instance_restores: HashMap<String, RestoreStatus>,
+    /// Map of instance name to restore timestamp (for completion checking)
+    #[serde(skip)]
+    pub restore_timestamps: HashMap<String, u64>,
 }
 
 /// Status of a snapshot operation for a single instance.
@@ -106,5 +111,52 @@ impl SnapshotStatus {
     /// Returns true if the last snapshot operation failed.
     pub fn is_failed(&self) -> bool {
         matches!(self, Self::Failed { .. })
+    }
+}
+
+/// Status of a restore operation for a single instance.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum RestoreStatus {
+    /// No restore operation is currently running
+    Idle,
+    /// Restore operation is in progress
+    InProgress {
+        /// Name of the snapshot being restored
+        snapshot_name: String,
+    },
+    /// Restore operation failed
+    Failed {
+        /// Error message
+        error: String,
+        /// Name of the snapshot that failed to restore
+        snapshot_name: String,
+    },
+}
+
+impl Default for RestoreStatus {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+impl RestoreStatus {
+    /// Returns true if a restore operation is currently in progress.
+    pub fn is_in_progress(&self) -> bool {
+        matches!(self, Self::InProgress { .. })
+    }
+
+    /// Returns true if the last restore operation failed.
+    pub fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed { .. })
+    }
+
+    /// Returns the snapshot name being restored or that failed to restore.
+    pub fn snapshot_name(&self) -> Option<&str> {
+        match self {
+            Self::InProgress { snapshot_name } | Self::Failed { snapshot_name, .. } => {
+                Some(snapshot_name)
+            }
+            Self::Idle => None,
+        }
     }
 }
