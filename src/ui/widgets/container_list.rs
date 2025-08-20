@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, Paragraph, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::snapshot::{SnapshotStatus, PropertySnapshotStatus};
+use crate::models::snapshot::{PropertySnapshotStatus, SnapshotStatus};
 use crate::models::status::InstanceStatus;
 
 pub struct ContainerList {
@@ -95,10 +95,10 @@ impl Widget for &mut ContainerList {
                             Some(SnapshotStatus::Idle {
                                 last_snapshot: Some(_),
                             }) => " [BACKED UP]".to_span().green(),
-                            Some(SnapshotStatus::Idle { last_snapshot: None }) => {
-                                " [NO SNAPSHOT]".to_span().dim()
-                            }
-                            None => " [NO SNAPSHOT]".to_span().dim(),
+                            Some(SnapshotStatus::Idle {
+                                last_snapshot: None,
+                            })
+                            | None => " [NO SNAPSHOT]".to_span().dim(),
                         }
                     } else {
                         "".to_span()

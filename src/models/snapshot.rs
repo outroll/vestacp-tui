@@ -9,14 +9,10 @@ pub struct InstanceSnapshot {
     pub created_at: String,
     /// When the snapshot expires (gets auto-deleted)
     pub expires_at: Option<String>,
-    /// Whether the snapshot only contains the instance (without snapshots)
-    pub instance_only: bool,
     /// Snapshot name
     pub name: String,
-    /// Whether the snapshot uses optimized storage format
-    pub optimized_storage: bool,
     /// Size of the snapshot in bytes
-    pub size: u64,
+    pub size: i128,
 }
 
 /// Request structure for creating a new snapshot.
@@ -56,6 +52,12 @@ impl CreateSnapshotRequest {
 pub struct PropertySnapshotStatus {
     /// Map of instance name to snapshot status
     pub instance_snapshots: HashMap<String, SnapshotStatus>,
+    /// Map of instance name to expected snapshot name (for tracking completion)
+    #[serde(skip)]
+    pub pending_snapshots: HashMap<String, String>,
+    /// Map of instance name to snapshot creation timestamp (for completion checking)
+    #[serde(skip)]
+    pub snapshot_timestamps: HashMap<String, u64>,
 }
 
 /// Status of a snapshot operation for a single instance.

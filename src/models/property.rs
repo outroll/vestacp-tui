@@ -8,7 +8,7 @@ use tracing::debug;
 
 use crate::incus::{InstanceOperationError, clean_identifier};
 use crate::models::snapshot::{
-    SnapshotStatus, CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus,
+    CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus, SnapshotStatus,
 };
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
@@ -144,7 +144,14 @@ impl Property {
                 "the saved JSON does not contain a 'properties' key".to_string(),
             ));
         };
-        Ok(serde_json::from_value(props.take())?)
+        let mut properties: Vec<Self> = serde_json::from_value(props.take())?;
+        
+        // Refresh snapshot status for all properties
+        for property in &mut properties {
+            property.refresh_snapshot_status();
+        }
+        
+        Ok(properties)
     }
 
     /// Gets the current status of all instances belonging to this property.
@@ -226,27 +233,147 @@ impl Property {
     /// Starts snapshot operations for all instances of this property.
     #[tracing::instrument(err)]
     pub fn start_snapshot(&mut self) -> Result<(), InstanceOperationError> {
-        let instance_names = self.get_instance_names();
+        use std::time::{SystemTime, UNIX_EPOCH};
 
-        // Initialize snapshot status for all instances
+        let instance_names = self.get_instance_names();
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        // Initialize snapshot status for all instances and track creation time
         for instance_name in &instance_names {
+            let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
+
             self.snapshot_status
                 .instance_snapshots
                 .insert(instance_name.clone(), SnapshotStatus::InProgress);
+
+            // Track the expected snapshot name for completion checking
+            self.snapshot_status
+                .pending_snapshots
+                .insert(instance_name.clone(), snapshot_name.clone());
+
+            // Track creation timestamp for verification
+            self.snapshot_status
+                .snapshot_timestamps
+                .insert(instance_name.clone(), timestamp);
         }
 
-        // Fine to start snapshot like this because we will ask incus to not block
+        // Start async snapshot operations for all instances
         for instance_name in instance_names {
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
             let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
             let snapshot_request = CreateSnapshotRequest::new(snapshot_name);
 
-            InstanceSnapshot::create_snapshot(&instance_name, &snapshot_request)?;
+            InstanceSnapshot::create_snapshot_async(&instance_name, &snapshot_request)?;
         }
+
         Ok(())
+    }
+
+    /// Checks and updates the status of pending snapshots.
+    /// This should be called periodically to update the UI with snapshot completion status.
+    // TODO this really isn't optimal. Ideally, this wouldn't be necessary and
+    // we'd get the data from the status function
+    pub fn check_snapshot_completion(&mut self) {
+        let pending_instances: Vec<String> = self
+            .snapshot_status
+            .pending_snapshots
+            .keys()
+            .cloned()
+            .collect();
+
+        for instance_name in pending_instances {
+            let expected_snapshot_name = self
+                .snapshot_status
+                .pending_snapshots
+                .get(&instance_name)
+                .cloned();
+            let creation_timestamp = self
+                .snapshot_status
+                .snapshot_timestamps
+                .get(&instance_name)
+                .copied();
+
+            if let (Some(expected_snapshot_name), Some(creation_timestamp)) =
+                (expected_snapshot_name, creation_timestamp)
+            {
+                // Check if the snapshot exists
+                match InstanceSnapshot::find_snapshot_by_name(
+                    &instance_name,
+                    &expected_snapshot_name,
+                ) {
+                    Ok(Some(snapshot)) => {
+                        // Snapshot found! Update status to completed
+                        self.snapshot_status.instance_snapshots.insert(
+                            instance_name.clone(),
+                            SnapshotStatus::Idle {
+                                last_snapshot: Some(snapshot),
+                            },
+                        );
+
+                        // Remove from pending tracking
+                        self.snapshot_status
+                            .pending_snapshots
+                            .remove(&instance_name);
+                        self.snapshot_status
+                            .snapshot_timestamps
+                            .remove(&instance_name);
+
+                        tracing::info!(%instance_name, snapshot_name = %expected_snapshot_name, "Snapshot completed successfully");
+                    }
+                    Ok(None) => {
+                        // Snapshot not found yet, check if too much time has passed (timeout after 10 minutes)
+                        let current_time = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0);
+
+                        if current_time - creation_timestamp > 600 {
+                            // 10 minutes timeout
+                            self.snapshot_status.instance_snapshots.insert(
+                                instance_name.clone(),
+                                SnapshotStatus::Failed {
+                                    error: "Snapshot operation timed out".to_string(),
+                                    last_snapshot: None,
+                                },
+                            );
+
+                            // Remove from pending tracking
+                            self.snapshot_status
+                                .pending_snapshots
+                                .remove(&instance_name);
+                            self.snapshot_status
+                                .snapshot_timestamps
+                                .remove(&instance_name);
+
+                            tracing::warn!(%instance_name, snapshot_name = %expected_snapshot_name, "Snapshot operation timed out");
+                        }
+                        // Otherwise, keep waiting
+                    }
+                    Err(e) => {
+                        // Error checking snapshot, mark as failed
+                        self.snapshot_status.instance_snapshots.insert(
+                            instance_name.clone(),
+                            SnapshotStatus::Failed {
+                                error: format!("Error checking snapshot: {e}"),
+                                last_snapshot: None,
+                            },
+                        );
+
+                        // Remove from pending tracking
+                        self.snapshot_status
+                            .pending_snapshots
+                            .remove(&instance_name);
+                        self.snapshot_status
+                            .snapshot_timestamps
+                            .remove(&instance_name);
+
+                        tracing::error!(%instance_name, error = ?e, "Error checking snapshot completion");
+                    }
+                }
+            }
+        }
     }
 
     /// Updates instance variables based on the template definition.
@@ -325,6 +452,38 @@ impl Property {
         }
 
         Ok(())
+    }
+
+    /// Refreshes the snapshot status by loading existing snapshots from Incus.
+    /// This should be called when loading properties to populate the last_snapshot field.
+    pub fn refresh_snapshot_status(&mut self) {
+        let instance_names = self.get_instance_names();
+        
+        for instance_name in instance_names {
+            // Try to get the most recent snapshot for this instance
+            match InstanceSnapshot::list_snapshots(&instance_name) {
+                Ok(mut snapshots) => {
+                    // Sort snapshots by creation date and get the most recent one
+                    snapshots.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+                    let last_snapshot = snapshots.into_iter().next();
+                    
+                    self.snapshot_status.instance_snapshots.insert(
+                        instance_name.clone(),
+                        SnapshotStatus::Idle { last_snapshot: last_snapshot.clone() },
+                    );
+                    
+                    tracing::debug!(%instance_name, ?last_snapshot, "Refreshed snapshot status");
+                }
+                Err(e) => {
+                    tracing::warn!(%instance_name, error = ?e, "Failed to load existing snapshots");
+                    // Set to idle with no snapshot if we can't load them
+                    self.snapshot_status.instance_snapshots.insert(
+                        instance_name,
+                        SnapshotStatus::Idle { last_snapshot: None },
+                    );
+                }
+            }
+        }
     }
 }
 

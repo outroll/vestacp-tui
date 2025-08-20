@@ -41,11 +41,27 @@ impl State {
     }
 
     pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+        let mut frame_counter: u8 = 0;
         while !self.exit {
             terminal.draw(|frame| self.draw(frame))?;
             self.handle_events(Duration::from_millis(1000))?;
+
+            // Check snapshot completion status periodically.
+            // Every 10 frames is a good interval to avoid performance issues.
+            if frame_counter == 0 {
+                self.check_snapshot_completion();
+            }
+            frame_counter = frame_counter.wrapping_add(1) % 10;
         }
 
         Ok(())
+    }
+
+    /// Checks snapshot completion for all properties.
+    /// This should be called periodically to update snapshot status.
+    fn check_snapshot_completion(&mut self) {
+        for property in &mut self.properties.list {
+            property.check_snapshot_completion();
+        }
     }
 }
