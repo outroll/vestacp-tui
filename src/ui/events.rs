@@ -152,6 +152,11 @@ impl State {
                         && let Some(container_name) = containerlist.selected_container_name()
                         && let Some(property) = self.properties.selected()
                     {
+                        tracing::info!(
+                            %container_name, 
+                            property_domain = %property.domain,
+                            "Initiating restore confirmation for container"
+                        );
                         self.focus = Focus::Modal(Box::new(ActionConfirmation::restore_snapshot(
                             &container_name,
                             &property.domain

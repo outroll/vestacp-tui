@@ -160,7 +160,7 @@ impl Property {
     /// instance status or an error if the status couldn't be retrieved.
     pub fn get_instance_status(
         &self,
-    ) -> HashMap<String, Result<InstanceStatus, InstanceOperationError>> {
+    ) -> Vec<(String, Result<InstanceStatus, InstanceOperationError>)> {
         self.get_instance_names()
             .into_iter()
             .map(|c| (c.clone(), InstanceStatus::get(&c)))
@@ -177,22 +177,18 @@ impl Property {
     /// For a property named "My Web App" with instance IDs "web" and "db":
     /// - "My-Web-App-web"
     /// - "My-Web-App-db"
+    ///
+    /// Returns names sorted alphabetically to ensure consistent ordering.
     pub fn get_instance_names(&self) -> Vec<String> {
         let clean_name = clean_identifier(&self.name);
-        self.instance_variables
+        let mut instance_names: Vec<String> = self.instance_variables
             .keys()
             .map(|instance_id| format!("{clean_name}-{}", clean_identifier(instance_id)))
-            .collect()
-    }
-
-    /// Gets the instance name for a specific container index.
-    /// Returns None if the index is out of bounds.
-    pub fn get_instance_name_by_index(&self, index: usize) -> Option<String> {
-        let clean_name = clean_identifier(&self.name);
-        self.instance_variables
-            .keys()
-            .nth(index)
-            .map(|instance_id| format!("{clean_name}-{}", clean_identifier(instance_id)))
+            .collect();
+        
+        // Sort to ensure consistent ordering
+        instance_names.sort_unstable();
+        instance_names
     }
 
     /// Saves a list of properties to the JSON file.

@@ -37,7 +37,15 @@ impl ContainerList {
 
     pub fn selected_container_name(&self) -> Option<String> {
         if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
-            property.get_instance_name_by_index(index)
+            let names = property.get_instance_names();
+            let container_name = names.get(index);
+            tracing::debug!(
+                ?index, 
+                ?container_name, 
+                property_name = %property.name,
+                "Container selection"
+            );
+            container_name.cloned()
         } else {
             None
         }
@@ -227,7 +235,6 @@ impl Widget for &mut ContainerList {
         } else {
             let list_items: Vec<ListItem> = statuses
                 .into_iter()
-                .sorted_unstable_by(|a, b| a.0.cmp(&b.0))
                 .map(result_to_list_item)
                 .collect();
 
