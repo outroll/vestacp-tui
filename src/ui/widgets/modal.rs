@@ -11,8 +11,8 @@ pub(crate) use create_property::{CreateProperty, PropertyCreationError};
 mod edit_property;
 pub(crate) use edit_property::EditProperty;
 
-mod delete_property;
-pub(crate) use delete_property::DeleteProperty;
+mod action_confirmation;
+pub(crate) use action_confirmation::ActionConfirmation;
 
 mod small_screen;
 pub(crate) use small_screen::SmallScreen;

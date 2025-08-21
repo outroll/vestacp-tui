@@ -1,0 +1,187 @@
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::layout::Flex;
+use ratatui::prelude::*;
+use ratatui::text::ToSpan as _;
+use ratatui::widgets::{Block, Borders, Paragraph};
+use tracing::error;
+use tui_input::Input;
+use tui_input::backend::crossterm::EventHandler;
+
+use crate::models::Property;
+use crate::ui::widgets::modal::Modal;
+use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
+
+type ActionFn =
+    Box<dyn Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error>>>;
+
+pub struct ActionConfirmation {
+    pub action_text: String,
+    pub confirmation_text: String,
+    pub title: String,
+    input: Input,
+    action: ActionFn,
+}
+
+impl std::fmt::Debug for ActionConfirmation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ActionConfirmation")
+            .field("action_text", &self.action_text)
+            .field("confirmation_text", &self.confirmation_text)
+            .field("title", &self.title)
+            .field("input", &self.input)
+            .field("action", &"<closure>")
+            .finish()
+    }
+}
+
+impl ActionConfirmation {
+    pub(crate) fn new(
+        action_text: impl Into<String>,
+        confirmation_text: impl Into<String>,
+        title: impl Into<String>,
+        action: impl Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error>>
+        + 'static,
+    ) -> Self {
+        Self {
+            action_text: action_text.into(),
+            confirmation_text: confirmation_text.into(),
+            title: title.into(),
+            input: Input::default(),
+            action: Box::new(action),
+        }
+    }
+
+    pub fn delete_property(name: impl Into<String>, domain: impl Into<String>) -> Self {
+        Self::new(
+            format!("You are about to delete the property '{}'.", name.into()),
+            domain,
+            "Delete Property",
+            move |state| {
+                state.properties.remove_selected();
+                if let Err(err) = Property::save_properties(state.properties) {
+                    error!(?err, "Error saving properties");
+                    return Err(Box::new(err));
+                }
+                Ok(ModalAction::Close)
+            },
+        )
+    }
+
+    fn layout(area: Rect) -> [Rect; 4] {
+        let [action_area, prompt_area, buttons_area] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(2),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+
+        let [prompt_area, input_area] =
+            Layout::horizontal([Constraint::Length(20), Constraint::Fill(1)]).areas(prompt_area);
+
+        [action_area, prompt_area, input_area, buttons_area]
+    }
+}
+
+impl Widget for &mut ActionConfirmation {
+    fn render(self, area: Rect, buf: &mut Buffer)
+    where
+        Self: Sized,
+    {
+        let [action_area, prompt_area, input_area, buttons_area] = ActionConfirmation::layout(area);
+
+        Paragraph::new(self.action_text.as_str())
+            .centered()
+            .render(action_area, buf);
+
+        Paragraph::new(format!("Type '{}' to confirm:", self.confirmation_text))
+            .centered()
+            .render(prompt_area, buf);
+
+        Paragraph::new(self.input.value())
+            .block(Block::new().borders(Borders::BOTTOM).yellow())
+            .render(input_area, buf);
+
+        let buttons_area: [_; 2] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
+            .flex(Flex::SpaceBetween)
+            .areas(buttons_area);
+
+        let buttons = [
+            Line::from_iter([
+                "[".to_span().magenta(),
+                KeyCode::Enter.to_span().gray(),
+                "]".to_span().magenta(),
+                "Confirm".to_span(),
+            ]),
+            Line::from_iter([
+                "[".to_span().magenta(),
+                KeyCode::Esc.to_span().gray(),
+                "]".to_span().magenta(),
+                "Cancel".to_span(),
+            ]),
+        ];
+
+        for (button, area) in buttons.iter().zip(buttons_area) {
+            button.render(area, buf);
+        }
+    }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+impl Modal for ActionConfirmation {
+    #[tracing::instrument(level = tracing::Level::TRACE)]
+    fn handle_event(
+        &mut self,
+        event: &Event,
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        Ok(match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if self.input.value() == self.confirmation_text {
+                    (self.action)(state)?
+                } else {
+                    ModalAction::None
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Esc, ..
+            }) => ModalAction::Close,
+            event => {
+                self.input.handle_event(event);
+                ModalAction::None
+            }
+        })
+    }
+
+    fn render_modal(&mut self, f: &mut Frame) {
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered().title(self.title.as_str()),
+            f.buffer_mut(),
+        );
+        self.render(area, f.buffer_mut());
+        if let Some(pos) = self.get_cursor_position(area) {
+            f.set_cursor_position(pos);
+        }
+    }
+
+    fn popup_area(&self, area: Rect) -> Rect {
+        Rect {
+            x: area.width / 4,
+            y: area.height / 3,
+            width: area.width / 2,
+            height: 8,
+        }
+    }
+
+    fn get_cursor_position(&self, area: Rect) -> Option<Position> {
+        let [_, _, input_area, _] = Self::layout(area);
+
+        Some(Position {
+            x: input_area.x + self.input.cursor() as u16,
+            y: input_area.y,
+        })
+    }
+}

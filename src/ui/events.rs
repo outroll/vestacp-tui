@@ -8,7 +8,7 @@ use crate::models::TEMPLATES;
 use crate::ui::state::{Focus, State};
 use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
-    CreateProperty, DeleteProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
+    CreateProperty, ActionConfirmation, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SmallScreen,
 };
 
@@ -122,7 +122,7 @@ impl State {
                 KeyCode::Char('d') => {
                     if let Some(property) = self.properties.selected() {
                         self.focus =
-                            Focus::Modal(Box::new(DeleteProperty::new(property.domain.clone())));
+                            Focus::Modal(Box::new(ActionConfirmation::delete_property(&property.name, &property.domain)));
                     }
                 }
                 KeyCode::Char('e') => {
