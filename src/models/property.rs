@@ -387,7 +387,7 @@ impl Property {
     }
 
     /// Starts a restore operation for a specific instance using its most recent snapshot.
-    #[tracing::instrument(err)]
+    #[tracing::instrument(skip(self), err)]
     pub fn start_restore(&mut self, instance_name: &str) -> Result<(), InstanceOperationError> {
         use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -438,6 +438,7 @@ impl Property {
 
     /// Checks and updates the status of pending restore operations.
     /// This should be called periodically to update the UI with restore completion status.
+    #[allow(clippy::too_many_lines)]
     pub fn check_restore_completion(&mut self) {
         let restoring_instances: Vec<String> = self
             .snapshot_status
@@ -466,16 +467,33 @@ impl Property {
                         // If the instance is running or stopped (not in some weird state),
                         // consider the restore complete
                         if status.status == "Running" || status.status == "Stopped" {
-                            self.snapshot_status
+                            let snapshot_name = self
+                                .snapshot_status
                                 .instance_restores
-                                .insert(instance_name.clone(), RestoreStatus::Idle);
+                                .get(&instance_name)
+                                .and_then(|status| status.snapshot_name())
+                                .unwrap_or("unknown")
+                                .to_string();
+
+                            let current_time = SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0);
+
+                            self.snapshot_status.instance_restores.insert(
+                                instance_name.clone(),
+                                RestoreStatus::Completed {
+                                    snapshot_name: snapshot_name.clone(),
+                                    completed_at: current_time,
+                                },
+                            );
 
                             // Remove from tracking
                             self.snapshot_status
                                 .restore_timestamps
                                 .remove(&instance_name);
 
-                            tracing::info!(%instance_name, "Restore completed successfully");
+                            tracing::info!(%instance_name, %snapshot_name, "Restore completed successfully");
                         } else {
                             // Check for timeout (10 minutes)
                             let current_time = SystemTime::now()
@@ -532,6 +550,38 @@ impl Property {
 
                         tracing::error!(%instance_name, error = ?e, "Error checking restore completion");
                     }
+                }
+            }
+        }
+
+        // Handle completed restore statuses that should transition to idle after lingering
+        let completed_instances: Vec<String> = self
+            .snapshot_status
+            .instance_restores
+            .iter()
+            .filter_map(|(name, status)| {
+                if status.is_completed() {
+                    Some(name.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        for instance_name in completed_instances {
+            if let Some(RestoreStatus::Completed { completed_at, .. }) =
+                self.snapshot_status.instance_restores.get(&instance_name)
+            {
+                let current_time = SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+
+                // Linger for 5 seconds (approximately 50 frames at 10 FPS check rate)
+                if current_time - completed_at > 5 {
+                    self.snapshot_status
+                        .instance_restores
+                        .insert(instance_name, RestoreStatus::Idle);
                 }
             }
         }
@@ -635,17 +685,25 @@ impl Property {
                         },
                     );
 
+                    // Initialize restore status to idle if not present
+                    self.snapshot_status.instance_restores.entry(instance_name.clone())
+                        .or_insert(RestoreStatus::Idle);
+
                     tracing::debug!(%instance_name, ?last_snapshot, "Refreshed snapshot status");
                 }
                 Err(e) => {
                     tracing::warn!(%instance_name, error = ?e, "Failed to load existing snapshots");
                     // Set to idle with no snapshot if we can't load them
                     self.snapshot_status.instance_snapshots.insert(
-                        instance_name,
+                        instance_name.clone(),
                         SnapshotStatus::Idle {
                             last_snapshot: None,
                         },
                     );
+
+                    // Initialize restore status to idle if not present
+                    self.snapshot_status.instance_restores.entry(instance_name)
+                        .or_insert(RestoreStatus::Idle);
                 }
             }
         }

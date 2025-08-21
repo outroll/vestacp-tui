@@ -59,6 +59,7 @@ pub struct PropertySnapshotStatus {
     #[serde(skip)]
     pub snapshot_timestamps: HashMap<String, u64>,
     /// Map of instance name to restore status
+    #[serde(default)]
     pub instance_restores: HashMap<String, RestoreStatus>,
     /// Map of instance name to restore timestamp (for completion checking)
     #[serde(skip)]
@@ -124,6 +125,13 @@ pub enum RestoreStatus {
         /// Name of the snapshot being restored
         snapshot_name: String,
     },
+    /// Restore operation completed successfully (will linger for a few frames)
+    Completed {
+        /// Name of the snapshot that was restored
+        snapshot_name: String,
+        /// Timestamp when the restore completed (for lingering)
+        completed_at: u64,
+    },
     /// Restore operation failed
     Failed {
         /// Error message
@@ -150,10 +158,17 @@ impl RestoreStatus {
         matches!(self, Self::Failed { .. })
     }
 
-    /// Returns the snapshot name being restored or that failed to restore.
+    /// Returns true if the restore operation completed recently.
+    pub fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed { .. })
+    }
+
+    /// Returns the snapshot name being restored, completed, or that failed to restore.
     pub fn snapshot_name(&self) -> Option<&str> {
         match self {
-            Self::InProgress { snapshot_name } | Self::Failed { snapshot_name, .. } => {
+            Self::InProgress { snapshot_name } 
+            | Self::Completed { snapshot_name, .. }
+            | Self::Failed { snapshot_name, .. } => {
                 Some(snapshot_name)
             }
             Self::Idle => None,

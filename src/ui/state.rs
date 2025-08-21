@@ -50,6 +50,12 @@ impl State {
             // Every 10 frames is a good interval to avoid performance issues.
             if frame_counter == 0 {
                 self.check_snapshot_completion();
+                // Update ContainerList property if it's currently focused
+                if let Focus::Containers(containerlist) = &mut self.focus
+                    && let Some(property) = self.properties.selected()
+                {
+                    containerlist.update_property(Some(property.clone()));
+                }
             }
             frame_counter = frame_counter.wrapping_add(1) % 10;
         }

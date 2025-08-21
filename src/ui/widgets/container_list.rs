@@ -43,6 +43,11 @@ impl ContainerList {
         }
     }
 
+    /// Updates the property reference with fresh data
+    pub fn update_property(&mut self, property: Option<Property>) {
+        self.property = property;
+    }
+
     pub fn handle_event(&mut self, event: &Event) {
         if let Event::Key(key) = event
             && let Some(ref property) = self.property
@@ -139,6 +144,9 @@ impl ContainerList {
             {
                 Some(RestoreStatus::InProgress { snapshot_name }) => {
                     Span::raw(format!(" [RESTORING {snapshot_name}]")).cyan()
+                }
+                Some(RestoreStatus::Completed { snapshot_name, .. }) => {
+                    Span::raw(format!(" [RESTORED {snapshot_name}]")).green()
                 }
                 Some(RestoreStatus::Failed {
                     error,
