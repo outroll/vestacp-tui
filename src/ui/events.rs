@@ -150,15 +150,12 @@ impl State {
                     // Restore snapshot - only works when a container is selected
                     if let Focus::Containers(containerlist) = &mut self.focus 
                         && let Some(container_name) = containerlist.selected_container_name()
-                        && let Some(property) = self.properties.selected_mut()
+                        && let Some(property) = self.properties.selected()
                     {
-                        if let Err(e) = property.start_restore(&container_name) {
-                            self.error_message = Some(ErrorMessage(format!("Failed to start restore: {e}").into()));
-                        } else {
-                            // Immediately update the containerlist with the modified property
-                            containerlist.update_property(Some(property.clone()));
-                            tracing::info!(%container_name, "Restore operation started");
-                        }
+                        self.focus = Focus::Modal(Box::new(ActionConfirmation::restore_snapshot(
+                            &container_name,
+                            &property.domain
+                        )));
                     }
                 }
                 _ => {}

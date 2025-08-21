@@ -67,6 +67,26 @@ impl ActionConfirmation {
         )
     }
 
+    pub fn restore_snapshot(container_name: &str, property_domain: &str) -> Self {
+        let confirmation_text = container_name.to_string();
+        let container_name_clone = container_name.to_string();
+        Self::new(
+            format!("You are about to restore the snapshot for container '{container_name}' on property '{property_domain}'. This action cannot be undone."),
+            confirmation_text,
+            "Restore Snapshot",
+            move |state| {
+                if let Some(property) = state.properties.selected_mut()
+                    && let Err(e) = property.start_restore(&container_name_clone)
+                {
+                    return Err(Box::new(std::io::Error::other(
+                        format!("Failed to start restore: {e}")
+                    )));
+                }
+                Ok(ModalAction::Close)
+            },
+        )
+    }
+
     fn layout(area: Rect) -> [Rect; 4] {
         let [action_area, prompt_area, buttons_area] = Layout::vertical([
             Constraint::Fill(1),
