@@ -49,6 +49,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
             title: "Container Menu",
             content: &[
                 (&[KeyCode::Tab], "Back to Properties"),
+                (&[KeyCode::Char('b')], "Create Snapshot"),
                 (&[KeyCode::Char('q')], "Quit"),
                 (&[KeyCode::Char('R')], "Restore Snapshot"),
             ],
@@ -61,7 +62,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
                 (&[KeyCode::Char('d')], "Delete Property"),
                 (&[KeyCode::Char('e')], "Edit Property"),
                 (&[KeyCode::Enter], "Focus Containers"),
-                (&[KeyCode::Char('b')], "Backup Property"),
+                (&[KeyCode::Char('b')], "Create Snapshot"),
                 (&[KeyCode::Char('q')], "Quit"),
             ],
         },

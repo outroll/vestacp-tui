@@ -146,23 +146,29 @@ impl State {
                     // Backup single container - only works when a container is selected
                     if let Focus::Containers(containerlist) = &mut self.focus
                         && let Some(container_name) = containerlist.selected_container_name()
-                        && let Some(property) = self.properties.selected_mut()
+                        && let Some(property) = self.properties.selected()
                     {
                         tracing::info!(
                             %container_name,
                             property_domain = %property.domain,
-                            "Starting snapshot for single container"
+                            "Opening confirmation dialog for single container snapshot"
                         );
-                        let _ = property.start_snapshot_for_instance(&container_name);
+                        self.focus = Focus::Modal(Box::new(ActionConfirmation::create_snapshot_single_container(
+                            container_name,
+                            property.domain.clone(),
+                        )));
                         return;
                     }
-                    if let Focus::Properties = &mut self.focus {
-                        tracing::info!("Starting snapshot for all containers");
-
-                        if let Some(property) = self.properties.selected_mut() {
-                            // Already logged by tracing::instrument
-                            let _ = property.start_snapshot();
-                        }
+                    if let Focus::Properties = &mut self.focus
+                        && let Some(property) = self.properties.selected()
+                    {
+                        tracing::info!(
+                            property_domain = %property.domain,
+                            "Opening confirmation dialog for all containers snapshot"
+                        );
+                        self.focus = Focus::Modal(Box::new(ActionConfirmation::create_snapshot_all_containers(
+                            property.domain.clone(),
+                        )));
                     }
                 }
                 KeyCode::Char('R') => {

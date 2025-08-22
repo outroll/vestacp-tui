@@ -95,6 +95,52 @@ impl ActionConfirmation {
         )
     }
 
+    pub fn create_snapshot_single_container(
+        container_name: impl Into<String>,
+        property_domain: impl Into<String>,
+    ) -> Self {
+        let container_name = container_name.into();
+        let property_domain = property_domain.into();
+        Self::new(
+            format!(
+                "You are about to create a manual snapshot for container '{container_name}' on property '{property_domain}'."
+            ),
+            container_name.clone(),
+            "Create Snapshot",
+            move |state| {
+                if let Some(property) = state.properties.selected_mut()
+                    && let Err(e) = property.start_snapshot_for_instance(&container_name)
+                {
+                    return Err(Box::new(std::io::Error::other(format!(
+                        "Failed to start snapshot: {e}"
+                    ))));
+                }
+                Ok(ModalAction::Close)
+            },
+        )
+    }
+
+    pub fn create_snapshot_all_containers(property_domain: impl Into<String>) -> Self {
+        let property_domain = property_domain.into();
+        Self::new(
+            format!(
+                "You are about to create a manual snapshot for all containers on property '{property_domain}'."
+            ),
+            property_domain.clone(),
+            "Create Snapshots",
+            move |state| {
+                if let Some(property) = state.properties.selected_mut()
+                    && let Err(e) = property.start_snapshot()
+                {
+                    return Err(Box::new(std::io::Error::other(format!(
+                        "Failed to start snapshots: {e}"
+                    ))));
+                }
+                Ok(ModalAction::Close)
+            },
+        )
+    }
+
     fn layout(area: Rect) -> [Rect; 4] {
         let [action_area, prompt_area, buttons_area] = Layout::vertical([
             Constraint::Fill(1),
@@ -196,11 +242,16 @@ impl Modal for ActionConfirmation {
     }
 
     fn popup_area(&self, area: Rect) -> Rect {
+        let width = (area.width / 2).max(40).min(area.width.saturating_sub(4));
+        let height = 8_u16.min(area.height.saturating_sub(2));
+        let x = (area.width.saturating_sub(width)) / 2;
+        let y = (area.height.saturating_sub(height)) / 2;
+        
         Rect {
-            x: area.width / 4,
-            y: area.height / 3,
-            width: area.width / 2,
-            height: 8,
+            x,
+            y,
+            width,
+            height,
         }
     }
 

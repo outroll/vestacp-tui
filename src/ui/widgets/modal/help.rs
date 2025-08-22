@@ -9,7 +9,6 @@ use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_bloc
 pub struct Help;
 
 impl Widget for &Help {
-    #[allow(clippy::cast_possible_truncation)]
     #[allow(clippy::from_iter_instead_of_collect)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
@@ -21,8 +20,7 @@ impl Widget for &Help {
             ("d", "Delete Property"),
             ("e", "Edit Property Name"),
             ("k", "Get Deployment Key"),
-            ("b", "Backup all containers of property"),
-            ("B", "Backup selected container"),
+            ("b", "Create manual snapshot (with confirmation)"),
             ("R", "Restore selected container from snapshot"),
             ("q", "Quit the application"),
             ("Up/Down", "Navigate"),
@@ -50,6 +48,7 @@ impl Widget for &Help {
             .max()
             .unwrap_or(0); // Provide a default value in case the iterator is empty.
 
+        #[allow(clippy::cast_possible_truncation)]
         let col_constraints = [
             Constraint::Length(max_len_key_text as u16),
             Constraint::Min(0),
