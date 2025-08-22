@@ -1,18 +1,19 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
-use crate::incus::{InstanceOperationError, clean_identifier};
+use crate::incus::{IncusError, InstanceOperationError, clean_identifier};
 use crate::models::snapshot::{
     CreateSnapshotRequest, InstanceSnapshot, PropertySnapshotStatus, RestoreStatus,
 };
+
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
+use crate::util::current_timestamp;
 
 /// A property represents a deployable service consisting of one or more instances. The main unit of management in vestacp-lite.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +112,8 @@ where
 impl Property {
     pub const ALIASES_SEPARATOR: &str = ";";
     const SAVE_PATH: &str = "vestacp_properties.json";
+    /// Timeout for snapshot and restore operations in seconds (10 minutes)
+    const OPERATION_TIMEOUT_SECONDS: u64 = 600;
 
     /// Parses a semicolon-separated string into a set of trimmed, non-empty strings.
     ///
@@ -237,40 +240,101 @@ impl Property {
         Ok(())
     }
 
+    /// Helper method to track a pending snapshot operation for an instance
+    fn track_pending_snapshot(&mut self, instance_name: &str, timestamp: u64) -> String {
+        let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
+
+        // Track the expected snapshot name for completion checking
+        self.snapshot_status
+            .pending_snapshots
+            .insert(instance_name.to_string(), snapshot_name.clone());
+
+        // Track creation timestamp for verification
+        self.snapshot_status
+            .snapshot_timestamps
+            .insert(instance_name.to_string(), timestamp);
+
+        snapshot_name
+    }
+
+    /// Helper method to start an async snapshot operation for a single instance
+    fn start_single_snapshot_async(
+        &mut self,
+        instance_name: &str,
+        timestamp: u64,
+    ) -> Result<(), InstanceOperationError> {
+        let snapshot_name = self.track_pending_snapshot(instance_name, timestamp);
+        let snapshot_request = CreateSnapshotRequest::new(snapshot_name);
+        InstanceSnapshot::create_snapshot_async(instance_name, &snapshot_request)
+    }
+
+    /// Helper method to track a pending restore operation for an instance
+    fn track_pending_restore(&mut self, instance_name: &str, snapshot_name: &str) {
+        let timestamp = current_timestamp();
+
+        // Set restore status to in progress
+        self.snapshot_status.instance_restores.insert(
+            instance_name.to_string(),
+            RestoreStatus::InProgress {
+                snapshot_name: snapshot_name.to_string(),
+            },
+        );
+
+        // Track restore timestamp for timeout checking
+        self.snapshot_status
+            .restore_timestamps
+            .insert(instance_name.to_string(), timestamp);
+    }
+
+    /// Helper method to get snapshot name from restore status
+    fn get_snapshot_name_from_restore(&self, instance_name: &str) -> String {
+        self.snapshot_status
+            .instance_restores
+            .get(instance_name)
+            .and_then(|status| status.snapshot_name())
+            .unwrap_or("unknown")
+            .to_string()
+    }
+
+    /// Helper method to check if operation has timed out
+    fn is_operation_timed_out(creation_timestamp: u64, timeout_seconds: u64) -> bool {
+        current_timestamp().saturating_sub(creation_timestamp) > timeout_seconds
+    }
+
     /// Starts snapshot operations for all instances of this property.
     #[tracing::instrument(err)]
     pub fn start_snapshot(&mut self) -> Result<(), InstanceOperationError> {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
         let instance_names = self.get_instance_names();
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-
-        // Track pending snapshot operations for completion checking
-        for instance_name in &instance_names {
-            let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
-
-            // Track the expected snapshot name for completion checking
-            self.snapshot_status
-                .pending_snapshots
-                .insert(instance_name.clone(), snapshot_name.clone());
-
-            // Track creation timestamp for verification
-            self.snapshot_status
-                .snapshot_timestamps
-                .insert(instance_name.clone(), timestamp);
-        }
+        let timestamp = current_timestamp();
 
         // Start async snapshot operations for all instances
         for instance_name in instance_names {
-            let snapshot_name = format!("snapshot-{instance_name}-{timestamp}");
-            let snapshot_request = CreateSnapshotRequest::new(snapshot_name);
-
-            InstanceSnapshot::create_snapshot_async(&instance_name, &snapshot_request)?;
+            self.start_single_snapshot_async(&instance_name, timestamp)?;
         }
 
+        Ok(())
+    }
+
+    /// Starts a snapshot operation for a single specific instance of this property.
+    #[tracing::instrument(err)]
+    pub fn start_snapshot_for_instance(
+        &mut self,
+        instance_name: &str,
+    ) -> Result<(), InstanceOperationError> {
+        // Verify the instance belongs to this property
+        let instance_names = self.get_instance_names();
+        if !instance_names.contains(&instance_name.to_string()) {
+            return Err(InstanceOperationError::Incus(
+                IncusError::NoAvailableSnapshot(format!(
+                    "Instance '{instance_name}' does not belong to this property"
+                )),
+            ));
+        }
+
+        let timestamp = current_timestamp();
+        self.start_single_snapshot_async(instance_name, timestamp)?;
+
+        tracing::info!(%instance_name, "Started single instance snapshot operation");
         Ok(())
     }
 
@@ -318,14 +382,12 @@ impl Property {
                         tracing::info!(%instance_name, snapshot_name = %expected_snapshot_name, "Snapshot completed successfully");
                     }
                     Ok(None) => {
-                        // Snapshot not found yet, check if too much time has passed (timeout after 10 minutes)
-                        let current_time = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map(|d| d.as_secs())
-                            .unwrap_or(0);
-
-                        if current_time - creation_timestamp > 600 {
-                            // 10 minutes timeout - remove from pending tracking
+                        // Snapshot not found yet, check if too much time has passed
+                        if Self::is_operation_timed_out(
+                            creation_timestamp,
+                            Self::OPERATION_TIMEOUT_SECONDS,
+                        ) {
+                            // Timeout - remove from pending tracking
                             self.snapshot_status
                                 .pending_snapshots
                                 .remove(&instance_name);
@@ -360,25 +422,7 @@ impl Property {
         instance_name: &str,
         snapshot_name: &str,
     ) -> Result<(), InstanceOperationError> {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-
-        // Set restore status to in progress
-        self.snapshot_status.instance_restores.insert(
-            instance_name.to_string(),
-            RestoreStatus::InProgress {
-                snapshot_name: snapshot_name.to_string(),
-            },
-        );
-
-        // Track restore timestamp for timeout checking
-        self.snapshot_status
-            .restore_timestamps
-            .insert(instance_name.to_string(), timestamp);
+        self.track_pending_restore(instance_name, snapshot_name);
 
         // Start the restore operation
         InstanceSnapshot::restore_snapshot_async(instance_name, snapshot_name)?;
@@ -418,18 +462,8 @@ impl Property {
                         // If the instance is running or stopped (not in some weird state),
                         // consider the restore complete
                         if status.status == "Running" || status.status == "Stopped" {
-                            let snapshot_name = self
-                                .snapshot_status
-                                .instance_restores
-                                .get(&instance_name)
-                                .and_then(|status| status.snapshot_name())
-                                .unwrap_or("unknown")
-                                .to_string();
-
-                            let current_time = SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_secs())
-                                .unwrap_or(0);
+                            let snapshot_name = self.get_snapshot_name_from_restore(&instance_name);
+                            let current_time = current_timestamp();
 
                             self.snapshot_status.instance_restores.insert(
                                 instance_name.clone(),
@@ -446,20 +480,13 @@ impl Property {
 
                             tracing::info!(%instance_name, %snapshot_name, "Restore completed successfully");
                         } else {
-                            // Check for timeout (10 minutes)
-                            let current_time = SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_secs())
-                                .unwrap_or(0);
-
-                            if current_time - creation_timestamp > 600 {
-                                let snapshot_name = self
-                                    .snapshot_status
-                                    .instance_restores
-                                    .get(&instance_name)
-                                    .and_then(|status| status.snapshot_name())
-                                    .unwrap_or("unknown")
-                                    .to_string();
+                            // Check for timeout
+                            if Self::is_operation_timed_out(
+                                creation_timestamp,
+                                Self::OPERATION_TIMEOUT_SECONDS,
+                            ) {
+                                let snapshot_name =
+                                    self.get_snapshot_name_from_restore(&instance_name);
 
                                 self.snapshot_status.instance_restores.insert(
                                     instance_name.clone(),
@@ -479,13 +506,7 @@ impl Property {
                     }
                     Err(e) => {
                         // Error checking instance status, mark restore as failed
-                        let snapshot_name = self
-                            .snapshot_status
-                            .instance_restores
-                            .get(&instance_name)
-                            .and_then(|status| status.snapshot_name())
-                            .unwrap_or("unknown")
-                            .to_string();
+                        let snapshot_name = self.get_snapshot_name_from_restore(&instance_name);
 
                         self.snapshot_status.instance_restores.insert(
                             instance_name.clone(),
@@ -523,13 +544,8 @@ impl Property {
             if let Some(RestoreStatus::Completed { completed_at, .. }) =
                 self.snapshot_status.instance_restores.get(&instance_name)
             {
-                let current_time = SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-
                 // Linger for 5 seconds (approximately 50 frames at 10 FPS check rate)
-                if current_time - completed_at > 5 {
+                if Self::is_operation_timed_out(*completed_at, 5) {
                     self.snapshot_status
                         .instance_restores
                         .insert(instance_name, RestoreStatus::Idle);
@@ -684,23 +700,29 @@ mod tests {
         }
     }
 
+    fn create_instance_vars(
+        entries: &[(&str, &[(&str, &str)])],
+    ) -> HashMap<String, HashMap<String, String>> {
+        let mut instance_vars = HashMap::new();
+        for (instance_name, vars) in entries {
+            let mut var_map = HashMap::new();
+            for (var_name, var_value) in *vars {
+                var_map.insert((*var_name).to_owned(), (*var_value).to_owned());
+            }
+            instance_vars.insert((*instance_name).to_owned(), var_map);
+        }
+        instance_vars
+    }
+
     #[test]
     fn test_port_conflict_detection() {
         // Create existing property with port 80
-        let mut existing_instance_vars = HashMap::new();
-        let mut web_instance_vars = HashMap::new();
-        web_instance_vars.insert("listen_port".to_string(), "80".to_string());
-        existing_instance_vars.insert("web".to_string(), web_instance_vars);
-
+        let existing_instance_vars = create_instance_vars(&[("web", &[("listen_port", "80")])]);
         let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port 80
-        let mut new_instance_vars = HashMap::new();
-        let mut server_instance_vars = HashMap::new();
-        server_instance_vars.insert("http_port".to_string(), "80".to_string());
-        new_instance_vars.insert("server".to_string(), server_instance_vars);
-
+        let new_instance_vars = create_instance_vars(&[("server", &[("http_port", "80")])]);
         let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -724,20 +746,12 @@ mod tests {
     #[test]
     fn test_no_port_conflict() {
         // Create existing property with port 80
-        let mut existing_instance_vars = HashMap::new();
-        let mut web_instance_vars = HashMap::new();
-        web_instance_vars.insert("listen_port".to_string(), "80".to_string());
-        existing_instance_vars.insert("web".to_string(), web_instance_vars);
-
+        let existing_instance_vars = create_instance_vars(&[("web", &[("listen_port", "80")])]);
         let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with different port 8080
-        let mut new_instance_vars = HashMap::new();
-        let mut server_instance_vars = HashMap::new();
-        server_instance_vars.insert("http_port".to_string(), "8080".to_string());
-        new_instance_vars.insert("server".to_string(), server_instance_vars);
-
+        let new_instance_vars = create_instance_vars(&[("server", &[("http_port", "8080")])]);
         let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -747,20 +761,12 @@ mod tests {
     #[test]
     fn test_case_insensitive_port_detection() {
         // Create existing property with port 80 using uppercase PORT
-        let mut existing_instance_vars = HashMap::new();
-        let mut web_instance_vars = HashMap::new();
-        web_instance_vars.insert("HTTP_PORT".to_string(), "80".to_string());
-        existing_instance_vars.insert("web".to_string(), web_instance_vars);
-
+        let existing_instance_vars = create_instance_vars(&[("web", &[("HTTP_PORT", "80")])]);
         let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port using lowercase port
-        let mut new_instance_vars = HashMap::new();
-        let mut server_instance_vars = HashMap::new();
-        server_instance_vars.insert("listen_port".to_string(), "80".to_string());
-        new_instance_vars.insert("server".to_string(), server_instance_vars);
-
+        let new_instance_vars = create_instance_vars(&[("server", &[("listen_port", "80")])]);
         let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -770,20 +776,12 @@ mod tests {
     #[test]
     fn test_case_insensitive_mixed_case_port_detection() {
         // Create existing property with port 80 using mixed case PORT
-        let mut existing_instance_vars = HashMap::new();
-        let mut web_instance_vars = HashMap::new();
-        web_instance_vars.insert("HTTP_PorT".to_string(), "80".to_string());
-        existing_instance_vars.insert("web".to_string(), web_instance_vars);
-
+        let existing_instance_vars = create_instance_vars(&[("web", &[("HTTP_PorT", "80")])]);
         let existing_property = create_test_property("existing", existing_instance_vars);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port using different mixed case
-        let mut new_instance_vars = HashMap::new();
-        let mut server_instance_vars = HashMap::new();
-        server_instance_vars.insert("listen_poRt".to_string(), "80".to_string());
-        new_instance_vars.insert("server".to_string(), server_instance_vars);
-
+        let new_instance_vars = create_instance_vars(&[("server", &[("listen_poRt", "80")])]);
         let new_property = create_test_property("new_property", new_instance_vars);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -793,14 +791,16 @@ mod tests {
     #[test]
     fn test_secret_variable_serialization() {
         // Create a property with both regular and secret variables
-        let mut instance_vars = HashMap::new();
-        let mut web_instance_vars = HashMap::new();
-        web_instance_vars.insert("regular_var".to_string(), "regular_value".to_string());
-        web_instance_vars.insert("secret_password".to_string(), "very_secret".to_string());
-        web_instance_vars.insert("SECRET_TOKEN".to_string(), "another_secret".to_string());
-        web_instance_vars.insert("Secret_Key".to_string(), "mixed_case_secret".to_string());
-        web_instance_vars.insert("not_secret_port".to_string(), "8080".to_string());
-        instance_vars.insert("web".to_string(), web_instance_vars);
+        let instance_vars = create_instance_vars(&[(
+            "web",
+            &[
+                ("regular_var", "regular_value"),
+                ("secret_password", "very_secret"),
+                ("SECRET_TOKEN", "another_secret"),
+                ("Secret_Key", "mixed_case_secret"),
+                ("not_secret_port", "8080"),
+            ],
+        )]);
 
         let property = create_test_property("test_secrets", instance_vars);
 

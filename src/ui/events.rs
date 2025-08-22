@@ -8,7 +8,7 @@ use crate::models::TEMPLATES;
 use crate::ui::state::{Focus, State};
 use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
-    CreateProperty, ActionConfirmation, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
+    ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SmallScreen, SnapshotSelection,
 };
 
@@ -121,8 +121,10 @@ impl State {
                 }
                 KeyCode::Char('d') => {
                     if let Some(property) = self.properties.selected() {
-                        self.focus =
-                            Focus::Modal(Box::new(ActionConfirmation::delete_property(&property.name, &property.domain)));
+                        self.focus = Focus::Modal(Box::new(ActionConfirmation::delete_property(
+                            &property.name,
+                            &property.domain,
+                        )));
                     }
                 }
                 KeyCode::Char('e') => {
@@ -141,25 +143,42 @@ impl State {
                     }
                 }
                 KeyCode::Char('b') => {
-                    if let Some(property) = self.properties.selected_mut() {
-                        // Already logged by tracing::instrument
-                        let _ = property.start_snapshot();
+                    // Backup single container - only works when a container is selected
+                    if let Focus::Containers(containerlist) = &mut self.focus
+                        && let Some(container_name) = containerlist.selected_container_name()
+                        && let Some(property) = self.properties.selected_mut()
+                    {
+                        tracing::info!(
+                            %container_name,
+                            property_domain = %property.domain,
+                            "Starting snapshot for single container"
+                        );
+                        let _ = property.start_snapshot_for_instance(&container_name);
+                        return;
+                    }
+                    if let Focus::Properties = &mut self.focus {
+                        tracing::info!("Starting snapshot for all containers");
+
+                        if let Some(property) = self.properties.selected_mut() {
+                            // Already logged by tracing::instrument
+                            let _ = property.start_snapshot();
+                        }
                     }
                 }
                 KeyCode::Char('R') => {
                     // Restore snapshot - only works when a container is selected
-                    if let Focus::Containers(containerlist) = &mut self.focus 
+                    if let Focus::Containers(containerlist) = &mut self.focus
                         && let Some(container_name) = containerlist.selected_container_name()
                         && let Some(property) = self.properties.selected()
                     {
                         tracing::info!(
-                            %container_name, 
+                            %container_name,
                             property_domain = %property.domain,
                             "Opening snapshot selection modal for restore"
                         );
                         self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
                             container_name,
-                            property.domain.clone()
+                            property.domain.clone(),
                         )));
                     }
                 }

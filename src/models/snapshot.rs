@@ -115,11 +115,9 @@ impl RestoreStatus {
     /// Returns the snapshot name being restored, completed, or that failed to restore.
     pub fn snapshot_name(&self) -> Option<&str> {
         match self {
-            Self::InProgress { snapshot_name } 
+            Self::InProgress { snapshot_name }
             | Self::Completed { snapshot_name, .. }
-            | Self::Failed { snapshot_name, .. } => {
-                Some(snapshot_name)
-            }
+            | Self::Failed { snapshot_name, .. } => Some(snapshot_name),
             Self::Idle => None,
         }
     }

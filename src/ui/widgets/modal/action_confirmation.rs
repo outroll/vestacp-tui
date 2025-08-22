@@ -83,10 +83,8 @@ impl ActionConfirmation {
             "Restore Snapshot",
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) = property.start_restore_with_snapshot(
-                        &container_name,
-                        &snapshot_name,
-                    )
+                    && let Err(e) =
+                        property.start_restore_with_snapshot(&container_name, &snapshot_name)
                 {
                     return Err(Box::new(std::io::Error::other(format!(
                         "Failed to start restore: {e}"
