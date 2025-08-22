@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::snapshot::{RestoreStatus, SnapshotStatus};
+use crate::models::snapshot::{InstanceSnapshot, RestoreStatus};
 use crate::models::status::InstanceStatus;
 
 #[derive(Debug, Default, Clone)]
@@ -40,8 +40,8 @@ impl ContainerList {
             let names = property.get_instance_names();
             let container_name = names.get(index);
             tracing::debug!(
-                ?index, 
-                ?container_name, 
+                ?index,
+                ?container_name,
                 property_name = %property.name,
                 "Container selection"
             );
@@ -71,27 +71,11 @@ impl ContainerList {
         }
     }
 
-    /// Returns the selected container name and whether it has a restore operation available
-    #[allow(clippy::match_like_matches_macro)]
+    /// Returns whether the selected container has snapshots available for restore
     pub fn can_restore(&self) -> bool {
-        if let Some(container_name) = self.selected_container_name()
-            && let Some(property) = &self.property
-        {
-            // Check if there's a snapshot available for restore
-            matches!(
-                property
-                    .snapshot_status
-                    .instance_snapshots
-                    .get(&container_name),
-                Some(
-                    SnapshotStatus::Idle {
-                        last_snapshot: Some(_),
-                    } | SnapshotStatus::Failed {
-                        last_snapshot: Some(_),
-                        ..
-                    },
-                )
-            )
+        if let Some(container_name) = self.selected_container_name() {
+            InstanceSnapshot::list_snapshots(container_name)
+                .is_ok_and(|snapshots| !snapshots.is_empty())
         } else {
             false
         }
@@ -161,23 +145,18 @@ impl ContainerList {
                     snapshot_name,
                 }) => Span::raw(format!(" [RESTORE FAILED: {snapshot_name} - {error}]")).red(),
                 _ => {
-                    // No restore in progress, check snapshot status
-                    match property
-                        .snapshot_status
-                        .instance_snapshots
-                        .get(instance_name)
-                    {
-                        Some(SnapshotStatus::InProgress) => " [BACKING UP]".to_span().yellow(),
-                        Some(SnapshotStatus::Failed { .. }) => {
-                            " [LAST SNAPSHOT FAILED]".to_span().red()
+                    // No restore in progress, check if snapshot operation is in progress
+                    if property.is_snapshot_in_progress(instance_name) {
+                        " [BACKING UP]".to_span().yellow()
+                    } else {
+                        // Check if snapshots exist by querying Incus
+                        if InstanceSnapshot::list_snapshots(instance_name)
+                            .is_ok_and(|snapshots| !snapshots.is_empty())
+                        {
+                            " [BACKED UP]".to_span().green()
+                        } else {
+                            " [NO SNAPSHOT]".to_span().dim()
                         }
-                        Some(SnapshotStatus::Idle {
-                            last_snapshot: Some(_),
-                        }) => " [BACKED UP]".to_span().green(),
-                        Some(SnapshotStatus::Idle {
-                            last_snapshot: None,
-                        })
-                        | None => " [NO SNAPSHOT]".to_span().dim(),
                     }
                 }
             }
@@ -233,10 +212,7 @@ impl Widget for &mut ContainerList {
                 .wrap(Wrap { trim: true })
                 .render(area, buf);
         } else {
-            let list_items: Vec<ListItem> = statuses
-                .into_iter()
-                .map(result_to_list_item)
-                .collect();
+            let list_items: Vec<ListItem> = statuses.into_iter().map(result_to_list_item).collect();
 
             StatefulWidget::render(
                 List::new(list_items)

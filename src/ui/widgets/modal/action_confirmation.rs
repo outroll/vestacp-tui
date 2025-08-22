@@ -67,20 +67,30 @@ impl ActionConfirmation {
         )
     }
 
-    pub fn restore_snapshot(container_name: &str, property_domain: &str) -> Self {
-        let confirmation_text = container_name.to_string();
-        let container_name_clone = container_name.to_string();
+    pub fn restore_snapshot(
+        container_name: impl Into<String>,
+        property_domain: impl Into<String>,
+        snapshot_name: impl Into<String>,
+    ) -> Self {
+        let container_name = container_name.into();
+        let property_domain = property_domain.into();
+        let snapshot_name = snapshot_name.into();
         Self::new(
-            format!("You are about to restore the snapshot for container '{container_name}' on property '{property_domain}'. This action cannot be undone."),
-            confirmation_text,
+            format!(
+                "You are about to restore the snapshot '{snapshot_name}' for container '{container_name}' on property '{property_domain}'. This action cannot be undone."
+            ),
+            container_name.clone(),
             "Restore Snapshot",
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) = property.start_restore(&container_name_clone)
+                    && let Err(e) = property.start_restore_with_snapshot(
+                        &container_name,
+                        &snapshot_name,
+                    )
                 {
-                    return Err(Box::new(std::io::Error::other(
-                        format!("Failed to start restore: {e}")
-                    )));
+                    return Err(Box::new(std::io::Error::other(format!(
+                        "Failed to start restore: {e}"
+                    ))));
                 }
                 Ok(ModalAction::Close)
             },

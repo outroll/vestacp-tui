@@ -9,7 +9,7 @@ use crate::ui::state::{Focus, State};
 use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
     CreateProperty, ActionConfirmation, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, SmallScreen,
+    ModalAction, ModalStateAccess, SmallScreen, SnapshotSelection,
 };
 
 impl State {
@@ -155,11 +155,11 @@ impl State {
                         tracing::info!(
                             %container_name, 
                             property_domain = %property.domain,
-                            "Initiating restore confirmation for container"
+                            "Opening snapshot selection modal for restore"
                         );
-                        self.focus = Focus::Modal(Box::new(ActionConfirmation::restore_snapshot(
-                            &container_name,
-                            &property.domain
+                        self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
+                            container_name,
+                            property.domain.clone()
                         )));
                     }
                 }

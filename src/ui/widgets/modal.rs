@@ -26,6 +26,9 @@ pub(crate) use fill_variables::FillVariables;
 mod error_message;
 pub(crate) use error_message::ErrorMessage;
 
+mod snapshot_selection;
+pub(crate) use snapshot_selection::SnapshotSelection;
+
 use crate::ui::state::Focus;
 use crate::ui::widgets::PropertyList;
 

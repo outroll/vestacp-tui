@@ -236,7 +236,6 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument]
-    #[allow(dead_code)] // Will be used for showing last snapshot in the future
     pub(crate) fn list_snapshots(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
     ) -> Result<Vec<Self>, InstanceOperationError> {
@@ -260,9 +259,10 @@ impl InstanceSnapshot {
             ));
         }
 
-        let response: Vec<InstanceSnapshot> = serde_json::from_slice(&output.stdout)
+        let mut response: Vec<InstanceSnapshot> = serde_json::from_slice(&output.stdout)
             .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))?;
 
+        response.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         Ok(response)
     }
 
