@@ -84,112 +84,149 @@ impl State {
     }
 
     fn handle_global_events(&mut self, event: &Event) {
-        if let Event::Key(key) = event {
-            match key.code {
-                KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
-                    self.exit = true;
-                }
-                KeyCode::Tab | KeyCode::BackTab => {
-                    match (&self.focus, self.properties.selected()) {
-                        (Focus::Properties, property) => {
-                            self.focus = Focus::Containers(Box::new(
-                                ContainerList::new(property.cloned()).with_first_selected(),
-                            ));
-                        }
-                        (Focus::Containers(_containerlist), _) => self.focus = Focus::Properties,
-                        _ => {}
-                    }
-                }
-                KeyCode::Enter => {
-                    if let (Focus::Properties, property) = (&self.focus, self.properties.selected())
-                    {
-                        self.focus = Focus::Containers(Box::new(
-                            ContainerList::new(property.cloned()).with_first_selected(),
-                        ));
-                    }
-                }
-                KeyCode::Char('a') => {
-                    self.focus = Focus::Modal(Box::new(CreateProperty::new(
-                        // Iters and Arcs are cheap clone. Use the key only to
-                        // sort without accessing Arcs and locking the RwLock
-                        TEMPLATES
-                            .iter()
-                            .sorted_by(|(a, _), (b, _)| a.cmp(b))
-                            .map(|(_, val)| val)
-                            .cloned(),
-                    )));
-                }
-                KeyCode::Char('d') => {
-                    if let Some(property) = self.properties.selected() {
-                        self.focus = Focus::Modal(Box::new(ActionConfirmation::delete_property(
-                            &property.name,
-                            &property.domain,
-                        )));
-                    }
-                }
-                KeyCode::Char('e') => {
-                    if let Some(property) = self.properties.selected() {
-                        self.focus = Focus::Modal(Box::new(EditProperty::new(property.clone())));
-                    }
-                }
-                KeyCode::Char('h') => {
-                    self.focus = Focus::Modal(Box::new(Help));
-                }
-                KeyCode::Char('k') => {
-                    if let Some(property) = self.properties.selected() {
-                        self.focus = Focus::Modal(Box::new(DeploymentKey::new(
-                            property.deployment_key.clone(),
-                        )));
-                    }
-                }
-                KeyCode::Char('b') => {
-                    // Backup single container - only works when a container is selected
-                    if let Focus::Containers(containerlist) = &mut self.focus
-                        && let Some(container_name) = containerlist.selected_container_name()
-                        && let Some(property) = self.properties.selected()
-                    {
-                        tracing::info!(
-                            %container_name,
-                            property_domain = %property.domain,
-                            "Opening confirmation dialog for single container snapshot"
-                        );
-                        self.focus = Focus::Modal(Box::new(ActionConfirmation::create_snapshot_single_container(
-                            container_name,
-                            property.domain.clone(),
-                        )));
-                        return;
-                    }
-                    if let Focus::Properties = &mut self.focus
-                        && let Some(property) = self.properties.selected()
-                    {
-                        tracing::info!(
-                            property_domain = %property.domain,
-                            "Opening confirmation dialog for all containers snapshot"
-                        );
-                        self.focus = Focus::Modal(Box::new(ActionConfirmation::create_snapshot_all_containers(
-                            property.domain.clone(),
-                        )));
-                    }
-                }
-                KeyCode::Char('R') => {
-                    // Restore snapshot - only works when a container is selected
-                    if let Focus::Containers(containerlist) = &mut self.focus
-                        && let Some(container_name) = containerlist.selected_container_name()
-                        && let Some(property) = self.properties.selected()
-                    {
-                        tracing::info!(
-                            %container_name,
-                            property_domain = %property.domain,
-                            "Opening snapshot selection modal for restore"
-                        );
-                        self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
-                            container_name,
-                            property.domain.clone(),
-                        )));
-                    }
-                }
-                _ => {}
+        let Event::Key(key) = event else { return };
+
+        match key.code {
+            KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
+                self.exit = true;
             }
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.handle_tab_navigation();
+            }
+            KeyCode::Enter => {
+                self.handle_enter_key();
+            }
+            KeyCode::Char('a') => {
+                self.handle_add_property();
+            }
+            KeyCode::Char('d') => {
+                self.handle_delete_property();
+            }
+            KeyCode::Char('e') => {
+                self.handle_edit_property();
+            }
+            KeyCode::Char('h') => {
+                self.focus = Focus::Modal(Box::new(Help));
+            }
+            KeyCode::Char('k') => {
+                self.handle_deployment_key();
+            }
+            KeyCode::Char('b') => {
+                self.handle_create_snapshot();
+            }
+            KeyCode::Char('R') => {
+                self.handle_restore_snapshot();
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_tab_navigation(&mut self) {
+        match (&self.focus, self.properties.selected()) {
+            (Focus::Properties, property) => {
+                self.focus = Focus::Containers(Box::new(
+                    ContainerList::new(property.cloned()).with_first_selected(),
+                ));
+            }
+            (Focus::Containers(_containerlist), _) => {
+                self.focus = Focus::Properties;
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_enter_key(&mut self) {
+        if let (Focus::Properties, property) = (&self.focus, self.properties.selected()) {
+            self.focus = Focus::Containers(Box::new(
+                ContainerList::new(property.cloned()).with_first_selected(),
+            ));
+        }
+    }
+
+    fn handle_add_property(&mut self) {
+        self.focus = Focus::Modal(Box::new(CreateProperty::new(
+            // Iters and Arcs are cheap clone. Use the key only to
+            // sort without accessing Arcs and locking the RwLock
+            TEMPLATES
+                .iter()
+                .sorted_by(|(a, _), (b, _)| a.cmp(b))
+                .map(|(_, val)| val)
+                .cloned(),
+        )));
+    }
+
+    fn handle_delete_property(&mut self) {
+        if let Some(property) = self.properties.selected() {
+            self.focus = Focus::Modal(Box::new(ActionConfirmation::delete_property(
+                &property.name,
+                &property.domain,
+            )));
+        }
+    }
+
+    fn handle_edit_property(&mut self) {
+        if let Some(property) = self.properties.selected() {
+            self.focus = Focus::Modal(Box::new(EditProperty::new(property.clone())));
+        }
+    }
+
+    fn handle_deployment_key(&mut self) {
+        if let Some(property) = self.properties.selected() {
+            self.focus = Focus::Modal(Box::new(DeploymentKey::new(
+                property.deployment_key.clone(),
+            )));
+        }
+    }
+
+    fn handle_create_snapshot(&mut self) {
+        // Create snapshot for single container when a container is selected
+        if let Focus::Containers(containerlist) = &mut self.focus
+            && let Some(container_name) = containerlist.selected_container_name()
+            && let Some(property) = self.properties.selected()
+        {
+            tracing::info!(
+                %container_name,
+                property_domain = %property.domain,
+                "Opening confirmation dialog for single container snapshot"
+            );
+            self.focus = Focus::Modal(Box::new(
+                ActionConfirmation::create_snapshot_single_container(
+                    container_name,
+                    property.domain.clone(),
+                ),
+            ));
+            return;
+        }
+
+        // Create snapshot for all containers when in properties view
+        if let Focus::Properties = &mut self.focus
+            && let Some(property) = self.properties.selected()
+        {
+            tracing::info!(
+                property_domain = %property.domain,
+                "Opening confirmation dialog for all containers snapshot"
+            );
+            self.focus = Focus::Modal(Box::new(
+                ActionConfirmation::create_snapshot_all_containers(property.domain.clone()),
+            ));
+        }
+    }
+
+    fn handle_restore_snapshot(&mut self) {
+        // Restore snapshot - only works when a container is selected
+        if let Focus::Containers(containerlist) = &mut self.focus
+            && let Some(container_name) = containerlist.selected_container_name()
+            && let Some(property) = self.properties.selected()
+        {
+            tracing::info!(
+                %container_name,
+                property_domain = %property.domain,
+                "Opening snapshot selection modal for restore"
+            );
+            self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
+                container_name,
+                property.domain.clone(),
+            )));
         }
     }
 }

@@ -246,7 +246,7 @@ impl Modal for ActionConfirmation {
         let height = 8_u16.min(area.height.saturating_sub(2));
         let x = (area.width.saturating_sub(width)) / 2;
         let y = (area.height.saturating_sub(height)) / 2;
-        
+
         Rect {
             x,
             y,
