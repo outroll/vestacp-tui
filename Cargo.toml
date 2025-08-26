@@ -24,6 +24,8 @@ reqwest = { version = "0.12.22", features = [
   "blocking",
 ], default-features = false }
 regex = "1.11.1"
+chrono = { version = "0.4", features = ["serde"] }
+cron = "0.13"
 
 [lints.rust]
 unreachable_pub = "warn"

@@ -9,7 +9,7 @@ use crate::ui::state::{Focus, State};
 use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
     ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, SmallScreen, SnapshotSelection,
+    ModalAction, ModalStateAccess, SchedulerModal, SmallScreen, SnapshotSelection,
 };
 
 impl State {
@@ -116,6 +116,9 @@ impl State {
             }
             KeyCode::Char('R') => {
                 self.handle_restore_snapshot();
+            }
+            KeyCode::Char('S') => {
+                self.handle_schedule_snapshots();
             }
             _ => {}
         }
@@ -227,6 +230,29 @@ impl State {
                 container_name,
                 property.domain.clone(),
             )));
+        }
+    }
+
+    fn handle_schedule_snapshots(&mut self) {
+        // Schedule snapshots - only works when a container is selected
+        if let Focus::Containers(containerlist) = &mut self.focus
+            && let Some(container_name) = containerlist.selected_container_name()
+            && let Some(property) = self.properties.selected()
+        {
+            tracing::info!(
+                %container_name,
+                property_domain = %property.domain,
+                "Opening scheduler modal for container"
+            );
+            match SchedulerModal::new(property.domain.clone(), container_name) {
+                Ok(modal) => {
+                    self.focus = Focus::Modal(Box::new(modal));
+                }
+                Err(e) => {
+                    tracing::error!(?e, "Failed to create scheduler modal");
+                    self.error_message = Some(ErrorMessage(Box::new(e)));
+                }
+            }
         }
     }
 }

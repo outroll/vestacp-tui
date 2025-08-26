@@ -4,6 +4,7 @@ use std::fs::File;
 
 mod incus;
 mod models;
+mod scheduler;
 mod ui;
 use crate::ui::state::State;
 pub mod util;

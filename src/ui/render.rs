@@ -51,6 +51,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
                 (&[KeyCode::Tab], "Back to Properties"),
                 (&[KeyCode::Char('b')], "Create Snapshot"),
                 (&[KeyCode::Char('q')], "Quit"),
+                (&[KeyCode::Char('S')], "Manage Schedules"),
                 (&[KeyCode::Char('R')], "Restore Snapshot"),
             ],
         },
