@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
+use std::fs::OpenOptions;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
@@ -11,6 +13,7 @@ use crate::models::snapshot::{
 };
 
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
+use crate::scheduler::SnapshotSchedule;
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
 use crate::util::current_timestamp;
@@ -36,6 +39,9 @@ pub struct Property {
     pub instance_variables: HashMap<String, HashMap<String, String>>,
     /// Snapshot status for this property's instances
     pub snapshot_status: PropertySnapshotStatus,
+    /// Snapshot schedules for containers in this property
+    #[serde(default)]
+    pub schedules: std::collections::HashMap<String, SnapshotSchedule>,
 }
 
 mod serde_template_by_name {
@@ -199,13 +205,65 @@ impl Property {
     ///
     /// # Errors
     ///
-    /// Returns a `PersistencyError` if the properties cannot be serialized or
-    /// the file cannot be written.
+    /// Returns a `PersistencyError` if the properties cannot be serialized,
+    /// the file cannot be locked, or the file cannot be written.
     pub fn save_properties(properties: &[Self]) -> Result<(), PersistencyError> {
+        let temp_path = format!("{}.tmp.{}", Self::SAVE_PATH, std::process::id());
+        let lock_path = format!("{}.lock", Self::SAVE_PATH);
+
+        // Retry for up to 5 seconds
+        let start_time = Instant::now();
+        let timeout = Duration::from_secs(5);
+
+        loop {
+            // Try to create a lock file atomically
+            match OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&lock_path)
+            {
+                Ok(_lock_file) => {
+                    // We got the lock, perform the save operation
+                    let save_result = Self::perform_atomic_save(properties, &temp_path);
+
+                    // Always clean up the lock file
+                    let _ = std::fs::remove_file(&lock_path);
+
+                    return save_result;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    // Lock file exists, check if we should timeout
+                    if start_time.elapsed() > timeout {
+                        return Err(PersistencyError::IO(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "Timed out waiting for file lock",
+                        )));
+                    }
+
+                    // Wait a bit before retrying
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => {
+                    // Other error creating lock file
+                    return Err(PersistencyError::IO(e));
+                }
+            }
+        }
+    }
+
+    /// Performs the actual atomic save operation
+    fn perform_atomic_save(properties: &[Self], temp_path: &str) -> Result<(), PersistencyError> {
+        // Serialize the data
         let mut obj = serde_json::Map::new();
         obj.insert("properties".to_string(), serde_json::to_value(properties)?);
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
-        std::fs::write(Self::SAVE_PATH, json)?;
+
+        // Write to temporary file first
+        std::fs::write(temp_path, &json)?;
+
+        // Atomically replace the original file
+        std::fs::rename(temp_path, Self::SAVE_PATH)?;
+
         Ok(())
     }
 
@@ -433,7 +491,6 @@ impl Property {
 
     /// Checks and updates the status of pending restore operations.
     /// This should be called periodically to update the UI with restore completion status.
-    #[allow(clippy::too_many_lines)]
     pub fn check_restore_completion(&mut self) {
         let restoring_instances: Vec<String> = self
             .snapshot_status
@@ -697,6 +754,7 @@ mod tests {
             deployment_key: None,
             instance_variables,
             snapshot_status: PropertySnapshotStatus::default(),
+            schedules: std::collections::HashMap::new(),
         }
     }
 

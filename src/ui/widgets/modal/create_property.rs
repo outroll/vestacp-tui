@@ -152,6 +152,7 @@ impl CreateProperty {
             deployment_key: None,
             instance_variables: HashMap::new(), // Will be populated later in finish_create_property
             snapshot_status: PropertySnapshotStatus::default(),
+            schedules: HashMap::new(),
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.

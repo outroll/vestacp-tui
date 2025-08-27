@@ -27,6 +27,7 @@ impl State {
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
+                scheduler_client: &mut self.scheduler_client,
             };
 
             // An error message is basically the same as any other modal, but with higher priority.
@@ -244,15 +245,7 @@ impl State {
                 property_domain = %property.domain,
                 "Opening scheduler modal for container"
             );
-            match SchedulerModal::new(property.domain.clone(), container_name) {
-                Ok(modal) => {
-                    self.focus = Focus::Modal(Box::new(modal));
-                }
-                Err(e) => {
-                    tracing::error!(?e, "Failed to create scheduler modal");
-                    self.error_message = Some(ErrorMessage(Box::new(e)));
-                }
-            }
+            self.focus = Focus::Modal(Box::new(SchedulerModal::new(property, container_name)));
         }
     }
 }

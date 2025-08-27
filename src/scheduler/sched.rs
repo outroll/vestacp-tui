@@ -12,7 +12,7 @@ use tracing::warn;
 
 /// Schedule period configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct SchedulePeriod {
+pub struct SchedulePeriod {
     /// Cron expression for when to run
     pub cron_expression: String,
     /// How many days after creation the snapshot should expire
@@ -87,112 +87,6 @@ impl SchedulePeriod {
         }
     }
 
-    /// Convert cron expression to systemd calendar format
-    pub(crate) fn to_systemd_calendar(&self) -> String {
-        // Handle known predefined patterns first
-        match self.cron_expression.as_str() {
-            "0 2 * * *" => return "*-*-* 02:00:00".to_string(), // Daily 2 AM
-            "0 2 * * 0" => return "Sun *-*-* 02:00:00".to_string(), // Sunday 2 AM
-            "0 2 1 * *" => return "*-*-01 02:00:00".to_string(), // 1st of month 2 AM
-            _ => {}                                             // Continue to dynamic parsing
-        }
-
-        // Try to parse the cron expression and convert to systemd format
-        if Schedule::from_str(&self.cron_expression).is_ok() {
-            // For testing, we'll create a basic conversion for common patterns
-            if let Some(calendar) = self.convert_cron_to_calendar(&self.cron_expression) {
-                return calendar;
-            }
-        }
-
-        // Fallback to basic time extraction for testing
-        warn!(
-            "Custom cron expression '{}' using basic conversion for systemd calendar format.",
-            self.cron_expression
-        );
-
-        if let Some(time) = self.extract_time_from_cron() {
-            format!("*-*-* {time}:00")
-        } else {
-            warn!(
-                "Custom cron expression '{}' could not be parsed for time.",
-                self.cron_expression
-            );
-            "*-*-* 00:00:00".to_string() // Fallback to midnight
-        }
-    }
-
-    /// Convert cron expression to systemd calendar format (enhanced for testing)
-    fn convert_cron_to_calendar(&self, cron_expr: &str) -> Option<String> {
-        let parts: Vec<&str> = cron_expr.split_whitespace().collect();
-        if parts.len() != 5 {
-            return None;
-        }
-
-        let (minute, hour, day, _month, weekday) =
-            (parts[0], parts[1], parts[2], parts[3], parts[4]);
-
-        // Parse time components
-        let time_str = match (minute.parse::<u8>(), hour.parse::<u8>()) {
-            (Ok(m), Ok(h)) if h <= 23 && m <= 59 => format!("{h:02}:{m:02}:00"),
-            _ => return None, // Can't parse time
-        };
-
-        // Handle different scheduling patterns
-        match (day, weekday) {
-            // Specific weekday (0=Sunday, 1=Monday, etc.)
-            ("*", weekday) if weekday != "*" => {
-                if let Ok(wd) = weekday.parse::<u8>() {
-                    let day_name = match wd {
-                        0 => "Sun",
-                        1 => "Mon",
-                        2 => "Tue",
-                        3 => "Wed",
-                        4 => "Thu",
-                        5 => "Fri",
-                        6 => "Sat",
-                        _ => return None,
-                    };
-                    Some(format!("{day_name} *-*-* {time_str}"))
-                } else {
-                    None
-                }
-            }
-            // Specific day of month
-            (day, "*") if day != "*" => {
-                if let Ok(d) = day.parse::<u8>() {
-                    if (1..=31).contains(&d) {
-                        Some(format!("*-*-{d:02} {time_str}"))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            }
-            // Daily (both day and weekday are *)
-            ("*", "*") => Some(format!("*-*-* {time_str}")),
-            // Complex patterns not easily convertible
-            _ => None,
-        }
-    }
-
-    /// Extract time from cron expression (basic implementation)
-    fn extract_time_from_cron(&self) -> Option<String> {
-        let parts: Vec<&str> = self.cron_expression.split_whitespace().collect();
-        if parts.len() >= 2 {
-            let minute = parts[0];
-            let hour = parts[1];
-            if let (Ok(m), Ok(h)) = (minute.parse::<u8>(), hour.parse::<u8>())
-                && h <= 23
-                && m <= 59
-            {
-                return Some(format!("{h:02}:{m:02}"));
-            }
-        }
-        None
-    }
-
     /// Get expiration timestamp for a snapshot created now
     pub(crate) fn expiration_timestamp(&self) -> String {
         let now = SystemTime::now();
@@ -216,7 +110,7 @@ impl SchedulePeriod {
 
 /// A configured snapshot schedule
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct SnapshotSchedule {
+pub struct SnapshotSchedule {
     /// Unique identifier for this schedule
     pub id: String,
     /// Human-readable name for the schedule
@@ -233,8 +127,8 @@ pub(crate) struct SnapshotSchedule {
     pub created_at: SystemTime,
     /// Last time this schedule ran (if ever)
     pub last_run: Option<SystemTime>,
-    /// Next scheduled run time (calculated)
-    pub next_run: Option<SystemTime>,
+    /// Next scheduled run time (required)
+    pub next_run: SystemTime,
 }
 
 impl SnapshotSchedule {
@@ -254,6 +148,15 @@ impl SnapshotSchedule {
             timestamp
         );
 
+        // Calculate initial next_run time based on cron expression
+        let schedule = cron::Schedule::from_str(&period.cron_expression)
+            .expect("Invalid cron expression for schedule");
+        let next = schedule
+            .upcoming(chrono::Utc)
+            .next()
+            .expect("Could not calculate next run time");
+        let next_run = std::time::SystemTime::from(next);
+
         Self {
             id,
             name,
@@ -263,7 +166,60 @@ impl SnapshotSchedule {
             enabled: true,
             created_at: SystemTime::now(),
             last_run: None,
-            next_run: None, // Will be calculated when schedule is created
+            next_run,
         }
+    }
+
+    /// Check if this schedule is due to run
+    pub(crate) fn is_due(&self) -> bool {
+        self.enabled && self.next_run <= SystemTime::now()
+    }
+
+    /// Create a new snapshot schedule with a specified ID
+    pub(crate) fn new_with_id(
+        name: String,
+        property_domain: String,
+        container_name: String,
+        period: SchedulePeriod,
+        id: String,
+    ) -> Self {
+        // Calculate initial next_run time based on cron expression
+        let schedule = cron::Schedule::from_str(&period.cron_expression)
+            .expect("Invalid cron expression for schedule");
+        let next = schedule
+            .upcoming(chrono::Utc)
+            .next()
+            .expect("Could not calculate next run time");
+        let next_run = std::time::SystemTime::from(next);
+
+        Self {
+            id,
+            name,
+            property_domain,
+            container_name,
+            period,
+            enabled: true,
+            created_at: SystemTime::now(),
+            last_run: None,
+            next_run,
+        }
+    }
+
+    /// Update the next run time after execution
+    pub(crate) fn update_next_run(&mut self) {
+        if let Ok(schedule) = cron::Schedule::from_str(&self.period.cron_expression) {
+            if let Some(next) = schedule.upcoming(chrono::Utc).next() {
+                self.next_run = SystemTime::from(next);
+            } else {
+                // If we can't calculate next run, disable the schedule
+                self.enabled = false;
+            }
+        } else {
+            // If cron expression is invalid, disable the schedule
+            self.enabled = false;
+        }
+
+        // Update last run time
+        self.last_run = Some(SystemTime::now());
     }
 }

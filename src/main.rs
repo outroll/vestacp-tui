@@ -7,6 +7,7 @@ mod models;
 mod scheduler;
 mod ui;
 use crate::ui::state::State;
+use tracing::{info, warn};
 pub mod util;
 
 /// Similar to the `std::dbg!` macro, but generates `tracing` events rather
@@ -63,9 +64,69 @@ fn init_logging() -> std::io::Result<()> {
 
 fn main() -> Result<(), std::io::Error> {
     init_logging()?;
+
+    // Check for daemon flag
+    let args: Vec<String> = std::env::args().collect();
+    let daemon_mode = args.contains(&"--daemon".to_string());
+
+    if daemon_mode {
+        // Run in daemon mode
+        run_daemon().map(|_| ())
+    } else {
+        // Run TUI mode with potential auto-daemon start
+        run_tui()
+    }
+}
+
+/// Runs the application in daemon mode, processing scheduled tasks in the background.
+///
+/// # Errors
+///
+/// Returns an error if loading properties fails or if there's an error starting the daemon process.
+pub fn run_daemon() -> Result<Vec<crate::models::Property>, std::io::Error> {
+    use crate::models::Property;
+    use crate::scheduler::SchedulerRuntime;
+
+    tracing::info!("Starting VestaCP scheduler daemon");
+
+    // Load properties
+    let properties =
+        Property::load_properties().map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    // Run as daemon with IPC server
+    SchedulerRuntime::run_as_daemon(properties.clone())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    Ok(properties)
+}
+
+fn run_tui() -> Result<(), std::io::Error> {
+    use crate::models::Property;
+    use crate::scheduler::SchedulerClient;
+
+    // Load properties
+    let properties =
+        Property::load_properties().map_err(|e| std::io::Error::other(e.to_string()))?;
+
+    // Create client
+    let client = SchedulerClient::default();
+
+    // Ensure daemon is running if needed
+    if let Err(e) = client.ensure_daemon_running() {
+        warn!(?e, "Failed to start scheduler daemon");
+    } else {
+        info!("Ensured scheduler daemon is running");
+
+        // Sync properties with daemon to ensure it has latest data
+        if let Err(e) = client.sync_properties(&properties) {
+            warn!(?e, "Failed to sync properties with daemon");
+        }
+    }
+
+    // Run TUI with integrated scheduler client
     let mut terminal = ratatui::init();
-    let app_result = State::load().unwrap_or_default().run(&mut terminal);
+    State::new(properties).run(&mut terminal)?;
     ratatui::restore();
 
-    app_result
+    Ok(())
 }

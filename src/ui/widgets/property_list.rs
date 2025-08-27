@@ -22,15 +22,13 @@ impl Deref for PropertyList {
 }
 
 impl PropertyList {
-    pub fn new(properties: Vec<Property>) -> Self {
+    pub fn new(properties: impl IntoIterator<Item = Property>) -> Self {
         let mut state = ListState::default();
-        if !properties.is_empty() {
+        let list: Vec<Property> = properties.into_iter().collect();
+        if !list.is_empty() {
             state.select_first();
         }
-        Self {
-            list: properties,
-            state,
-        }
+        Self { list, state }
     }
 
     pub fn push(&mut self, property: Property) {

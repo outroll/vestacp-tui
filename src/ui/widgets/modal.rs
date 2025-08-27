@@ -32,6 +32,7 @@ pub(crate) use snapshot_selection::SnapshotSelection;
 mod scheduler;
 pub(crate) use scheduler::SchedulerModal;
 
+use crate::scheduler::SchedulerClient;
 use crate::ui::state::Focus;
 use crate::ui::widgets::PropertyList;
 
@@ -50,6 +51,7 @@ pub(crate) enum ModalAction {
 #[derive(Debug)]
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
+    pub scheduler_client: &'a mut SchedulerClient,
 }
 
 /// A special kind of widget that can be rendered on top of the main UI. It,

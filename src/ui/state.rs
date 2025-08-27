@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 
-use crate::models::{PersistencyError, Property};
+use crate::models::Property;
+use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
 use crate::ui::widgets::{ContainerList, PropertyList};
 
@@ -29,15 +30,17 @@ pub(crate) struct State {
     /// Indicates whether the application should exit.
     /// This is set to true when the user wants to exit the application.
     pub exit: bool,
+
+    /// Client to communicate with the scheduler daemon
+    pub scheduler_client: SchedulerClient,
 }
 
 impl State {
-    pub(crate) fn load() -> Result<Self, PersistencyError> {
-        let properties = Property::load_properties()?;
-        Ok(Self {
+    pub(crate) fn new(properties: impl IntoIterator<Item = Property>) -> Self {
+        Self {
             properties: PropertyList::new(properties),
             ..Default::default()
-        })
+        }
     }
 
     pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
