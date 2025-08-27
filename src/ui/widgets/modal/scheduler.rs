@@ -387,7 +387,23 @@ impl SchedulerModal {
         // Determine if custom options are being shown
         let show_custom = self.form_state.period_selection.selected() == Some(3);
 
-        // Calculate exact space needed for form content
+        // Calculate layout areas
+        let (form_area, help_area) = Self::calculate_schedule_layout(area, show_custom);
+        let areas = Self::split_form_areas(form_area, show_custom);
+
+        // Render form components
+        self.render_schedule_name_input(areas[0], buf);
+        self.render_period_selection(areas[1], buf);
+        
+        if show_custom && areas.len() > 2 {
+            self.render_custom_options(areas[2], buf);
+        }
+
+        // Render help text
+        self.render_schedule_help_text(help_area, show_custom, buf);
+    }
+
+    fn calculate_schedule_layout(area: Rect, show_custom: bool) -> (Rect, Rect) {
         let form_height = if show_custom {
             3 + 8 + 6 // name + period + custom = 17 lines
         } else {
@@ -400,7 +416,10 @@ impl SchedulerModal {
         ])
         .areas(area);
 
-        // Create layout for form components
+        (form_area, help_area)
+    }
+
+    fn split_form_areas(form_area: Rect, show_custom: bool) -> Vec<Rect> {
         let constraints = if show_custom {
             vec![
                 Constraint::Length(3), // name
@@ -414,12 +433,10 @@ impl SchedulerModal {
             ]
         };
 
-        let areas = Layout::vertical(constraints).split(form_area);
-        let name_area = areas[0];
-        let period_area = areas[1];
-        let custom_area = if show_custom { Some(areas[2]) } else { None };
+        Layout::vertical(constraints).split(form_area).to_vec()
+    }
 
-        // Schedule name input
+    fn render_schedule_name_input(&self, area: Rect, buf: &mut Buffer) {
         let name_block = Block::default()
             .borders(Borders::ALL)
             .title("Schedule Name")
@@ -430,16 +447,17 @@ impl SchedulerModal {
                     Style::default()
                 },
             );
-        Clear.render(name_area, buf);
-        name_block.render(name_area, buf);
+        Clear.render(area, buf);
+        name_block.render(area, buf);
 
-        let inner = name_area.inner(Margin {
+        let inner = area.inner(Margin {
             horizontal: 1,
             vertical: 1,
         });
         Paragraph::new(self.form_state.schedule_name.value()).render(inner, buf);
+    }
 
-        // Period selection
+    fn render_period_selection(&mut self, area: Rect, buf: &mut Buffer) {
         let periods = Self::get_predefined_periods();
         let items: Vec<ListItem> = periods
             .iter()
@@ -462,63 +480,63 @@ impl SchedulerModal {
             .highlight_style(Style::default().black().on_yellow().bold())
             .highlight_symbol("> ");
 
-        Clear.render(period_area, buf);
+        Clear.render(area, buf);
 
         StatefulWidget::render(
             list,
-            period_area,
+            area,
             buf,
             &mut self.form_state.period_selection,
         );
+    }
 
-        // Custom options (shown when "Custom" is selected)
-        if let Some(custom_area) = custom_area {
-            Clear.render(custom_area, buf);
-            let [cron_area, expire_area] =
-                Layout::vertical([Constraint::Length(3), Constraint::Length(3)]).areas(custom_area);
+    fn render_custom_options(&self, area: Rect, buf: &mut Buffer) {
+        Clear.render(area, buf);
+        let [cron_area, expire_area] =
+            Layout::vertical([Constraint::Length(3), Constraint::Length(3)]).areas(area);
 
-            // Custom cron expression
-            let cron_block = Block::default()
-                .borders(Borders::ALL)
-                .title(
-                    "Cron Expression (min hour day month weekday, e.g., '0 2 * * *' for daily 2AM)",
-                )
-                .border_style(
-                    if matches!(self.form_state.focused_field, CreateFormField::CustomCron) {
-                        Style::default().yellow()
-                    } else {
-                        Style::default()
-                    },
-                );
-            cron_block.render(cron_area, buf);
+        // Custom cron expression
+        let cron_block = Block::default()
+            .borders(Borders::ALL)
+            .title(
+                "Cron Expression (min hour day month weekday, e.g., '0 2 * * *' for daily 2AM)",
+            )
+            .border_style(
+                if matches!(self.form_state.focused_field, CreateFormField::CustomCron) {
+                    Style::default().yellow()
+                } else {
+                    Style::default()
+                },
+            );
+        cron_block.render(cron_area, buf);
 
-            let inner = cron_area.inner(Margin {
-                horizontal: 1,
-                vertical: 1,
-            });
-            Paragraph::new(self.form_state.custom_cron.value()).render(inner, buf);
+        let inner = cron_area.inner(Margin {
+            horizontal: 1,
+            vertical: 1,
+        });
+        Paragraph::new(self.form_state.custom_cron.value()).render(inner, buf);
 
-            // Custom expire days
-            let expire_block = Block::default()
-                .borders(Borders::ALL)
-                .title("Expire After (days)")
-                .border_style(
-                    if matches!(self.form_state.focused_field, CreateFormField::CustomExpire) {
-                        Style::default().yellow()
-                    } else {
-                        Style::default()
-                    },
-                );
-            expire_block.render(expire_area, buf);
+        // Custom expire days
+        let expire_block = Block::default()
+            .borders(Borders::ALL)
+            .title("Expire After (days)")
+            .border_style(
+                if matches!(self.form_state.focused_field, CreateFormField::CustomExpire) {
+                    Style::default().yellow()
+                } else {
+                    Style::default()
+                },
+            );
+        expire_block.render(expire_area, buf);
 
-            let inner = expire_area.inner(Margin {
-                horizontal: 1,
-                vertical: 1,
-            });
-            Paragraph::new(self.form_state.custom_expire_days.value()).render(inner, buf);
-        }
+        let inner = expire_area.inner(Margin {
+            horizontal: 1,
+            vertical: 1,
+        });
+        Paragraph::new(self.form_state.custom_expire_days.value()).render(inner, buf);
+    }
 
-        // Help text - contextual based on current selection
+    fn render_schedule_help_text(&self, area: Rect, show_custom: bool, buf: &mut Buffer) {
         let help_text = if show_custom
             && matches!(self.form_state.focused_field, CreateFormField::CustomCron)
         {
@@ -527,7 +545,7 @@ impl SchedulerModal {
             "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel"
         };
 
-        Paragraph::new(help_text).centered().render(help_area, buf);
+        Paragraph::new(help_text).centered().render(area, buf);
     }
 
     /// Render the manage schedules list

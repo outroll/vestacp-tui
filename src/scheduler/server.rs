@@ -155,276 +155,113 @@ impl SchedulerServer {
         command: SchedulerCommand,
     ) -> Result<SchedulerResponse, SchedulerError> {
         match command {
-            SchedulerCommand::GetStatus => {
-                let runtime = self.runtime.read().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire read lock on runtime".to_string(),
-                    )
-                })?;
-
-                // Count schedules
-                let schedule_count = runtime.properties.iter().map(|p| p.schedules.len()).sum();
-
-                // Get next run time
-                let next_run = runtime
-                    .properties
-                    .iter()
-                    .flat_map(|p| p.schedules.values())
-                    .filter_map(|s| if s.enabled { Some(s.next_run) } else { None })
-                    .min();
-
-                Ok(SchedulerResponse::Status {
-                    running: true,
-                    schedule_count,
-                    next_run,
-                })
-            }
-
+            SchedulerCommand::GetStatus => self.handle_get_status(),
             SchedulerCommand::GetSchedules {
                 property_domain,
                 container_name,
-            } => {
-                let runtime = self.runtime.read().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire read lock on runtime".to_string(),
-                    )
-                })?;
-
-                // Find property
-                let property = runtime
-                    .properties
-                    .iter()
-                    .find(|p| p.domain == property_domain);
-
-                match property {
-                    Some(property) => {
-                        // Filter schedules by container name if specified
-                        let schedules = property
-                            .schedules
-                            .values()
-                            .filter(|s| {
-                                container_name
-                                    .as_ref()
-                                    .is_none_or(|name| s.container_name == *name)
-                            })
-                            .cloned()
-                            .collect::<Vec<_>>();
-
-                        Ok(SchedulerResponse::Schedules { schedules })
-                    }
-                    None => Ok(SchedulerResponse::Error {
-                        message: format!("Property not found: {property_domain}"),
-                    }),
-                }
-            }
-
-            SchedulerCommand::AddSchedule { schedule } => {
-                let mut runtime = self.runtime.write().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire write lock on runtime".to_string(),
-                    )
-                })?;
-
-                // Find property
-                let property = runtime
-                    .properties
-                    .iter_mut()
-                    .find(|p| p.domain == schedule.property_domain);
-
-                match property {
-                    Some(property) => {
-                        // Add schedule
-                        property.schedules.insert(schedule.id.clone(), schedule);
-
-                        // Save properties
-                        match Property::save_properties(&runtime.properties) {
-                            Ok(()) => Ok(SchedulerResponse::Success),
-                            Err(e) => Ok(SchedulerResponse::Error {
-                                message: format!("Failed to save properties: {e}"),
-                            }),
-                        }
-                    }
-                    None => Ok(SchedulerResponse::Error {
-                        message: format!("Property not found: {}", schedule.property_domain),
-                    }),
-                }
-            }
-
+            } => self.handle_get_schedules(&property_domain, container_name.as_deref()),
+            SchedulerCommand::AddSchedule { schedule } => self.handle_add_schedule(schedule),
             SchedulerCommand::DeleteSchedule {
                 property_domain,
                 id,
-            } => {
-                let mut runtime = self.runtime.write().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire write lock on runtime".to_string(),
-                    )
-                })?;
-
-                // Find property
-                let property = runtime
-                    .properties
-                    .iter_mut()
-                    .find(|p| p.domain == property_domain);
-
-                match property {
-                    Some(property) => {
-                        // Remove schedule
-                        if property.schedules.remove(&id).is_none() {
-                            return Ok(SchedulerResponse::Error {
-                                message: format!("Schedule not found: {id}"),
-                            });
-                        }
-
-                        // Save properties
-                        match Property::save_properties(&runtime.properties) {
-                            Ok(()) => Ok(SchedulerResponse::Success),
-                            Err(e) => Ok(SchedulerResponse::Error {
-                                message: format!("Failed to save properties: {e}"),
-                            }),
-                        }
-                    }
-                    None => Ok(SchedulerResponse::Error {
-                        message: format!("Property not found: {property_domain}"),
-                    }),
-                }
-            }
-
+            } => self.handle_delete_schedule(&property_domain, &id),
             SchedulerCommand::EnableSchedule {
                 property_domain,
                 id,
                 enabled,
-            } => {
-                let mut runtime = self.runtime.write().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire write lock on runtime".to_string(),
-                    )
-                })?;
-
-                // Find property
-                let property = runtime
-                    .properties
-                    .iter_mut()
-                    .find(|p| p.domain == property_domain);
-
-                match property {
-                    Some(property) => {
-                        // Find schedule
-                        let schedule = property.schedules.get_mut(&id);
-
-                        match schedule {
-                            Some(schedule) => {
-                                // Update enabled status
-                                schedule.enabled = enabled;
-
-                                // Save properties
-                                match Property::save_properties(&runtime.properties) {
-                                    Ok(()) => Ok(SchedulerResponse::Success),
-                                    Err(e) => Ok(SchedulerResponse::Error {
-                                        message: format!("Failed to save properties: {e}"),
-                                    }),
-                                }
-                            }
-                            None => Ok(SchedulerResponse::Error {
-                                message: format!("Schedule not found: {id}"),
-                            }),
-                        }
-                    }
-                    None => Ok(SchedulerResponse::Error {
-                        message: format!("Property not found: {property_domain}"),
-                    }),
-                }
-            }
-
+            } => self.handle_enable_schedule(&property_domain, &id, enabled),
             SchedulerCommand::ForceRunSchedule {
                 property_domain,
                 id,
-            } => {
-                // Find property and schedule (read lock)
-                let schedule = {
-                    let runtime = self.runtime.read().map_err(|_| {
-                        SchedulerError::DaemonError(
-                            "Failed to acquire read lock on runtime".to_string(),
-                        )
-                    })?;
-
-                    // Find property
-                    let property = runtime
-                        .properties
-                        .iter()
-                        .find(|p| p.domain == property_domain);
-
-                    match property {
-                        Some(property) => {
-                            // Find schedule
-                            match property.schedules.get(&id) {
-                                Some(schedule) => Ok(schedule.clone()),
-                                None => Err(SchedulerResponse::Error {
-                                    message: format!("Schedule not found: {id}"),
-                                }),
-                            }
-                        }
-                        None => Err(SchedulerResponse::Error {
-                            message: format!("Property not found: {property_domain}"),
-                        }),
-                    }
-                };
-
-                // Handle errors from above block
-                let schedule = match schedule {
-                    Ok(schedule) => schedule,
-                    Err(response) => return Ok(response),
-                };
-
-                // Execute snapshot
-                // No need to lock the runtime for this operation
-                if let Err(e) = SchedulerRuntime::create_snapshot(&schedule) {
-                    return Ok(SchedulerResponse::Error {
-                        message: format!("Failed to execute schedule: {e}"),
-                    });
-                }
-
-                // Update schedule's next run time
-                {
-                    let mut runtime = self.runtime.write().map_err(|_| {
-                        SchedulerError::DaemonError(
-                            "Failed to acquire write lock on runtime".to_string(),
-                        )
-                    })?;
-
-                    // Find property again with write lock
-                    if let Some(property) = runtime
-                        .properties
-                        .iter_mut()
-                        .find(|p| p.domain == property_domain)
-                    {
-                        // Find schedule again with write lock
-                        if let Some(schedule) = property.schedules.get_mut(&id) {
-                            // Update next run time
-                            schedule.update_next_run();
-                            schedule.last_run = Some(SystemTime::now());
-
-                            // Save properties
-                            if let Err(e) = Property::save_properties(&runtime.properties) {
-                                return Ok(SchedulerResponse::Error {
-                                    message: format!("Failed to save properties: {e}"),
-                                });
-                            }
-                        }
-                    }
-                }
-
-                Ok(SchedulerResponse::Success)
-            }
-
+            } => self.handle_force_run_schedule(&property_domain, &id),
             SchedulerCommand::SyncProperties { properties } => {
-                let mut runtime = self.runtime.write().map_err(|_| {
-                    SchedulerError::DaemonError(
-                        "Failed to acquire write lock on runtime".to_string(),
-                    )
-                })?;
+                self.handle_sync_properties(properties)
+            }
+            SchedulerCommand::Shutdown => self.handle_shutdown(),
+        }
+    }
 
-                // Replace properties
-                runtime.properties = properties;
+    /// Handle `GetStatus` command
+    fn handle_get_status(&self) -> Result<SchedulerResponse, SchedulerError> {
+        let runtime = self.runtime.read().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire read lock on runtime".to_string())
+        })?;
+
+        // Count schedules
+        let schedule_count = runtime.properties.iter().map(|p| p.schedules.len()).sum();
+
+        // Get next run time
+        let next_run = runtime
+            .properties
+            .iter()
+            .flat_map(|p| p.schedules.values())
+            .filter_map(|s| if s.enabled { Some(s.next_run) } else { None })
+            .min();
+
+        Ok(SchedulerResponse::Status {
+            running: true,
+            schedule_count,
+            next_run,
+        })
+    }
+
+    /// Handle `GetSchedules` command
+    fn handle_get_schedules(
+        &self,
+        property_domain: &str,
+        container_name: Option<&str>,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        let runtime = self.runtime.read().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire read lock on runtime".to_string())
+        })?;
+
+        // Find property
+        let property = runtime
+            .properties
+            .iter()
+            .find(|p| p.domain == property_domain);
+
+        match property {
+            Some(property) => {
+                // Filter schedules by container name if specified
+                let schedules = property
+                    .schedules
+                    .values()
+                    .filter(|s| {
+                        container_name
+                            .as_ref()
+                            .is_none_or(|name| s.container_name == *name)
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+
+                Ok(SchedulerResponse::Schedules { schedules })
+            }
+            None => Ok(SchedulerResponse::Error {
+                message: format!("Property not found: {property_domain}"),
+            }),
+        }
+    }
+
+    /// Handle `AddSchedule` command
+    fn handle_add_schedule(
+        &self,
+        schedule: crate::scheduler::sched::SnapshotSchedule,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        let mut runtime = self.runtime.write().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire write lock on runtime".to_string())
+        })?;
+
+        // Find property
+        let property = runtime
+            .properties
+            .iter_mut()
+            .find(|p| p.domain == schedule.property_domain);
+
+        match property {
+            Some(property) => {
+                // Add schedule
+                property.schedules.insert(schedule.id.clone(), schedule);
 
                 // Save properties
                 match Property::save_properties(&runtime.properties) {
@@ -434,19 +271,206 @@ impl SchedulerServer {
                     }),
                 }
             }
+            None => Ok(SchedulerResponse::Error {
+                message: format!("Property not found: {}", schedule.property_domain),
+            }),
+        }
+    }
 
-            SchedulerCommand::Shutdown => {
-                // Set exit flag
-                {
-                    let runtime = self.runtime.read().map_err(|_| {
-                        SchedulerError::DaemonError(
-                            "Failed to acquire read lock on runtime".to_string(),
-                        )
-                    })?;
-                    runtime.exit.store(true, Ordering::SeqCst);
+    /// Handle `DeleteSchedule` command
+    fn handle_delete_schedule(
+        &self,
+        property_domain: &str,
+        id: &str,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        let mut runtime = self.runtime.write().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire write lock on runtime".to_string())
+        })?;
+
+        // Find property
+        let property = runtime
+            .properties
+            .iter_mut()
+            .find(|p| p.domain == property_domain);
+
+        match property {
+            Some(property) => {
+                // Remove schedule
+                if property.schedules.remove(id).is_none() {
+                    return Ok(SchedulerResponse::Error {
+                        message: format!("Schedule not found: {id}"),
+                    });
                 }
-                Ok(SchedulerResponse::Success)
+
+                // Save properties
+                match Property::save_properties(&runtime.properties) {
+                    Ok(()) => Ok(SchedulerResponse::Success),
+                    Err(e) => Ok(SchedulerResponse::Error {
+                        message: format!("Failed to save properties: {e}"),
+                    }),
+                }
+            }
+            None => Ok(SchedulerResponse::Error {
+                message: format!("Property not found: {property_domain}"),
+            }),
+        }
+    }
+
+    /// Handle `EnableSchedule` command
+    fn handle_enable_schedule(
+        &self,
+        property_domain: &str,
+        id: &str,
+        enabled: bool,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        let mut runtime = self.runtime.write().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire write lock on runtime".to_string())
+        })?;
+
+        // Find property
+        let property = runtime
+            .properties
+            .iter_mut()
+            .find(|p| p.domain == property_domain);
+
+        match property {
+            Some(property) => {
+                // Find schedule
+                let schedule = property.schedules.get_mut(id);
+
+                match schedule {
+                    Some(schedule) => {
+                        // Update enabled status
+                        schedule.enabled = enabled;
+
+                        // Save properties
+                        match Property::save_properties(&runtime.properties) {
+                            Ok(()) => Ok(SchedulerResponse::Success),
+                            Err(e) => Ok(SchedulerResponse::Error {
+                                message: format!("Failed to save properties: {e}"),
+                            }),
+                        }
+                    }
+                    None => Ok(SchedulerResponse::Error {
+                        message: format!("Schedule not found: {id}"),
+                    }),
+                }
+            }
+            None => Ok(SchedulerResponse::Error {
+                message: format!("Property not found: {property_domain}"),
+            }),
+        }
+    }
+
+    /// Handle `ForceRunSchedule` command
+    fn handle_force_run_schedule(
+        &self,
+        property_domain: &str,
+        id: &str,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        // Find property and schedule (read lock)
+        let schedule = {
+            let runtime = self.runtime.read().map_err(|_| {
+                SchedulerError::DaemonError("Failed to acquire read lock on runtime".to_string())
+            })?;
+
+            // Find property
+            let property = runtime
+                .properties
+                .iter()
+                .find(|p| p.domain == property_domain);
+
+            match property {
+                Some(property) => {
+                    // Find schedule
+                    match property.schedules.get(id) {
+                        Some(schedule) => Ok(schedule.clone()),
+                        None => Err(SchedulerResponse::Error {
+                            message: format!("Schedule not found: {id}"),
+                        }),
+                    }
+                }
+                None => Err(SchedulerResponse::Error {
+                    message: format!("Property not found: {property_domain}"),
+                }),
+            }
+        };
+
+        // Handle errors from above block
+        let schedule = match schedule {
+            Ok(schedule) => schedule,
+            Err(response) => return Ok(response),
+        };
+
+        // Execute snapshot
+        // No need to lock the runtime for this operation
+        if let Err(e) = SchedulerRuntime::create_snapshot(&schedule) {
+            return Ok(SchedulerResponse::Error {
+                message: format!("Failed to execute schedule: {e}"),
+            });
+        }
+
+        // Update schedule's next run time
+        {
+            let mut runtime = self.runtime.write().map_err(|_| {
+                SchedulerError::DaemonError("Failed to acquire write lock on runtime".to_string())
+            })?;
+
+            // Find property again with write lock
+            if let Some(property) = runtime
+                .properties
+                .iter_mut()
+                .find(|p| p.domain == property_domain)
+            {
+                // Find schedule again with write lock
+                if let Some(schedule) = property.schedules.get_mut(id) {
+                    // Update next run time
+                    schedule.update_next_run();
+                    schedule.last_run = Some(SystemTime::now());
+
+                    // Save properties
+                    if let Err(e) = Property::save_properties(&runtime.properties) {
+                        return Ok(SchedulerResponse::Error {
+                            message: format!("Failed to save properties: {e}"),
+                        });
+                    }
+                }
             }
         }
+
+        Ok(SchedulerResponse::Success)
+    }
+
+    /// Handle `SyncProperties` command
+    fn handle_sync_properties(
+        &self,
+        properties: Vec<Property>,
+    ) -> Result<SchedulerResponse, SchedulerError> {
+        let mut runtime = self.runtime.write().map_err(|_| {
+            SchedulerError::DaemonError("Failed to acquire write lock on runtime".to_string())
+        })?;
+
+        // Replace properties
+        runtime.properties = properties;
+
+        // Save properties
+        match Property::save_properties(&runtime.properties) {
+            Ok(()) => Ok(SchedulerResponse::Success),
+            Err(e) => Ok(SchedulerResponse::Error {
+                message: format!("Failed to save properties: {e}"),
+            }),
+        }
+    }
+
+    /// Handle Shutdown command
+    fn handle_shutdown(&self) -> Result<SchedulerResponse, SchedulerError> {
+        // Set exit flag
+        {
+            let runtime = self.runtime.read().map_err(|_| {
+                SchedulerError::DaemonError("Failed to acquire read lock on runtime".to_string())
+            })?;
+            runtime.exit.store(true, Ordering::SeqCst);
+        }
+        Ok(SchedulerResponse::Success)
     }
 }
