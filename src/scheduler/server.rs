@@ -1,9 +1,8 @@
 use crate::models::Property;
-use crate::scheduler::ipc::{SchedulerCommand, SchedulerResponse, get_socket_path};
+use crate::scheduler::ipc::{SchedulerCommand, SchedulerResponse, get_daemon_address};
 use crate::scheduler::{SchedulerError, SchedulerRuntime};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
@@ -11,16 +10,16 @@ use tracing::{debug, error, info};
 
 /// Server component to manage scheduler daemon communication
 pub(crate) struct SchedulerServer {
-    socket_path: PathBuf,
+    daemon_address: (String, u16),
     runtime: Arc<RwLock<SchedulerRuntime>>,
     poll_interval: Duration,
 }
 
 impl SchedulerServer {
     pub(crate) fn new(runtime: Arc<RwLock<SchedulerRuntime>>) -> Self {
-        let socket_path = get_socket_path();
+        let (host, port) = get_daemon_address();
         Self {
-            socket_path,
+            daemon_address: (host.to_string(), port),
             runtime,
             poll_interval: Duration::from_millis(100),
         }
@@ -28,27 +27,15 @@ impl SchedulerServer {
 
     /// Start the server
     pub(crate) fn start(&self) -> Result<(), SchedulerError> {
-        // Remove socket if it exists
-        if self.socket_path.exists() {
-            std::fs::remove_file(&self.socket_path).map_err(|e| {
-                SchedulerError::DaemonError(format!("Failed to remove existing socket: {e}"))
-            })?;
-        }
+        // Create TCP listener and bind to local address
+        let listener = TcpListener::bind(&self.daemon_address).map_err(|e| {
+            SchedulerError::DaemonError(format!("Failed to bind to TCP address: {e}"))
+        })?;
 
-        // Ensure parent directory exists
-        if let Some(parent) = self.socket_path.parent()
-            && !parent.exists()
-        {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                SchedulerError::DaemonError(format!("Failed to create socket directory: {e}"))
-            })?;
-        }
-
-        // Create socket and listen
-        let listener = UnixListener::bind(&self.socket_path)
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to create socket: {e}")))?;
-
-        info!("Scheduler daemon listening on {:?}", self.socket_path);
+        info!(
+            "Scheduler daemon listening on {}:{}",
+            self.daemon_address.0, self.daemon_address.1
+        );
 
         // Set socket to non-blocking
         listener
@@ -62,7 +49,7 @@ impl SchedulerServer {
     }
 
     /// Run the server loop
-    fn run_server(&self, listener: &UnixListener) -> Result<(), SchedulerError> {
+    fn run_server(&self, listener: &TcpListener) -> Result<(), SchedulerError> {
         // Get a reference to the exit flag
         let should_exit = {
             let runtime = self.runtime.read().map_err(|_| {
@@ -74,8 +61,8 @@ impl SchedulerServer {
         while !should_exit.load(Ordering::SeqCst) {
             // Check for connections with timeout
             match listener.accept() {
-                Ok((stream, _)) => {
-                    debug!("Accepted new client connection");
+                Ok((stream, addr)) => {
+                    debug!("Accepted new client connection from {}", addr);
                     // Handle client connection
                     if let Err(e) = self.handle_client(stream) {
                         error!("Error handling client: {}", e);
@@ -92,16 +79,12 @@ impl SchedulerServer {
             }
         }
 
-        // Clean up socket file
-        if let Err(e) = std::fs::remove_file(&self.socket_path) {
-            error!("Error removing socket file: {}", e);
-        }
-
+        info!("Scheduler daemon shutting down");
         Ok(())
     }
 
     /// Handle a client connection
-    fn handle_client(&self, mut stream: UnixStream) -> Result<(), SchedulerError> {
+    fn handle_client(&self, mut stream: TcpStream) -> Result<(), SchedulerError> {
         // Set a read timeout
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))

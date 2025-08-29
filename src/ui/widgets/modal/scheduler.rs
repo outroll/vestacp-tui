@@ -394,7 +394,7 @@ impl SchedulerModal {
         // Render form components
         self.render_schedule_name_input(areas[0], buf);
         self.render_period_selection(areas[1], buf);
-        
+
         if show_custom && areas.len() > 2 {
             self.render_custom_options(areas[2], buf);
         }
@@ -482,12 +482,7 @@ impl SchedulerModal {
 
         Clear.render(area, buf);
 
-        StatefulWidget::render(
-            list,
-            area,
-            buf,
-            &mut self.form_state.period_selection,
-        );
+        StatefulWidget::render(list, area, buf, &mut self.form_state.period_selection);
     }
 
     fn render_custom_options(&self, area: Rect, buf: &mut Buffer) {
@@ -498,9 +493,7 @@ impl SchedulerModal {
         // Custom cron expression
         let cron_block = Block::default()
             .borders(Borders::ALL)
-            .title(
-                "Cron Expression (min hour day month weekday, e.g., '0 2 * * *' for daily 2AM)",
-            )
+            .title("Cron Expression (min hour day month weekday, e.g., '0 2 * * *' for daily 2AM)")
             .border_style(
                 if matches!(self.form_state.focused_field, CreateFormField::CustomCron) {
                     Style::default().yellow()

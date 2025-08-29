@@ -1,33 +1,36 @@
+use std::io::ErrorKind;
+use std::net::TcpStream;
+use std::time::{Duration, SystemTime};
+
+use nix::unistd::{ForkResult, fork, setsid};
+use tracing::{debug, error, info, warn};
+
 use crate::models::Property;
 use crate::scheduler::ipc::{
-    SchedulerCommand, SchedulerResponse, get_socket_path, receive_response, send_command,
+    SchedulerCommand, SchedulerResponse, get_daemon_address, receive_response, send_command,
 };
 use crate::scheduler::sched::SchedulePeriod;
 use crate::scheduler::{SchedulerError, SnapshotSchedule};
-use nix::unistd::{ForkResult, fork, setsid};
-use std::io::ErrorKind;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
-use tracing::{debug, error, info, warn};
 
 /// Client to communicate with the scheduler daemon
 #[derive(Debug)]
 pub(crate) struct SchedulerClient {
-    socket_path: PathBuf,
+    daemon_address: (String, u16),
 }
 
 impl Default for SchedulerClient {
     fn default() -> Self {
-        let socket_path = get_socket_path();
-        Self { socket_path }
+        let (host, port) = get_daemon_address();
+        Self {
+            daemon_address: (host.to_string(), port),
+        }
     }
 }
 
 impl SchedulerClient {
     /// Check if the daemon is running
     pub(crate) fn is_daemon_running(&self) -> bool {
-        self.socket_path.exists() && UnixStream::connect(&self.socket_path).is_ok()
+        TcpStream::connect(&self.daemon_address).is_ok()
     }
 
     /// Send a command to the daemon and get response
@@ -36,7 +39,7 @@ impl SchedulerClient {
         command: &SchedulerCommand,
     ) -> Result<SchedulerResponse, SchedulerError> {
         // Connect to daemon
-        let mut stream = UnixStream::connect(&self.socket_path).map_err(|e| {
+        let mut stream = TcpStream::connect(&self.daemon_address).map_err(|e| {
             if e.kind() == ErrorKind::NotFound || e.kind() == ErrorKind::ConnectionRefused {
                 SchedulerError::DaemonNotRunning
             } else {

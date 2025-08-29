@@ -4,8 +4,7 @@ use crate::models::Property;
 use crate::scheduler::sched::SnapshotSchedule;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::net::TcpStream;
 use std::time::SystemTime;
 
 /// Commands that can be sent to the scheduler daemon
@@ -67,14 +66,14 @@ pub(crate) enum SchedulerResponse {
     },
 }
 
-// Common functionality for socket paths
-pub(crate) fn get_socket_path() -> PathBuf {
-    PathBuf::from("/tmp/vestacp-scheduler.sock")
+// Common functionality for daemon communication
+pub(crate) fn get_daemon_address() -> (&'static str, u16) {
+    ("127.0.0.1", 34567) // Local TCP port for daemon singularity check
 }
 
 // Helper function to serialize and send a command
 pub(crate) fn send_command(
-    stream: &mut UnixStream,
+    stream: &mut TcpStream,
     command: &SchedulerCommand,
 ) -> std::io::Result<()> {
     let command_data = bincode::serialize(command)
@@ -85,7 +84,7 @@ pub(crate) fn send_command(
 }
 
 // Helper function to receive and deserialize a response
-pub(crate) fn receive_response(stream: &mut UnixStream) -> std::io::Result<SchedulerResponse> {
+pub(crate) fn receive_response(stream: &mut TcpStream) -> std::io::Result<SchedulerResponse> {
     let mut buffer = Vec::new();
     stream.read_to_end(&mut buffer)?;
 
