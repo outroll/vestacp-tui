@@ -122,7 +122,7 @@ pub struct InstanceTemplate {
     pub image: String,
     /// Cached downloaded template content (not serialized)
     #[serde(skip)]
-    downloaded_template: Option<String>,
+    pub downloaded_template: Option<String>,
 }
 
 #[derive(Debug, Error)]

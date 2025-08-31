@@ -4,10 +4,14 @@ use std::process::{Command, Output, Stdio};
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
-use crate::models::snapshot::{CreateSnapshotRequest, InstanceSnapshot};
-use crate::models::status::InstanceStatus;
-use crate::models::{InstanceTemplateError, PersistencyError, Property};
+use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
+use crate::models::{InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
 use crate::util::command_to_vec;
+
+#[derive(Debug, Clone)]
+pub enum InstanceOperation {
+    Snapshot { id: String },
+}
 
 /// Errors that can occur during container operations.
 ///
@@ -18,7 +22,7 @@ pub enum InstanceOperationError {
     /// Error from Incus/LXC command execution
     #[error(transparent)]
     Incus(#[from] IncusError),
-    /// Error Serilizing or Deserializing JSON, for communicatin with Incus
+    /// Error Serializing or Deserializing JSON, for communication with Incus
     #[error(transparent)]
     Serde(#[from] serde_json::Error),
     /// HTTP request error (e.g., when downloading templates)
@@ -30,6 +34,8 @@ pub enum InstanceOperationError {
     /// Error processing instance templates
     #[error(transparent)]
     InstanceTemplate(#[from] InstanceTemplateError),
+    #[error("Instance not found: {0}")]
+    InstanceNotFound(String),
 }
 
 /// Specific errors from Incus/LXC operations.
@@ -109,6 +115,7 @@ pub(crate) fn clean_identifier(input_string: &str) -> String {
 /// launch_instance("ubuntu:22.04", "my-instance", yaml_config)?;
 /// # Ok::<(), vestacp_lite::incus::IncusError>(())
 /// ```
+#[tracing::instrument(skip(yaml_config), err)]
 pub(crate) fn launch_instance(
     instance_image: &str,
     instance_name: &str,
@@ -145,42 +152,38 @@ impl Property {
     ///
     /// # Errors
     ///
-    /// Creates all instances defined in this property's template.
-    ///
-    /// # Errors
-    ///
     /// Returns an `InstanceOperationError` if:
     /// - Instance variables are not properly configured
     /// - Template variable replacement fails
     /// - Instance creation fails
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
     pub fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
-        for instance in &mut self
+        for instance_template in &mut self
             .template
             .write()
             .expect("Only one thread should run for now")
             .instances
         {
-            let yaml_config = instance
-                .get_ready_template(self.instance_variables.get(&instance.name).ok_or_else(
-                    || {
-                        InstanceOperationError::InstanceTemplate(
-                            InstanceTemplateError::VariableReplacement(
-                                "Instance is not set for property".to_string(),
-                            ),
-                        )
-                    },
-                )?)
+            let instance = self
+                .instances
+                .iter()
+                .find(|i| i.template.name == instance_template.name)
+                .ok_or_else(|| {
+                    InstanceOperationError::InstanceNotFound(instance_template.name.clone())
+                })?;
+
+            let yaml_config = instance_template
+                .get_ready_template(&instance.variables)
                 .map_err(InstanceOperationError::InstanceTemplate)?;
             debug!(%yaml_config, "Replaced variables");
 
             let instance_name = format!(
                 "{}-{}",
                 clean_identifier(&self.name),
-                clean_identifier(&instance.name)
+                clean_identifier(&instance_template.name)
             );
 
-            launch_instance(&instance.image, &instance_name, &yaml_config)
+            launch_instance(&instance_template.image, &instance_name, &yaml_config)
                 .map_err(InstanceOperationError::Incus)?;
         }
         Ok(())
@@ -196,7 +199,7 @@ impl InstanceStatus {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
-    #[tracing::instrument]
+    #[tracing::instrument(err)]
     pub fn get(
         instance_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<Self, InstanceOperationError> {
@@ -235,10 +238,10 @@ impl InstanceSnapshot {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
-    #[tracing::instrument]
+    #[tracing::instrument(err)]
     pub(crate) fn list_snapshots(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
-    ) -> Result<Vec<Self>, InstanceOperationError> {
+    ) -> Result<Vec<InstanceSnapshot>, InstanceOperationError> {
         let mut command = command();
         command.arg("query").arg(format!(
             "/1.0/instances/{instance_name}/snapshots?recursion=1"
@@ -274,11 +277,11 @@ impl InstanceSnapshot {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
-    #[tracing::instrument]
+    #[tracing::instrument(err)]
     pub(crate) fn find_snapshot_by_name(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_name: &str,
-    ) -> Result<Option<Self>, InstanceOperationError> {
+    ) -> Result<Option<InstanceSnapshot>, InstanceOperationError> {
         let snapshots = Self::list_snapshots(instance_name)?;
         Ok(snapshots.into_iter().find(|s| s.name == snapshot_name))
     }
@@ -295,11 +298,11 @@ impl InstanceSnapshot {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     /// - The snapshot request cannot be serialized
-    #[tracing::instrument]
+    #[tracing::instrument(err)]
     pub(crate) fn create_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_request: &CreateSnapshotRequest,
-    ) -> Result<(), InstanceOperationError> {
+    ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
         let mut command = command();
         command
             .args(["query", "--request", "POST"])
@@ -315,11 +318,11 @@ impl InstanceSnapshot {
 
         let output = command
             .output()
-            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+            .map_err(|err| InstanceOperationError::Incus(IncusError::CommandIO(err)))?;
 
         if output.status.success() {
             debug!(%instance_name, snapshot_name = %snapshot_request.name, "Snapshot operation started successfully");
-            Ok(())
+            Ok(serde_json::from_slice(&output.stdout)?)
         } else {
             Err(InstanceOperationError::Incus(
                 IncusError::UnsuccessfulCommand {
@@ -342,7 +345,7 @@ impl InstanceSnapshot {
     /// - The instance doesn't exist
     /// - The snapshot doesn't exist
     /// - Incus command execution fails
-    #[tracing::instrument]
+    #[tracing::instrument(err)]
     pub(crate) fn restore_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_name: impl std::fmt::Display + std::fmt::Debug,

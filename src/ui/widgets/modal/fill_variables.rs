@@ -208,7 +208,11 @@ impl Modal for FillVariables {
                     vars.insert(container_name.to_string(), container_map);
                 }
 
-                self.property.instance_variables = vars;
+                for instance in &mut self.property.instances {
+                    if let Some(instance_vars) = vars.get_mut(&instance.id) {
+                        instance.variables.extend(instance_vars.drain());
+                    }
+                }
 
                 if let Err(err) = self
                     .property

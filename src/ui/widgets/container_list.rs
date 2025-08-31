@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
 
 use crate::models::Property;
-use crate::models::snapshot::{InstanceSnapshot, RestoreStatus};
+use crate::models::snapshot::InstanceSnapshot;
 use crate::models::status::InstanceStatus;
 
 #[derive(Debug, Default, Clone)]
@@ -24,7 +24,7 @@ impl ContainerList {
 
     pub fn with_first_selected(mut self) -> Self {
         if let Some(prop) = &self.property
-            && !prop.instance_variables.is_empty()
+            && !prop.instances.is_empty()
         {
             self.state.select_first();
         }
@@ -37,8 +37,7 @@ impl ContainerList {
 
     pub fn selected_container_name(&self) -> Option<String> {
         if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
-            let names = property.get_instance_names();
-            let container_name = names.get(index);
+            let container_name = property.instances.get(index).map(|i| &i.id);
             tracing::debug!(
                 ?index,
                 ?container_name,
@@ -60,7 +59,7 @@ impl ContainerList {
         if let Event::Key(key) = event
             && let Some(ref property) = self.property
         {
-            let container_count = property.instance_variables.len();
+            let container_count = property.instances.len();
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(_)) => self.state.select_previous(),
                 (KeyCode::Down, Some(current)) if current < container_count - 1 => {
@@ -127,38 +126,11 @@ impl ContainerList {
         };
 
         // Add snapshot and restore status indicators
-        let status_indicator = if let Some(property) = property {
-            // Check restore status first (higher priority)
-            match property
-                .snapshot_status
-                .instance_restores
-                .get(instance_name)
-            {
-                Some(RestoreStatus::InProgress { snapshot_name }) => {
-                    Span::raw(format!(" [RESTORING {snapshot_name}]")).cyan()
-                }
-                Some(RestoreStatus::Completed { snapshot_name, .. }) => {
-                    Span::raw(format!(" [RESTORED {snapshot_name}]")).green()
-                }
-                Some(RestoreStatus::Failed {
-                    error,
-                    snapshot_name,
-                }) => Span::raw(format!(" [RESTORE FAILED: {snapshot_name} - {error}]")).red(),
-                _ => {
-                    // No restore in progress, check if snapshot operation is in progress
-                    if property.is_snapshot_in_progress(instance_name) {
-                        " [BACKING UP]".to_span().yellow()
-                    } else {
-                        // Check if snapshots exist by querying Incus
-                        if InstanceSnapshot::list_snapshots(instance_name)
-                            .is_ok_and(|snapshots| !snapshots.is_empty())
-                        {
-                            " [BACKED UP]".to_span().green()
-                        } else {
-                            " [NO SNAPSHOT]".to_span().dim()
-                        }
-                    }
-                }
+        let status_indicator = if property.is_some() {
+            if InstanceSnapshot::list_snapshots(instance_name).is_ok_and(|s| !s.is_empty()) {
+                " [BACKED UP]".to_span().green()
+            } else {
+                " [NO SNAPSHOT]".to_span().dim()
             }
         } else {
             "".to_span()
@@ -186,14 +158,14 @@ impl Widget for &mut ContainerList {
         };
 
         let result_to_list_item =
-            |(instance_name, result): (String, Result<InstanceStatus, _>)| match result {
+            |(instance_name, result): (&String, Result<InstanceStatus, _>)| match result {
                 Err(e) => ListItem::new(Line::raw(format!("{instance_name}: {e}")).red()),
                 Ok(info) => {
                     let line = Line::from_iter(Itertools::intersperse(
                         std::iter::once(Span::raw(instance_name.to_string()).bold()).chain(
                             ContainerList::display_parts(
                                 self.property.as_ref(),
-                                &instance_name,
+                                instance_name,
                                 info,
                             ),
                         ),
@@ -205,14 +177,16 @@ impl Widget for &mut ContainerList {
             };
 
         let statuses = property.get_instance_status();
+        let statuses_vec: Vec<_> = statuses.collect();
 
-        if statuses.is_empty() {
+        if statuses_vec.is_empty() {
             Paragraph::new("No instances found on property.")
                 .dim()
                 .wrap(Wrap { trim: true })
                 .render(area, buf);
         } else {
-            let list_items: Vec<ListItem> = statuses.into_iter().map(result_to_list_item).collect();
+            let list_items: Vec<ListItem> =
+                statuses_vec.into_iter().map(result_to_list_item).collect();
 
             StatefulWidget::render(
                 List::new(list_items)

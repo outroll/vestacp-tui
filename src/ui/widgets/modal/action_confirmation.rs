@@ -68,23 +68,24 @@ impl ActionConfirmation {
     }
 
     pub fn restore_snapshot(
-        container_name: impl Into<String>,
-        property_domain: impl Into<String>,
+        instance_name: impl Into<String>,
+        property_domain: impl AsRef<str>,
         snapshot_name: impl Into<String>,
     ) -> Self {
-        let container_name = container_name.into();
-        let property_domain = property_domain.into();
+        let instance_name = instance_name.into();
+        let property_domain = property_domain.as_ref();
         let snapshot_name = snapshot_name.into();
         Self::new(
             format!(
-                "You are about to restore the snapshot '{snapshot_name}' for container '{container_name}' on property '{property_domain}'. This action cannot be undone."
+                "You are about to restore the snapshot '{snapshot_name}' for container '{instance_name}' on property '{property_domain}'. This action cannot be undone."
             ),
-            container_name.clone(),
+            instance_name.clone(),
             "Restore Snapshot",
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) =
-                        property.start_restore_with_snapshot(&container_name, &snapshot_name)
+                    && let Some(instance) =
+                        property.instances.iter().find(|i| i.id == instance_name)
+                    && let Err(e) = instance.restore(&snapshot_name)
                 {
                     return Err(Box::new(std::io::Error::other(format!(
                         "Failed to start restore: {e}"
@@ -96,24 +97,24 @@ impl ActionConfirmation {
     }
 
     pub fn create_snapshot_single_container(
-        container_name: impl Into<String>,
+        instance_name: impl Into<String>,
         property_domain: impl Into<String>,
     ) -> Self {
-        let container_name = container_name.into();
+        let instance_name = instance_name.into();
         let property_domain = property_domain.into();
         Self::new(
             format!(
-                "You are about to create a manual snapshot for container '{container_name}' on property '{property_domain}'."
+                "You are about to create a manual snapshot for container '{instance_name}' on property '{property_domain}'."
             ),
-            container_name.clone(),
+            instance_name.clone(),
             "Create Snapshot",
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) = property.start_snapshot_for_instance(&container_name)
+                    && let Some(instance) =
+                        property.instances.iter().find(|i| i.id == instance_name)
+                    && let Err(e) = instance.snapshot()
                 {
-                    return Err(Box::new(std::io::Error::other(format!(
-                        "Failed to start snapshot: {e}"
-                    ))));
+                    return Err(Box::new(e));
                 }
                 Ok(ModalAction::Close)
             },
@@ -130,10 +131,10 @@ impl ActionConfirmation {
             "Create Snapshots",
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) = property.start_snapshot()
+                    && let Err(e) = property.snapshot_all_instances()
                 {
                     return Err(Box::new(std::io::Error::other(format!(
-                        "Failed to start snapshots: {e}"
+                        "Failed to start snapshots: {e:?}"
                     ))));
                 }
                 Ok(ModalAction::Close)

@@ -273,15 +273,21 @@ impl Modal for SnapshotSelection {
                 code: KeyCode::Enter,
                 ..
             }) => {
-                if let Some(snapshot) = self.get_selected_snapshot()
-                    && let Some(property) = state.properties.selected_mut()
-                    && let Err(e) =
-                        property.start_restore_with_snapshot(&self.instance_name, &snapshot.name)
-                {
-                    error!(?e, "Failed to start restore");
-                    return Err(Box::new(std::io::Error::other(format!(
-                        "Failed to start restore: {e}"
-                    ))));
+                if let Some(snapshot) = self.get_selected_snapshot() {
+                    if let Some(property) = state.properties.selected_mut() {
+                        if let Some(instance) = property
+                            .instances
+                            .iter()
+                            .find(|i| i.id == self.instance_name)
+                            && let Err(err) = instance.restore(&snapshot.name)
+                        {
+                            error!(?err, "Failed to start restore");
+                            return Err(Box::new(err));
+                        }
+                    } else {
+                        error!("No property selected");
+                        return Err(Box::new(std::io::Error::other("No property selected")));
+                    }
                 }
                 ModalAction::Close
             }

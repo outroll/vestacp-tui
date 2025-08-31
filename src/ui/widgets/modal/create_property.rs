@@ -13,7 +13,6 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::incus::InstanceOperationError;
-use crate::models::snapshot::PropertySnapshotStatus;
 use crate::models::{InstanceTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
@@ -32,13 +31,13 @@ pub enum PropertyCreationError {
     #[error(transparent)]
     InstanceTemplate(#[from] InstanceTemplateError),
     #[error(
-        "Port conflict: Port {port} is already used by property '{existing_property}' in instance '{existing_instance}' (variable '{existing_variable}')"
+        "Port conflict: Port {port} is already used by property '{property}' in instance '{instance}' (variable '{variable}')"
     )]
     PortConflict {
-        port: String,
-        existing_property: String,
-        existing_instance: String,
-        existing_variable: String,
+        port: u16,
+        property: String,
+        instance: String,
+        variable: String,
     },
     #[error(transparent)]
     ContainerOperation(#[from] InstanceOperationError),
@@ -150,9 +149,7 @@ impl CreateProperty {
             aliases: Property::parse_semi_separated(self.input_aliases.value()).collect(),
             custom_params: self.input_custom_params.value().to_string(),
             deployment_key: None,
-            instance_variables: HashMap::new(), // Will be populated later in finish_create_property
-            snapshot_status: PropertySnapshotStatus::default(),
-            schedules: HashMap::new(),
+            instances: vec![], // Will be populated later in finish_create_property
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.

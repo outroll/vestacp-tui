@@ -1,5 +1,8 @@
 use std::fmt;
+use std::str::FromStr as _;
 
+use cron::Schedule;
+use itertools::Itertools;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs};
@@ -7,7 +10,8 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::Property;
-use crate::scheduler::sched::{SchedulePeriod, SnapshotSchedule};
+use crate::scheduler::SnapshotSchedule;
+use crate::scheduler::schedule::SchedulePeriod;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
 /// Modal for creating and managing snapshot schedules
@@ -24,7 +28,7 @@ pub(crate) struct SchedulerModal {
 
     // General state
     property_domain: String,
-    container_name: String,
+    instance_id: String,
     error_message: Option<String>,
 }
 
@@ -58,9 +62,11 @@ impl SchedulerModal {
     /// Create a new scheduler modal for the given property and container
     pub(crate) fn new(property: &Property, container_name: String) -> Self {
         let schedules: Vec<SnapshotSchedule> = property
-            .schedules
-            .values()
+            .instances
+            .iter()
+            .flat_map(|i| i.schedules.iter())
             .filter(|s| s.container_name == container_name)
+            .sorted_by_key(|s| s.created_at)
             .cloned()
             .collect();
 
@@ -79,27 +85,19 @@ impl SchedulerModal {
             schedules,
             schedule_list_state: ListState::default(),
             property_domain: property.domain.clone(),
-            container_name,
+            instance_id: container_name,
             error_message: None,
         }
     }
 
-    /// Get the list of predefined schedule periods
-    fn get_predefined_periods() -> Vec<(String, SchedulePeriod)> {
-        vec![
-            (
-                SchedulePeriod::monthly().description,
-                SchedulePeriod::monthly(),
-            ),
-            (
-                SchedulePeriod::weekly().description,
-                SchedulePeriod::weekly(),
-            ),
-            (SchedulePeriod::daily().description, SchedulePeriod::daily()),
-            (
-                SchedulePeriod::custom("0 2 * * *".to_string(), 7).description,
-                SchedulePeriod::custom("0 2 * * *".to_string(), 7),
-            ),
+    /// Get the list of predefined schedule periods, and the custom option last
+    fn get_predefined_periods() -> [SchedulePeriod; 4] {
+        [
+            SchedulePeriod::monthly(),
+            SchedulePeriod::weekly(),
+            SchedulePeriod::daily(),
+            SchedulePeriod::custom("7 11 0 2 * * *", 7)
+                .expect("Hardcoded schedule cron failed to parse"),
         ]
     }
 
@@ -231,9 +229,15 @@ impl SchedulerModal {
         }
 
         // Get the selected period
+        let Some(selected_idx) = self.form_state.period_selection.selected() else {
+            self.error_message = Some("No schedule period selected".to_string());
+            return Ok(ModalAction::None);
+        };
         let periods = Self::get_predefined_periods();
-        let period = if let Some(selected_idx) = self.form_state.period_selection.selected() {
-            if selected_idx == 3 {
+        let period = match periods.get(selected_idx) {
+            Some(SchedulePeriod {
+                is_custom: true, ..
+            }) => {
                 // Custom period
                 let cron = self.form_state.custom_cron.value().trim();
                 let expire_days_str = self.form_state.custom_expire_days.value().trim();
@@ -244,7 +248,7 @@ impl SchedulerModal {
                 }
 
                 // Validate cron expression
-                if let Err(validation_error) = SchedulePeriod::validate_cron_expression(cron) {
+                if let Err(validation_error) = Schedule::from_str(cron) {
                     self.error_message =
                         Some(format!("Invalid cron expression: {validation_error}"));
                     return Ok(ModalAction::None);
@@ -257,43 +261,34 @@ impl SchedulerModal {
                     )
                 })?;
 
-                SchedulePeriod::custom(cron.to_string(), expire_days)
-            } else if let Some((_, period)) = periods.get(selected_idx) {
-                period.clone()
-            } else {
+                SchedulePeriod::custom(cron, expire_days)?
+            }
+            Some(
+                period @ SchedulePeriod {
+                    is_custom: false, ..
+                },
+            ) => period.clone(),
+            None => {
                 self.error_message = Some("Invalid period selection".to_string());
                 return Ok(ModalAction::None);
             }
-        } else {
-            self.error_message = Some("Please select a schedule period".to_string());
-            return Ok(ModalAction::None);
         };
 
-        // Use scheduler client to create schedule
-        let schedule_id = match modal_state.scheduler_client.create_schedule(
-            &self.property_domain,
-            &self.container_name,
-            name,
-            period.clone(),
-        ) {
-            Ok(id) => id,
-            Err(e) => {
-                self.error_message = Some(format!("Failed to create schedule via daemon: {e}"));
-                return Err(Box::new(e));
-            }
-        };
-
-        // Create a local version of the schedule for UI update
-        let schedule = SnapshotSchedule::new_with_id(
+        let schedule = SnapshotSchedule::new(
             name.to_string(),
             self.property_domain.clone(),
-            self.container_name.clone(),
+            self.instance_id.clone(),
             period,
-            schedule_id,
         );
 
-        // Update local schedule list
-        self.schedules.push(schedule);
+        if let Some(property) = modal_state.properties.selected_mut()
+            && let Some(instance) = property
+                .instances
+                .iter_mut()
+                .find(|i| i.id == self.instance_id)
+        {
+            instance.schedules.insert(schedule);
+        }
 
         // Clear form
         self.form_state.schedule_name = Input::default();
@@ -316,20 +311,16 @@ impl SchedulerModal {
         if let Some(selected_idx) = self.schedule_list_state.selected()
             && let Some(schedule) = self.schedules.get_mut(selected_idx)
         {
-            let new_enabled = !schedule.enabled;
-
-            // Use scheduler client to toggle schedule
-            if let Err(e) = modal_state.scheduler_client.toggle_schedule(
-                &schedule.property_domain,
-                &schedule.id,
-                new_enabled,
-            ) {
-                self.error_message = Some(format!("Failed to toggle schedule via daemon: {e}"));
-                return Err(Box::new(e));
+            schedule.enabled = !schedule.enabled;
+            if let Some(property) = modal_state.properties.selected_mut()
+                && let Some(instance) = property
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.id == self.instance_id)
+            {
+                instance.schedules.replace(schedule.clone());
+                Property::save_properties(modal_state.properties)?;
             }
-
-            // Update local copy
-            schedule.enabled = new_enabled;
         }
 
         Ok(ModalAction::None)
@@ -343,17 +334,15 @@ impl SchedulerModal {
         if let Some(selected_idx) = self.schedule_list_state.selected()
             && let Some(schedule) = self.schedules.get(selected_idx)
         {
-            // Use scheduler client to delete schedule
-            if let Err(e) = modal_state
-                .scheduler_client
-                .delete_schedule(&schedule.property_domain, &schedule.id)
+            if let Some(property) = modal_state.properties.selected_mut()
+                && let Some(instance) = property
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.id == self.instance_id)
             {
-                self.error_message = Some(format!("Failed to delete schedule via daemon: {e}"));
-                return Err(Box::new(e));
+                instance.schedules.remove(schedule);
+                Property::save_properties(modal_state.properties)?;
             }
-
-            // Remove from local list
-            self.schedules.remove(selected_idx);
 
             // Adjust selection
             if self.schedules.is_empty() {
@@ -369,7 +358,7 @@ impl SchedulerModal {
 
     /// Render the tab selector
     fn render_tabs(&self, area: Rect, buf: &mut Buffer) {
-        let title = format!("Schedule Snapshots - {}", self.container_name);
+        let title = format!("Schedule Snapshots - {}", self.instance_id);
         let tabs = Tabs::new(vec!["Create Schedule", "Manage Schedules"])
             .block(Block::default().borders(Borders::ALL).title(title))
             .select(match self.current_tab {
@@ -461,7 +450,7 @@ impl SchedulerModal {
         let periods = Self::get_predefined_periods();
         let items: Vec<ListItem> = periods
             .iter()
-            .map(|(label, _)| ListItem::new(label.clone()))
+            .map(|period| ListItem::new(&*period.description))
             .collect();
 
         let list_block = Block::default()
@@ -493,7 +482,7 @@ impl SchedulerModal {
         // Custom cron expression
         let cron_block = Block::default()
             .borders(Borders::ALL)
-            .title("Cron Expression (min hour day month weekday, e.g., '0 2 * * *' for daily 2AM)")
+            .title("Cron Expression (sec min hour day month weekday year)")
             .border_style(
                 if matches!(self.form_state.focused_field, CreateFormField::CustomCron) {
                     Style::default().yellow()
@@ -533,7 +522,7 @@ impl SchedulerModal {
         let help_text = if show_custom
             && matches!(self.form_state.focused_field, CreateFormField::CustomCron)
         {
-            "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel\nCron format: minute hour day month weekday (e.g., '0 2 * * *' = daily 2AM)"
+            "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel\nCron format: second minute hour day month weekday year (e.g., '0 0 2 * * FRI *' = fridays at 2AM)"
         } else {
             "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel"
         };
@@ -575,11 +564,16 @@ impl SchedulerModal {
                     } else {
                         "✗ Disabled"
                     };
-                    let next_run = chrono::DateTime::<chrono::Utc>::from(schedule.next_run)
-                        .format("%Y-%m-%d %H:%M:%S");
+                    let next_run_text = if let Some(next_run) = schedule.next_run_time() {
+                        chrono::DateTime::<chrono::Utc>::from(next_run)
+                            .format("%Y-%m-%d %H:%M:%S")
+                            .to_string()
+                    } else {
+                        "Invalid cron".to_string()
+                    };
                     ListItem::new(format!(
                         "{} - {} - {} (Next run: {})",
-                        schedule.name, schedule.period.description, status, next_run
+                        schedule.name, schedule.period.description, status, next_run_text
                     ))
                 })
                 .collect();
@@ -633,7 +627,6 @@ impl Modal for SchedulerModal {
                     SchedulerTab::CreateSchedule => SchedulerTab::ManageSchedules,
                     SchedulerTab::ManageSchedules => SchedulerTab::CreateSchedule,
                 };
-                return Ok(ModalAction::None);
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
@@ -649,12 +642,12 @@ impl Modal for SchedulerModal {
             Event::Key(KeyEvent {
                 code: KeyCode::Char(' '),
                 ..
-            }) => {
-                if self.current_tab == SchedulerTab::ManageSchedules {
-                    return self.toggle_schedule(state);
+            }) => match self.current_tab {
+                SchedulerTab::ManageSchedules => return self.toggle_schedule(state),
+                SchedulerTab::CreateSchedule => {
+                    self.handle_create_schedule_events(event);
                 }
-                return Ok(ModalAction::None);
-            }
+            },
             Event::Key(KeyEvent {
                 code: KeyCode::Delete,
                 ..
@@ -662,7 +655,6 @@ impl Modal for SchedulerModal {
                 if self.current_tab == SchedulerTab::ManageSchedules {
                     return self.delete_schedule(state);
                 }
-                return Ok(ModalAction::None);
             }
             _ => {
                 // Handle tab-specific events

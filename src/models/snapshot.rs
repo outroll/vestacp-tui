@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 /// Represents a snapshot operation for an instance.
@@ -36,9 +34,9 @@ pub(crate) struct CreateSnapshotRequest {
 
 impl CreateSnapshotRequest {
     /// Creates a simple snapshot request with just a name.
-    pub(crate) fn new(name: String) -> Self {
+    pub(crate) fn new(name: impl Into<String>) -> Self {
         Self {
-            name,
+            name: name.into(),
             compression_algorithm: Some("gzip".to_string()),
             expires_at: None,
             instance_only: Some(true), // Only snapshot the instance, not snapshots
@@ -47,26 +45,16 @@ impl CreateSnapshotRequest {
     }
 }
 
-/// Status of snapshot operations for a property.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct PropertySnapshotStatus {
-    /// Map of instance name to expected snapshot name (for tracking completion)
-    #[serde(skip)]
-    pub pending_snapshots: HashMap<String, String>,
-    /// Map of instance name to snapshot creation timestamp (for completion checking)
-    #[serde(skip)]
-    pub snapshot_timestamps: HashMap<String, u64>,
-    /// Map of instance name to restore status
-    #[serde(default)]
-    pub instance_restores: HashMap<String, RestoreStatus>,
-    /// Map of instance name to restore timestamp (for completion checking)
-    #[serde(skip)]
-    pub restore_timestamps: HashMap<String, u64>,
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct CreateSnapshotResponse {
+    pub operation: String,
+    pub status: String,
+    pub status_code: u8,
 }
 
 /// Status of a restore operation for a single instance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum RestoreStatus {
+pub(crate) enum RestoreStatus {
     /// No restore operation is currently running
     Idle,
     /// Restore operation is in progress
@@ -98,22 +86,22 @@ impl Default for RestoreStatus {
 
 impl RestoreStatus {
     /// Returns true if a restore operation is currently in progress.
-    pub fn is_in_progress(&self) -> bool {
+    pub(crate) fn is_in_progress(&self) -> bool {
         matches!(self, Self::InProgress { .. })
     }
 
     /// Returns true if the last restore operation failed.
-    pub fn is_failed(&self) -> bool {
+    pub(crate) fn is_failed(&self) -> bool {
         matches!(self, Self::Failed { .. })
     }
 
     /// Returns true if the restore operation completed recently.
-    pub fn is_completed(&self) -> bool {
+    pub(crate) fn is_completed(&self) -> bool {
         matches!(self, Self::Completed { .. })
     }
 
     /// Returns the snapshot name being restored, completed, or that failed to restore.
-    pub fn snapshot_name(&self) -> Option<&str> {
+    pub(crate) fn snapshot_name(&self) -> Option<&str> {
         match self {
             Self::InProgress { snapshot_name }
             | Self::Completed { snapshot_name, .. }

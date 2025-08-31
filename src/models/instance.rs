@@ -1,0 +1,165 @@
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    incus::{InstanceOperation, InstanceOperationError},
+    models::{
+        snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot},
+        status::InstanceStatus,
+        template::InstanceTemplate,
+    },
+    scheduler::SnapshotSchedule,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Instance {
+    pub id: String,
+    pub template: InstanceTemplate,
+    #[serde(serialize_with = "serialize_variables_with_secrets")]
+    pub variables: HashMap<String, String>,
+    pub schedules: HashSet<SnapshotSchedule>,
+    #[serde(skip)]
+    pub pending_operations: HashSet<InstanceOperation>,
+}
+
+/// Sanitizes variables by replacing secret values with a placeholder for serialization.
+///
+/// Variables whose names start with "secret_" (case-insensitive) will have their
+/// values replaced with "[private]" to prevent secrets from being exposed in saved configurations.
+pub(super) fn serialize_variables_with_secrets<S>(
+    instance_variables: &HashMap<String, String>,
+    ser: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    const PRIVATE_PLACEHOLDER: &str = "[private]";
+    const SECRET_PREFIX: &str = "secret_";
+    use serde::ser::SerializeMap;
+    let mut map = ser.serialize_map(Some(instance_variables.len()))?;
+
+    for (var_name, var_value) in instance_variables {
+        let is_secret = var_name
+            .get(..SECRET_PREFIX.len()) // Check only the prefix "secret_"
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(SECRET_PREFIX));
+        let value = if is_secret {
+            PRIVATE_PLACEHOLDER
+        } else {
+            var_value
+        };
+        map.serialize_entry(var_name, value)?;
+    }
+    map.end()
+}
+
+impl Instance {
+    #[inline]
+    pub(crate) fn get_status(&self) -> Result<InstanceStatus, InstanceOperationError> {
+        InstanceStatus::get(&self.id)
+    }
+
+    pub(crate) fn ports_used(&self) -> impl Iterator<Item = (&str, u16)> {
+        const PORT_SUFFIX: &str = "port";
+        self.variables.iter().filter_map(|(k, v)| {
+            // take last 5 chars to check if it's a port
+            let comp = k.get(k.len() - PORT_SUFFIX.len()..).unwrap_or_default();
+            if comp.to_lowercase().eq_ignore_ascii_case(PORT_SUFFIX) {
+                v.parse::<u16>().ok().map(|port| (k.as_str(), port))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Starts a snapshot for this instance
+    ///
+    /// # Errors
+    /// Returns an `InstanceOperationError` if the snapshot operation fails.
+    pub(crate) fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
+        let request = CreateSnapshotRequest::new(&self.id);
+        InstanceSnapshot::create_snapshot_async(&self.id, &request)
+    }
+
+    /// Restores this instance from a snapshot
+    ///
+    /// # Errors
+    /// Returns an `InstanceOperationError` if the restore operation fails.
+    #[inline]
+    pub(crate) fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
+        InstanceSnapshot::restore_snapshot_async(&self.id, snapshot_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn create_test_instance(variables: HashMap<String, String>) -> Instance {
+        Instance {
+            id: "test-instance".to_string(),
+            template: InstanceTemplate {
+                name: "test-template".to_string(),
+                url: "http://example.com/template.json".to_string(),
+                image: "ubuntu:20.04".to_string(),
+                ..Default::default()
+            },
+            variables,
+            schedules: HashSet::new(),
+            pending_operations: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn test_serialize_with_secrets() {
+        let mut variables = HashMap::new();
+        variables.insert("secret_password".to_string(), "mysecret".to_string());
+        variables.insert("SECRET_API_KEY".to_string(), "supersecretkey".to_string());
+        variables.insert("SECret_API_KEY".to_string(), "supersecretkey".to_string());
+        variables.insert("username".to_string(), "myuser".to_string());
+        variables.insert(
+            "another_secret_var".to_string(),
+            "shouldnotbehidden".to_string(),
+        );
+
+        let instance = create_test_instance(variables);
+
+        let serialized = serde_json::to_string(&instance).unwrap();
+        let output: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+
+        let vars = output.get("variables").unwrap();
+        assert_eq!(vars.get("secret_password").unwrap(), "[private]");
+        assert_eq!(vars.get("SECRET_API_KEY").unwrap(), "[private]");
+        assert_eq!(vars.get("SECret_API_KEY").unwrap(), "[private]");
+        assert_eq!(vars.get("username").unwrap(), "myuser");
+        assert_eq!(vars.get("another_secret_var").unwrap(), "shouldnotbehidden");
+    }
+
+    #[test]
+    fn test_serialize_no_secrets() {
+        let mut variables = HashMap::new();
+        variables.insert("username".to_string(), "myuser".to_string());
+        variables.insert("port".to_string(), "8080".to_string());
+
+        let instance = create_test_instance(variables);
+
+        let serialized = serde_json::to_string(&instance).unwrap();
+        let output: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+
+        let vars = output.get("variables").unwrap();
+        assert_eq!(vars.get("username").unwrap(), "myuser");
+        assert_eq!(vars.get("port").unwrap(), "8080");
+    }
+
+    #[test]
+    fn test_serialize_empty_variables() {
+        let variables = HashMap::new();
+        let instance = create_test_instance(variables);
+
+        let serialized = serde_json::to_string(&instance).unwrap();
+        let output: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+
+        let vars = output.get("variables").unwrap();
+        assert!(vars.as_object().unwrap().is_empty());
+    }
+}

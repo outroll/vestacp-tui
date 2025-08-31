@@ -2,12 +2,14 @@
 
 use std::fs::File;
 
+use tracing::{info, warn};
+
+use crate::{models::Property, scheduler::SchedulerClient, ui::state::State};
+
 mod incus;
 mod models;
 mod scheduler;
 mod ui;
-use crate::ui::state::State;
-use tracing::{info, warn};
 pub mod util;
 
 /// Similar to the `std::dbg!` macro, but generates `tracing` events rather
@@ -62,7 +64,7 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
-fn main() -> Result<(), std::io::Error> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
 
     // Check for daemon flag
@@ -70,43 +72,23 @@ fn main() -> Result<(), std::io::Error> {
     let daemon_mode = args.contains(&"--daemon".to_string());
 
     if daemon_mode {
-        // Run in daemon mode
-        run_daemon().map(|_| ())
+        match SchedulerClient::default().ensure_daemon_running() {
+            Err(err) => {
+                eprintln!("Failed to start scheduler daemon: {err}");
+            }
+            Ok(false) => println!("Daemon is already running. Nothing done."),
+            Ok(true) => println!("Daemon started"),
+        }
+        Ok(())
     } else {
         // Run TUI mode with potential auto-daemon start
         run_tui()
     }
 }
 
-/// Runs the application in daemon mode, processing scheduled tasks in the background.
-///
-/// # Errors
-///
-/// Returns an error if loading properties fails or if there's an error starting the daemon process.
-pub fn run_daemon() -> Result<Vec<crate::models::Property>, std::io::Error> {
-    use crate::models::Property;
-    use crate::scheduler::SchedulerRuntime;
-
-    tracing::info!("Starting VestaCP scheduler daemon");
-
+fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     // Load properties
-    let properties =
-        Property::load_properties().map_err(|e| std::io::Error::other(e.to_string()))?;
-
-    // Run as daemon with IPC server
-    SchedulerRuntime::run_as_daemon(properties.clone())
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-
-    Ok(properties)
-}
-
-fn run_tui() -> Result<(), std::io::Error> {
-    use crate::models::Property;
-    use crate::scheduler::SchedulerClient;
-
-    // Load properties
-    let properties =
-        Property::load_properties().map_err(|e| std::io::Error::other(e.to_string()))?;
+    let properties = Property::load_from_file()?;
 
     // Create client
     let client = SchedulerClient::default();
@@ -116,11 +98,6 @@ fn run_tui() -> Result<(), std::io::Error> {
         warn!(?e, "Failed to start scheduler daemon");
     } else {
         info!("Ensured scheduler daemon is running");
-
-        // Sync properties with daemon to ensure it has latest data
-        if let Err(e) = client.sync_properties(&properties) {
-            warn!(?e, "Failed to sync properties with daemon");
-        }
     }
 
     // Run TUI with integrated scheduler client
