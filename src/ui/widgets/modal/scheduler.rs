@@ -285,7 +285,7 @@ impl SchedulerModal {
             && let Some(instance) = property
                 .instances
                 .iter_mut()
-                .find(|i| i.id == self.instance_id)
+                .find(|i| i.name == self.instance_id)
         {
             instance.schedules.insert(schedule);
         }
@@ -316,7 +316,7 @@ impl SchedulerModal {
                 && let Some(instance) = property
                     .instances
                     .iter_mut()
-                    .find(|i| i.id == self.instance_id)
+                    .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.replace(schedule.clone());
                 Property::save_properties(modal_state.properties)?;
@@ -338,7 +338,7 @@ impl SchedulerModal {
                 && let Some(instance) = property
                     .instances
                     .iter_mut()
-                    .find(|i| i.id == self.instance_id)
+                    .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.remove(schedule);
                 Property::save_properties(modal_state.properties)?;

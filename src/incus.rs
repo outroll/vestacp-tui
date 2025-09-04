@@ -158,32 +158,14 @@ impl Property {
     /// - Instance creation fails
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
     pub fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
-        for instance_template in &mut self
-            .template
-            .write()
-            .expect("Only one thread should run for now")
-            .instances
-        {
-            let instance = self
-                .instances
-                .iter()
-                .find(|i| i.template.name == instance_template.name)
-                .ok_or_else(|| {
-                    InstanceOperationError::InstanceNotFound(instance_template.name.clone())
-                })?;
-
-            let yaml_config = instance_template
+        for instance in &mut self.instances {
+            let yaml_config = instance
+                .template
                 .get_ready_template(&instance.variables)
                 .map_err(InstanceOperationError::InstanceTemplate)?;
             debug!(%yaml_config, "Replaced variables");
 
-            let instance_name = format!(
-                "{}-{}",
-                clean_identifier(&self.name),
-                clean_identifier(&instance_template.name)
-            );
-
-            launch_instance(&instance_template.image, &instance_name, &yaml_config)
+            launch_instance(&instance.template.image, &instance.name, &yaml_config)
                 .map_err(InstanceOperationError::Incus)?;
         }
         Ok(())
@@ -246,7 +228,6 @@ impl InstanceSnapshot {
         command.arg("query").arg(format!(
             "/1.0/instances/{instance_name}/snapshots?recursion=1"
         ));
-        debug!(?command, "Getting instance snapshots");
 
         let output = command
             .output()
@@ -320,17 +301,18 @@ impl InstanceSnapshot {
             .output()
             .map_err(|err| InstanceOperationError::Incus(IncusError::CommandIO(err)))?;
 
-        if output.status.success() {
-            debug!(%instance_name, snapshot_name = %snapshot_request.name, "Snapshot operation started successfully");
-            Ok(serde_json::from_slice(&output.stdout)?)
-        } else {
-            Err(InstanceOperationError::Incus(
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
                 IncusError::UnsuccessfulCommand {
                     command: command_to_vec(&command),
                     output,
                 },
-            ))
+            ));
         }
+        debug!(%instance_name, snapshot_name = %snapshot_request.name, "Snapshot operation started successfully");
+        let response = serde_json::from_slice(&output.stdout)?;
+        debug!(?response);
+        Ok(response)
     }
 
     /// Restores an instance from a snapshot asynchronously.

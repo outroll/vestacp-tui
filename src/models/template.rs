@@ -150,7 +150,7 @@ impl InstanceTemplate {
         &mut self,
         template_vars: &HashMap<String, String>,
     ) -> Result<String, InstanceTemplateError> {
-        let yaml = self.get_yaml()?;
+        let yaml = self.get_set_yaml()?;
         InstanceTemplate::replace_vars(yaml, template_vars)
             .map_err(InstanceTemplateError::VariableReplacement)
     }
@@ -162,7 +162,7 @@ impl InstanceTemplate {
     ///
     /// This method also caches the downloaded template for future use.
     pub fn get_vars(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
-        Ok(Self::find_vars(self.get_yaml()?))
+        Ok(Self::find_vars(self.get_set_yaml()?))
     }
 
     /// Downloads and caches the YAML template content.
@@ -173,7 +173,7 @@ impl InstanceTemplate {
     /// # Errors
     ///
     /// Returns a `reqwest::Error` if the HTTP request fails.
-    fn get_yaml(&mut self) -> Result<&str, reqwest::Error> {
+    fn get_set_yaml(&mut self) -> Result<&str, reqwest::Error> {
         if self.downloaded_template.is_none() {
             self.downloaded_template = Some({
                 let this = &self;

@@ -57,7 +57,7 @@ where
     T: std::fmt::Debug,
 {
     /// The items to navigate through.
-    pub items: Vec<T>,
+    items: Vec<T>,
     /// Current position in the list (0-indexed)
     current_position: usize,
 }
@@ -87,6 +87,15 @@ where
         }
     }
 
+    #[must_use]
+    pub fn items(&self) -> &[T] {
+        &self.items
+    }
+
+    pub fn items_mut(&mut self) -> &mut [T] {
+        &mut self.items
+    }
+
     /// Returns the current item, or None if the list is empty.
     #[must_use]
     pub fn current(&self) -> Option<&T> {
@@ -95,7 +104,7 @@ where
 
     /// Moves to the next item and returns it, or None if at the end.
     #[allow(clippy::should_implement_trait)]
-    pub fn next(&mut self) -> Option<&T> {
+    pub fn move_next(&mut self) -> Option<&T> {
         if self.current_position < self.items.len().saturating_sub(1) {
             self.current_position += 1;
         }
@@ -103,7 +112,7 @@ where
     }
 
     /// Moves to the previous item and returns it, or None if at the beginning.
-    pub fn previous(&mut self) -> Option<&T> {
+    pub fn move_previous(&mut self) -> Option<&T> {
         if self.current_position > 0 {
             self.current_position = self.current_position.saturating_sub(1);
         }

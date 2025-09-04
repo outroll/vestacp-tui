@@ -13,7 +13,7 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::incus::InstanceOperationError;
-use crate::models::{InstanceTemplateError, Property, Template};
+use crate::models::{Instance, InstanceTemplateError, Property, Template};
 use crate::ui::state::Focus;
 use crate::ui::widgets::modal::{FillVariables, Modal, ModalAction, ModalStateAccess, modal_block};
 use crate::util::Cursor;
@@ -138,9 +138,16 @@ impl CreateProperty {
             .write()
             .expect("Only one thread should run for now");
         let mut property_vars = HashMap::new();
+        let mut instances = vec![];
         for instance in &mut template_read.instances {
             let instance_vars = instance.get_vars()?;
             property_vars.insert(instance.name.as_str(), instance_vars);
+            instances.push(Instance::new(
+                &instance.name,
+                self.input_name.value(),
+                instance.clone(),
+                [], // no vars set yet
+            ));
         }
         let property = Property {
             name: self.input_name.value().to_string(),
@@ -149,7 +156,7 @@ impl CreateProperty {
             aliases: Property::parse_semi_separated(self.input_aliases.value()).collect(),
             custom_params: self.input_custom_params.value().to_string(),
             deployment_key: None,
-            instances: vec![], // Will be populated later in finish_create_property
+            instances,
         };
         if property_vars.values().any(|v| !v.is_empty()) {
             // App's focus need to change to FillVariables modal to fill in the variables.
@@ -305,11 +312,11 @@ impl Modal for CreateProperty {
                 ModalAction::None
             }
             (KeyCode::Right, Some((TEMPLATES_ROW, _))) => {
-                self.available_templates.next();
+                self.available_templates.move_next();
                 ModalAction::None
             }
             (KeyCode::Left, Some((TEMPLATES_ROW, _))) => {
-                self.available_templates.previous();
+                self.available_templates.move_previous();
                 ModalAction::None
             }
             (KeyCode::Right, Some((BUTTONS_ROW, _))) => {

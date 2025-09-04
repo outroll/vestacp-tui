@@ -8,6 +8,7 @@ pub(crate) use template::{InstanceTemplateError, TEMPLATES, Template};
 mod property;
 pub(crate) use property::Property;
 mod instance;
+pub(crate) use instance::Instance;
 
 /// Error types for persistence operations.
 ///

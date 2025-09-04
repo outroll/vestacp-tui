@@ -2,9 +2,11 @@
 
 use std::fs::File;
 
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
-use crate::{models::Property, scheduler::SchedulerClient, ui::state::State};
+use crate::models::{PersistencyError, Property};
+use crate::scheduler::SchedulerClient;
+use crate::ui::state::State;
 
 mod incus;
 mod models;
@@ -55,6 +57,8 @@ fn init_logging() -> std::io::Result<()> {
             tracing_subscriber::fmt::layer()
                 .with_file(true)
                 .with_line_number(true)
+                .with_thread_ids(true)
+                .log_internal_errors(true)
                 .with_writer(log_file)
                 .with_target(false)
                 .with_ansi(true)
@@ -69,9 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Check for daemon flag
     let args: Vec<String> = std::env::args().collect();
-    let daemon_mode = args.contains(&"--daemon".to_string());
-
-    if daemon_mode {
+    debug!(?args);
+    if args.contains(&"--daemon".to_string()) {
         match SchedulerClient::default().ensure_daemon_running() {
             Err(err) => {
                 eprintln!("Failed to start scheduler daemon: {err}");
@@ -87,10 +90,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    // Load properties
-    let properties = Property::load_from_file()?;
+    let properties = match Property::load_from_file() {
+        Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
+            warn!("No properties file found. Starting with no propertiesC.");
+            vec![]
+        }
+        Err(err) => {
+            return Err(Box::new(err));
+        }
+        Ok(properties) => properties,
+    };
 
-    // Create client
+    // Create client to communicate with daemon
     let client = SchedulerClient::default();
 
     // Ensure daemon is running if needed

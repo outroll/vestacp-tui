@@ -1,26 +1,25 @@
 use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    incus::{InstanceOperation, InstanceOperationError},
-    models::{
-        snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot},
-        status::InstanceStatus,
-        template::InstanceTemplate,
-    },
-    scheduler::SnapshotSchedule,
-};
+use crate::incus::{InstanceOperation, InstanceOperationError, clean_identifier};
+use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
+use crate::models::status::InstanceStatus;
+use crate::models::template::InstanceTemplate;
+use crate::scheduler::SnapshotSchedule;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instance {
-    pub id: String,
+    pub name: String,
     pub template: InstanceTemplate,
     #[serde(serialize_with = "serialize_variables_with_secrets")]
     pub variables: HashMap<String, String>,
     pub schedules: HashSet<SnapshotSchedule>,
     #[serde(skip)]
     pub pending_operations: HashSet<InstanceOperation>,
+    _priv: PhantomData<()>,
 }
 
 /// Sanitizes variables by replacing secret values with a placeholder for serialization.
@@ -54,16 +53,45 @@ where
 }
 
 impl Instance {
+    pub fn new(
+        name: impl AsRef<str>,
+        property_name: impl AsRef<str>,
+        template: InstanceTemplate,
+        variables: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        Self {
+            name: Self::format_instance_name(name, property_name),
+            template,
+            variables: variables.into_iter().collect(),
+            schedules: HashSet::new(),
+            pending_operations: HashSet::new(),
+            _priv: PhantomData,
+        }
+    }
+
+    pub fn format_instance_name(
+        name: impl AsRef<str>,
+        property_name: impl AsRef<str>,
+    ) -> std::string::String {
+        format!(
+            "{}-{}",
+            clean_identifier(property_name.as_ref()),
+            clean_identifier(name.as_ref())
+        )
+    }
+
     #[inline]
     pub(crate) fn get_status(&self) -> Result<InstanceStatus, InstanceOperationError> {
-        InstanceStatus::get(&self.id)
+        InstanceStatus::get(&self.name)
     }
 
     pub(crate) fn ports_used(&self) -> impl Iterator<Item = (&str, u16)> {
-        const PORT_SUFFIX: &str = "port";
+        const PORT_SUFFIX: &str = "_port";
         self.variables.iter().filter_map(|(k, v)| {
             // take last 5 chars to check if it's a port
-            let comp = k.get(k.len() - PORT_SUFFIX.len()..).unwrap_or_default();
+            let comp = k
+                .get(k.len().saturating_sub(PORT_SUFFIX.len())..)
+                .unwrap_or_default();
             if comp.to_lowercase().eq_ignore_ascii_case(PORT_SUFFIX) {
                 v.parse::<u16>().ok().map(|port| (k.as_str(), port))
             } else {
@@ -77,8 +105,8 @@ impl Instance {
     /// # Errors
     /// Returns an `InstanceOperationError` if the snapshot operation fails.
     pub(crate) fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
-        let request = CreateSnapshotRequest::new(&self.id);
-        InstanceSnapshot::create_snapshot_async(&self.id, &request)
+        let request = CreateSnapshotRequest::new(clean_identifier(&Utc::now().to_string()));
+        InstanceSnapshot::create_snapshot_async(&self.name, &request)
     }
 
     /// Restores this instance from a snapshot
@@ -87,7 +115,7 @@ impl Instance {
     /// Returns an `InstanceOperationError` if the restore operation fails.
     #[inline]
     pub(crate) fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
-        InstanceSnapshot::restore_snapshot_async(&self.id, snapshot_name)
+        InstanceSnapshot::restore_snapshot_async(&self.name, snapshot_name)
     }
 }
 
@@ -95,19 +123,18 @@ impl Instance {
 mod tests {
     use super::*;
 
-    fn create_test_instance(variables: HashMap<String, String>) -> Instance {
-        Instance {
-            id: "test-instance".to_string(),
-            template: InstanceTemplate {
+    fn create_test_instance(variables: impl IntoIterator<Item = (String, String)>) -> Instance {
+        Instance::new(
+            "instance",
+            "test",
+            InstanceTemplate {
                 name: "test-template".to_string(),
                 url: "http://example.com/template.json".to_string(),
                 image: "ubuntu:20.04".to_string(),
                 ..Default::default()
             },
             variables,
-            schedules: HashSet::new(),
-            pending_operations: HashSet::new(),
-        }
+        )
     }
 
     #[test]

@@ -84,7 +84,7 @@ impl ActionConfirmation {
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
                     && let Some(instance) =
-                        property.instances.iter().find(|i| i.id == instance_name)
+                        property.instances.iter().find(|i| i.name == instance_name)
                     && let Err(e) = instance.restore(&snapshot_name)
                 {
                     return Err(Box::new(std::io::Error::other(format!(
@@ -111,7 +111,7 @@ impl ActionConfirmation {
             move |state| {
                 if let Some(property) = state.properties.selected_mut()
                     && let Some(instance) =
-                        property.instances.iter().find(|i| i.id == instance_name)
+                        property.instances.iter().find(|i| i.name == instance_name)
                     && let Err(e) = instance.snapshot()
                 {
                     return Err(Box::new(e));

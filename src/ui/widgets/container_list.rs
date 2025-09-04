@@ -37,7 +37,7 @@ impl ContainerList {
 
     pub fn selected_container_name(&self) -> Option<String> {
         if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
-            let container_name = property.instances.get(index).map(|i| &i.id);
+            let container_name = property.instances.get(index).map(|i| &i.name);
             tracing::debug!(
                 ?index,
                 ?container_name,

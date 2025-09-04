@@ -5,7 +5,7 @@ use crate::scheduler::scheduler::SchedulerRuntime;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, trace};
 
 /// Server component to manage scheduler daemon communication
 pub(crate) struct SchedulerServer {
@@ -65,7 +65,7 @@ impl SchedulerServer {
                     );
                     match executed_count {
                         Ok(count) => {
-                            info!("Executed {} schedules", count);
+                            trace!("Executed {} schedules", count);
                         }
                         Err(e) => {
                             error!("Error processing due schedules: {}", e);
@@ -101,7 +101,7 @@ impl SchedulerServer {
 
         if buffer.is_empty() {
             return Err(SchedulerError::DaemonError(
-                "Empty command received".to_string(),
+                "Empty command received. Checking if port is taken?".to_string(),
             ));
         }
 

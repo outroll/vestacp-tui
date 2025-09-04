@@ -278,7 +278,7 @@ impl Modal for SnapshotSelection {
                         if let Some(instance) = property
                             .instances
                             .iter()
-                            .find(|i| i.id == self.instance_name)
+                            .find(|i| i.name == self.instance_name)
                             && let Err(err) = instance.restore(&snapshot.name)
                         {
                             error!(?err, "Failed to start restore");

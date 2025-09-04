@@ -10,6 +10,7 @@ use tracing::error;
 use tui_input::{Input, backend::crossterm::EventHandler as _};
 
 use crate::incus::clean_identifier;
+use crate::models::Instance;
 use crate::{
     models::Property,
     ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
@@ -65,16 +66,16 @@ impl FillVariables {
 
     fn inputs_flat_mut(&mut self) -> impl Iterator<Item = &mut Input> {
         self.inputs
-            .items
+            .items_mut()
             .iter_mut()
-            .flat_map(|(_, container)| container.items.iter_mut().map(|(_, input)| input))
+            .flat_map(|(_, container)| container.items_mut().iter_mut().map(|(_, input)| input))
     }
 
     fn inputs_flat(&self) -> impl Iterator<Item = &Input> {
         self.inputs
-            .items
+            .items()
             .iter()
-            .flat_map(|(_, container)| container.items.iter().map(|(_, input)| input))
+            .flat_map(|(_, container)| container.items().iter().map(|(_, input)| input))
     }
 
     /// Which field is currently focused
@@ -93,9 +94,9 @@ impl FillVariables {
 
     fn table(&self) -> impl Iterator<Item = (&String, &String, &Input)> {
         self.inputs
-            .items
+            .items()
             .iter()
-            .flat_map(|(c1, i)| i.items.iter().map(move |(c2, c3)| (c1, c2, c3)))
+            .flat_map(|(c1, i)| i.items().iter().map(move |(c2, c3)| (c1, c2, c3)))
     }
 
     fn first_col_width(&self) -> usize {
@@ -139,10 +140,10 @@ impl Widget for &mut FillVariables {
         let table = Table::default()
             .rows(
                 self.inputs
-                    .items
+                    .items()
                     .iter()
                     .flat_map(|(container_name, vars)| {
-                        vars.items.iter().map(|(var_name, var_value)| {
+                        vars.items().iter().map(|(var_name, var_value)| {
                             Row::new([
                                 Line::raw(&**container_name).centered(),
                                 Line::raw(var_name).right_aligned(),
@@ -200,19 +201,24 @@ impl Modal for FillVariables {
                 // For now, empty string is assumed for these cases.
 
                 let mut vars = HashMap::new();
-                for (container_name, container_vars) in &self.inputs.items {
-                    let mut container_map = HashMap::new();
-                    for (var_name, var_value) in &container_vars.items {
-                        container_map.insert(var_name.to_string(), var_value.value().to_string());
+                for (instance_name, instance_vars) in self.inputs.items() {
+                    let mut instance_map = HashMap::new();
+                    for (var_name, var_value) in instance_vars.items() {
+                        instance_map.insert(var_name.to_string(), var_value.value().to_string());
                     }
-                    vars.insert(container_name.to_string(), container_map);
+                    vars.insert(
+                        Instance::format_instance_name(instance_name, &self.property.name),
+                        instance_map,
+                    );
                 }
 
                 for instance in &mut self.property.instances {
-                    if let Some(instance_vars) = vars.get_mut(&instance.id) {
+                    if let Some(instance_vars) = vars.get_mut(&instance.name) {
                         instance.variables.extend(instance_vars.drain());
                     }
                 }
+
+                error!(?self.property.instances);
 
                 if let Err(err) = self
                     .property

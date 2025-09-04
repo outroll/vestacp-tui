@@ -47,7 +47,7 @@ impl CreateSnapshotRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct CreateSnapshotResponse {
-    pub operation: String,
+    pub id: String,
     pub status: String,
     pub status_code: u8,
 }
