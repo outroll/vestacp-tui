@@ -255,7 +255,7 @@ impl Modal for SnapshotSelection {
             return Ok(ModalAction::None);
         }
 
-        Ok(match event {
+        let ret = match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Up, ..
             }) => {
@@ -295,7 +295,9 @@ impl Modal for SnapshotSelection {
                 code: KeyCode::Esc, ..
             }) => ModalAction::Close,
             _ => ModalAction::None,
-        })
+        };
+        state.scheduler_client.recheck()?;
+        Ok(ret)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

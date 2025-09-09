@@ -110,11 +110,11 @@ impl SchedulerServer {
     ) -> Result<ServerResponse, SchedulerError> {
         match command {
             ClientCommand::GetStatus(_) => {
-                let result = self.handle_get_status()?;
+                let result = Self::handle_get_status()?;
                 Ok(ServerResponse::StatusInfo(result))
             }
             ClientCommand::TriggerRecheck(_) => {
-                let result = self.handle_recheck()?;
+                let result = Self::handle_recheck()?;
                 Ok(ServerResponse::RecheckResult(result))
             }
             ClientCommand::Shutdown(_) => {
@@ -125,7 +125,7 @@ impl SchedulerServer {
     }
 
     /// Handle a status request
-    fn handle_get_status(&mut self) -> Result<StatusInfo, SchedulerError> {
+    fn handle_get_status() -> Result<StatusInfo, SchedulerError> {
         let properties = Property::load_from_file()
             .map_err(|e| SchedulerError::DaemonError(format!("Failed to load properties: {e}")))?;
 
@@ -150,11 +150,8 @@ impl SchedulerServer {
     }
 
     /// Handle a recheck request
-    fn handle_recheck(&mut self) -> Result<bool, SchedulerError> {
-        SchedulerRuntime::process_due_schedules(
-            Property::load_from_file()?,
-            Self::POLL_INTERVAL,
-        )?;
+    fn handle_recheck() -> Result<bool, SchedulerError> {
+        SchedulerRuntime::process_due_schedules(Property::load_from_file()?, Self::POLL_INTERVAL)?;
         Ok(true)
     }
 }

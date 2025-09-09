@@ -87,11 +87,14 @@ where
         }
     }
 
+    /// Returns a reference to the items.
     #[must_use]
     pub fn items(&self) -> &[T] {
         &self.items
     }
 
+    /// Returns a mutable reference to the items.
+    #[must_use]
     pub fn items_mut(&mut self) -> &mut [T] {
         &mut self.items
     }

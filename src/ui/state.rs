@@ -43,10 +43,10 @@ impl State {
         Ok(Self {
             properties: PropertyList::new(properties),
             scheduler_client: client,
-            focus: Default::default(),
-            error_message: Default::default(),
-            small_screen: Default::default(),
-            exit: Default::default(),
+            focus: Focus::default(),
+            error_message: None,
+            small_screen: false,
+            exit: false,
         })
     }
 
