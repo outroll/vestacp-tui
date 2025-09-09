@@ -273,17 +273,21 @@ mod tests {
         }
     }
 
-    fn create_instances(entries: &[((&str, &str), &[(&str, &str)])]) -> Vec<Instance> {
+    fn create_instances(
+        entries: impl IntoIterator<
+            Item = (
+                (impl AsRef<str>, impl AsRef<str>),
+                impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+            ),
+        >,
+    ) -> Vec<Instance> {
         entries
-            .iter()
+            .into_iter()
             .map(|((instance_name, property_name), vars)| {
-                let mut var_map = HashMap::new();
-                for (var_name, var_value) in *vars {
-                    var_map.insert((*var_name).to_owned(), (*var_value).to_owned());
-                }
+                let var_map = vars.into_iter().map(|(k, v)| (k.into(), v.into()));
                 Instance::new(
-                    *instance_name,
-                    *property_name,
+                    instance_name,
+                    property_name,
                     InstanceTemplate::default(),
                     var_map,
                 )
@@ -294,12 +298,12 @@ mod tests {
     #[test]
     fn test_port_conflict_detection() {
         // Create existing property with port 80
-        let existing_instances = create_instances(&[(("web", "test"), &[("listen_port", "80")])]);
+        let existing_instances = create_instances([(("web", "test"), [("listen_port", "80")])]);
         let existing_property = create_test_property("existing", existing_instances);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port 80
-        let new_instances = create_instances(&[(("server", "test"), &[("http_port", "80")])]);
+        let new_instances = create_instances([(("server", "test"), [("http_port", "80")])]);
         let new_property = create_test_property("new_property", new_instances);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -316,19 +320,19 @@ mod tests {
 
         assert_eq!(port, 80);
         assert_eq!(existing_property, "existing");
-        assert_eq!(existing_instance, "web");
+        assert_eq!(existing_instance, "test-web");
         assert_eq!(variable, "listen_port");
     }
 
     #[test]
     fn test_no_port_conflict() {
         // Create existing property with port 80
-        let existing_instances = create_instances(&[(("web", "test"), &[("listen_port", "80")])]);
+        let existing_instances = create_instances([(("web", "test"), [("listen_port", "80")])]);
         let existing_property = create_test_property("existing", existing_instances);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with different port 8080
-        let new_instances = create_instances(&[(("server", "test"), &[("http_port", "8080")])]);
+        let new_instances = create_instances([(("server", "test"), [("http_port", "8080")])]);
         let new_property = create_test_property("new_property", new_instances);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -338,12 +342,12 @@ mod tests {
     #[test]
     fn test_case_insensitive_port_detection() {
         // Create existing property with port 80 using uppercase PORT
-        let existing_instances = create_instances(&[(("web", "test"), &[("HTTP_PORT", "80")])]);
+        let existing_instances = create_instances([(("web", "test"), [("HTTP_PORT", "80")])]);
         let existing_property = create_test_property("existing", existing_instances);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port using lowercase port
-        let new_instances = create_instances(&[(("server", "test"), &[("listen_port", "80")])]);
+        let new_instances = create_instances([(("server", "test"), [("listen_port", "80")])]);
         let new_property = create_test_property("new_property", new_instances);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -353,12 +357,12 @@ mod tests {
     #[test]
     fn test_case_insensitive_mixed_case_port_detection() {
         // Create existing property with port 80 using mixed case PORT
-        let existing_instances = create_instances(&[(("web", "test"), &[("HTTP_PorT", "80")])]);
+        let existing_instances = create_instances([(("web", "test"), [("HTTP_PorT", "80")])]);
         let existing_property = create_test_property("existing", existing_instances);
         let existing_properties = vec![existing_property];
 
         // Try to create new property with same port using different mixed case
-        let new_instances = create_instances(&[(("server", "test"), &[("listen_poRt", "80")])]);
+        let new_instances = create_instances([(("server", "test"), [("listen_poRt", "80")])]);
         let new_property = create_test_property("new_property", new_instances);
         let result = new_property.check_port_conflicts(&existing_properties);
 
@@ -368,9 +372,9 @@ mod tests {
     #[test]
     fn test_secret_variable_serialization() {
         // Create a property with both regular and secret variables
-        let instances = create_instances(&[(
+        let instances = create_instances([(
             ("web", "test"),
-            &[
+            [
                 ("regular_var", "regular_value"),
                 ("secret_password", "very_secret"),
                 ("SECRET_TOKEN", "another_secret"),

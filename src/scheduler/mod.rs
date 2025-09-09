@@ -25,4 +25,6 @@ pub(crate) enum SchedulerError {
     IoError(#[from] std::io::Error),
     #[error(transparent)]
     ForkError(#[from] nix::errno::Errno),
+    #[error(transparent)]
+    IPC(#[from] ipc::IpcError),
 }

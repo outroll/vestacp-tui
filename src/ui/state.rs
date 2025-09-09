@@ -16,7 +16,7 @@ pub(crate) enum Focus {
 }
 
 /// Application state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct State {
     /// Which part of the UI is currently focused.
     pub(crate) focus: Focus,
@@ -36,11 +36,18 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn new(properties: impl IntoIterator<Item = Property>) -> Self {
-        Self {
+    pub(crate) fn new(
+        properties: impl IntoIterator<Item = Property>,
+        client: SchedulerClient,
+    ) -> Result<Self, std::io::Error> {
+        Ok(Self {
             properties: PropertyList::new(properties),
-            ..Default::default()
-        }
+            scheduler_client: client,
+            focus: Default::default(),
+            error_message: Default::default(),
+            small_screen: Default::default(),
+            exit: Default::default(),
+        })
     }
 
     pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {

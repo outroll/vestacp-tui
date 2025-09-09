@@ -1,57 +1,50 @@
 use crate::models::Property;
 use crate::scheduler::SchedulerError;
-use crate::scheduler::ipc::{SchedulerCommand, SchedulerResponse, get_daemon_address};
+use crate::scheduler::ipc::{ClientCommand, ServerResponse, StatusInfo};
 use crate::scheduler::scheduler::SchedulerRuntime;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::ErrorKind;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 use tracing::{debug, error, info, trace};
 
 /// Server component to manage scheduler daemon communication
 pub(crate) struct SchedulerServer {
-    daemon_address: (String, u16),
+    listener: TcpListener,
     exit: bool,
 }
 
 impl SchedulerServer {
     const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-    pub(crate) fn new() -> Self {
-        let (host, port) = get_daemon_address();
-        Self {
-            daemon_address: (host.to_string(), port),
+    pub(crate) fn new(socket: &SocketAddr) -> Result<Self, std::io::Error> {
+        let listener = TcpListener::bind(socket)?;
+        let server = Self {
+            listener,
             exit: false,
-        }
+        };
+        info!(%socket, "Scheduler server initialized");
+        Ok(server)
     }
 
     /// Start the server
     pub(crate) fn start(&mut self) -> Result<(), SchedulerError> {
-        // Create TCP listener and bind to local address
-        let listener = TcpListener::bind(&self.daemon_address).map_err(|e| {
-            SchedulerError::DaemonError(format!("Failed to bind to TCP address: {e}"))
-        })?;
-
-        info!(
-            "Scheduler daemon listening on {}:{}",
-            self.daemon_address.0, self.daemon_address.1
-        );
-
+        info!(addr = ?self.listener.local_addr(), "Scheduler daemon listening");
         // Set socket to non-blocking
-        listener
+        self.listener
             .set_nonblocking(true)
             .map_err(|e| SchedulerError::DaemonError(format!("Failed to set nonblocking: {e}")))?;
 
         // Start server loop in the current thread
-        self.run_server(&listener)?;
+        self.run_server()?;
 
         Ok(())
     }
 
     /// Run the server loop
-    fn run_server(&mut self, listener: &TcpListener) -> Result<(), SchedulerError> {
+    fn run_server(&mut self) -> Result<(), SchedulerError> {
         while !self.exit {
             // Check for connections with timeout
-            match listener.accept() {
+            match self.listener.accept() {
                 Ok((stream, addr)) => {
                     debug!("Accepted new client connection from {}", addr);
                     if let Err(e) = self.handle_client(stream) {
@@ -86,42 +79,23 @@ impl SchedulerServer {
     /// Handle a client connection
     #[tracing::instrument(skip(self, stream), err)]
     fn handle_client(&mut self, mut stream: TcpStream) -> Result<(), SchedulerError> {
-        if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(5))) {
-            return Err(SchedulerError::DaemonError(format!(
-                "Failed to set timeout: {err}"
-            )));
-        }
+        let _peer_addr = stream
+            .peer_addr()
+            .map_err(|e| SchedulerError::DaemonError(format!("Failed to get peer address: {e}")))?;
 
-        let mut buffer = Vec::new();
-        if let Err(err) = stream.read_to_end(&mut buffer) {
-            return Err(SchedulerError::DaemonError(format!(
-                "Failed to read command: {err}"
-            )));
-        }
-
-        if buffer.is_empty() {
-            return Err(SchedulerError::DaemonError(
-                "Empty command received. Checking if port is taken?".to_string(),
-            ));
-        }
-
-        // Deserialize command
-        let command: SchedulerCommand = bincode::deserialize(&buffer).map_err(|err| {
+        // Deserialize the command
+        let command: ClientCommand = bincode::deserialize_from(&stream).map_err(|err| {
             SchedulerError::DaemonError(format!("Failed to deserialize command: {err}"))
         })?;
 
         debug!(?command, "Received command");
 
+        // Process command and generate response
         let response = self.process_command(&command)?;
 
         // Serialize response
-        let response_data = bincode::serialize(&response).map_err(|err| {
+        bincode::serialize_into(&mut stream, &response).map_err(|err| {
             SchedulerError::DaemonError(format!("Failed to serialize response: {err}"))
-        })?;
-
-        // Send response
-        stream.write_all(&response_data).map_err(|err| {
-            SchedulerError::DaemonError(format!("Failed to send response: {err}"))
         })?;
 
         debug!(?response, "Sent response");
@@ -129,21 +103,32 @@ impl SchedulerServer {
         Ok(())
     }
 
-    /// Process a command and generate a response
+    /// Process a client command and produce a response
     fn process_command(
         &mut self,
-        command: &SchedulerCommand,
-    ) -> Result<SchedulerResponse, SchedulerError> {
+        command: &ClientCommand,
+    ) -> Result<ServerResponse, SchedulerError> {
         match command {
-            SchedulerCommand::GetStatus => self.handle_get_status(),
-            SchedulerCommand::Shutdown => self.handle_shutdown(),
+            ClientCommand::GetStatus(_) => {
+                let result = self.handle_get_status()?;
+                Ok(ServerResponse::StatusInfo(result))
+            }
+            ClientCommand::TriggerRecheck(_) => {
+                let result = self.handle_recheck()?;
+                Ok(ServerResponse::RecheckResult(result))
+            }
+            ClientCommand::Shutdown(_) => {
+                self.exit = true;
+                Ok(ServerResponse::ShutdownAck(()))
+            }
         }
     }
 
-    /// Handle `GetStatus` command
-    fn handle_get_status(&self) -> Result<SchedulerResponse, SchedulerError> {
+    /// Handle a status request
+    fn handle_get_status(&mut self) -> Result<StatusInfo, SchedulerError> {
         let properties = Property::load_from_file()
             .map_err(|e| SchedulerError::DaemonError(format!("Failed to load properties: {e}")))?;
+
         let schedules = properties.iter().flat_map(|p| {
             p.instances
                 .iter()
@@ -151,25 +136,22 @@ impl SchedulerServer {
         });
 
         let schedule_count = schedules.clone().count();
-
-        // Get next run time
         let next_run = schedules
             .map(super::schedule::SnapshotSchedule::next_run_time)
             .min()
             .flatten();
 
-        Ok(SchedulerResponse::Status {
-            version: (0, 0, 0),
+        Ok(StatusInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
             running: true,
             schedule_count,
             next_run,
         })
     }
 
-    /// Handle Shutdown command
-    #[allow(clippy::unnecessary_wraps)]
-    fn handle_shutdown(&mut self) -> Result<SchedulerResponse, SchedulerError> {
-        self.exit = true;
-        Ok(SchedulerResponse::Success)
+    /// Handle a recheck request
+    fn handle_recheck(&mut self) -> Result<bool, SchedulerError> {
+        // Implementation here
+        Ok(true)
     }
 }

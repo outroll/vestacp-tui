@@ -1,93 +1,131 @@
-use std::io::ErrorKind;
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, SystemTime};
 
 use nix::unistd::{ForkResult, fork, setsid};
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
-use crate::scheduler::SchedulerError;
 use crate::scheduler::daemon_server::SchedulerServer;
 use crate::scheduler::ipc::{
-    SchedulerCommand, SchedulerResponse, get_daemon_address, receive_response, send_command,
+    ClientCommand, Command, DAEMON_ADDRESS, GetStatus, IpcError, ServerResponse, Shutdown,
+    StatusInfo, TriggerRecheck,
 };
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ClientError {
+    #[error(transparent)]
+    Ipc(#[from] IpcError),
+    #[error(transparent)]
+    Nix(#[from] nix::errno::Errno),
+    #[error("Timeout waiting for daemon to start")]
+    Timeout,
+}
+
+// Client-side extension trait for sending commands
+pub(crate) trait ClientRequestExt: Command + Into<ClientCommand> {
+    /// Send this command to the daemon and wait for a response
+    #[tracing::instrument(skip(self, stream), err)]
+    fn send_recv(self, stream: &mut TcpStream) -> Result<Self::Response, IpcError>
+    where
+        Self: Sized,
+    {
+        let cmd = self.into();
+        tracing::debug!(?cmd, "Sending command");
+
+        bincode::serialize_into(&mut *stream, &cmd).map_err(IpcError::Encode)?;
+
+        let response: ServerResponse =
+            bincode::deserialize_from(&mut *stream).map_err(IpcError::Decode)?;
+        tracing::debug!(?response, "Received response");
+
+        Self::extract_response(response)
+    }
+
+    /// Extract the correct response type from a `ServerResponse`
+    fn extract_response(response: ServerResponse) -> Result<Self::Response, IpcError>;
+}
+
+// Implement the extension trait for each command type
+impl ClientRequestExt for GetStatus {
+    fn extract_response(response: ServerResponse) -> Result<Self::Response, IpcError> {
+        match response {
+            ServerResponse::StatusInfo(info) => Ok(info),
+            res => Err(IpcError::UnexpectedResponseType(res)),
+        }
+    }
+}
+
+impl ClientRequestExt for TriggerRecheck {
+    fn extract_response(response: ServerResponse) -> Result<Self::Response, IpcError> {
+        match response {
+            ServerResponse::RecheckResult(result) => Ok(result),
+            res => Err(IpcError::UnexpectedResponseType(res)),
+        }
+    }
+}
+
+impl ClientRequestExt for Shutdown {
+    fn extract_response(response: ServerResponse) -> Result<(), IpcError> {
+        match response {
+            ServerResponse::ShutdownAck(()) => Ok(()),
+            res => Err(IpcError::UnexpectedResponseType(res)),
+        }
+    }
+}
 
 /// Client to communicate with the scheduler daemon
 #[derive(Debug)]
 pub(crate) struct SchedulerClient {
-    daemon_address: (String, u16),
+    stream: TcpStream,
 }
 
 impl SchedulerClient {
     /// Check if the daemon is running
-    pub(crate) fn is_daemon_running(&self) -> bool {
-        TcpStream::connect(&self.daemon_address).is_ok()
-    }
-
-    /// Send a command to the daemon and get response
-    fn send_command(
-        &self,
-        command: &SchedulerCommand,
-    ) -> Result<SchedulerResponse, SchedulerError> {
-        // Connect to daemon
-        let mut stream = TcpStream::connect(&self.daemon_address).map_err(|e| {
-            if e.kind() == ErrorKind::NotFound || e.kind() == ErrorKind::ConnectionRefused {
-                SchedulerError::DaemonNotRunning
-            } else {
-                SchedulerError::DaemonError(format!("Failed to connect to daemon: {e}"))
-            }
-        })?;
-
-        // Send command
-        send_command(&mut stream, command)
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to send command: {e}")))?;
-
-        // Shutdown write side to signal end of command
-        stream
-            .shutdown(std::net::Shutdown::Write)
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to shutdown write: {e}")))?;
-
-        // Read response
-        receive_response(&mut stream)
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to receive response: {e}")))
+    pub(crate) fn new(addr: SocketAddr) -> Result<Self, std::io::Error> {
+        Ok(Self {
+            stream: TcpStream::connect(addr)?,
+        })
     }
 
     /// Get daemon status
-    pub(crate) fn get_status(&self) -> Result<(bool, usize, Option<SystemTime>), SchedulerError> {
-        match self.send_command(&SchedulerCommand::GetStatus)? {
-            SchedulerResponse::Status {
-                version: _,
-                running,
-                schedule_count,
-                next_run,
-            } => Ok((running, schedule_count, next_run)),
-            SchedulerResponse::Error { message } => Err(SchedulerError::DaemonError(message)),
-            SchedulerResponse::Success => Err(SchedulerError::DaemonError(
-                "Unexpected response".to_string(),
-            )),
-        }
+    pub(crate) fn get_status(&mut self) -> Result<StatusInfo, IpcError> {
+        GetStatus.send_recv(&mut self.stream)
     }
 
-    /// Shutdown daemon
-    pub(crate) fn shutdown(&self) -> Result<(), SchedulerError> {
-        match self.send_command(&SchedulerCommand::Shutdown)? {
-            SchedulerResponse::Success => Ok(()),
-            SchedulerResponse::Error { message } => Err(SchedulerError::DaemonError(message)),
-            SchedulerResponse::Status { .. } => Err(SchedulerError::DaemonError(
-                "Unexpected response".to_string(),
-            )),
+    pub(crate) fn recheck(&mut self) -> Result<bool, IpcError> {
+        TriggerRecheck.send_recv(&mut self.stream)
+    }
+
+    pub(crate) fn shutdown(&mut self) -> Result<(), IpcError> {
+        Shutdown.send_recv(&mut self.stream)
+    }
+
+    /// Check if the daemon is running and reachable
+    pub(crate) fn connect_if_running(socket: &SocketAddr) -> Option<Self> {
+        match TcpStream::connect(socket) {
+            Ok(mut stream) => GetStatus
+                .send_recv(&mut stream)
+                .map(|status| {
+                    if status.running {
+                        info!("Scheduler daemon is already running. Connecting to an already running daemon.");
+                        Some(Self { stream })
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(None),
+            Err(_) => None,
         }
     }
 
     /// Start daemon process if not running
-    #[tracing::instrument(skip(self), err)]
-    pub(crate) fn ensure_daemon_running(&self) -> Result<bool, SchedulerError> {
-        // Check if daemon is already running
-        if self.is_daemon_running() {
-            debug!("Scheduler daemon already running");
-            return Ok(false);
+    #[tracing::instrument(err)]
+    pub(crate) fn ensure_daemon_running_connect(
+        socket: &SocketAddr,
+    ) -> std::result::Result<Self, ClientError> {
+        if let Some(client) = Self::connect_if_running(socket) {
+            info!("Scheduler daemon is already running");
+            return Ok(client);
         }
-
-        info!("Starting scheduler daemon process");
 
         // Fork a new process
         let fork_result = unsafe { fork() }?;
@@ -100,48 +138,41 @@ impl SchedulerClient {
                 let timeout = Duration::from_secs(5);
 
                 while start_time.elapsed().unwrap_or_default() < timeout {
-                    if self.is_daemon_running() {
+                    if let Some(client) = Self::connect_if_running(socket) {
                         info!("Daemon started successfully");
-                        return Ok(true);
+                        return Ok(client);
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
 
                 warn!("Timeout waiting for daemon to start");
-                Err(SchedulerError::DaemonError(
-                    "Timeout waiting for daemon to start".to_string(),
-                ))
+                Err(ClientError::Timeout)
             }
             ForkResult::Child => {
                 // In child process, become the daemon
 
-                // Detach from terminal
+                // Try to detach from terminal
                 if let Err(err) = setsid() {
                     error!(?err, "Failed to create new session: {}", err);
                 }
 
                 // Run daemon function
-                if let Err(err) = SchedulerServer::new().start() {
-                    error!(?err, "Error during daemon operation");
-                    std::process::exit(1);
+                match SchedulerServer::new(&DAEMON_ADDRESS) {
+                    Ok(mut server) => {
+                        if let Err(err) = server.start() {
+                            error!(?err, "Error during daemon operation");
+                            std::process::exit(1);
+                        }
+                    }
+                    Err(err) => {
+                        error!(?err, "Failed to create daemon server");
+                        std::process::exit(1);
+                    }
                 }
 
                 // Exit the child process (should only be reached when daemon is shutdown gracefully)
                 std::process::exit(0);
             }
         }
-    }
-
-    pub(crate) fn new() -> Self {
-        let (ip, port) = get_daemon_address();
-        Self {
-            daemon_address: (ip.to_string(), port),
-        }
-    }
-}
-
-impl Default for SchedulerClient {
-    fn default() -> Self {
-        Self::new()
     }
 }

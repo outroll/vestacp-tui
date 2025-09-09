@@ -1,54 +1,97 @@
-//! IPC (Inter-Process Communication) protocol for the scheduler daemon-client communication
+//! Core IPC protocol for the scheduler daemon-client communication
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::SystemTime;
 
-/// Commands that can be sent to the scheduler daemon
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum IpcError {
+    #[error("Failed to encode IPC message: {0}")]
+    Encode(Box<bincode::ErrorKind>),
+    #[error("Failed to decode IPC message: {0}")]
+    Decode(Box<bincode::ErrorKind>),
+    #[error(transparent)]
+    IO(#[from] std::io::Error),
+    #[error("Unexpected response type: {0:?}")]
+    UnexpectedResponseType(ServerResponse),
+}
+
+pub(crate) const DAEMON_ADDRESS: SocketAddr =
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 34567));
+
+// ===== COMMAND DEFINITIONS =====
+
+/// Core trait establishing compile-time relationship between commands and responses
+pub(crate) trait Command: Serialize + for<'de> Deserialize<'de> + Clone {
+    /// The response type for this command
+    type Response: Serialize + for<'de> Deserialize<'de>;
+}
+
+// Status command and response
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub(crate) struct GetStatus;
+
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) enum SchedulerCommand {
-    GetStatus,
-    Shutdown,
+pub(crate) struct StatusInfo {
+    pub(crate) version: String,
+    pub(crate) running: bool,
+    pub(crate) schedule_count: usize,
+    pub(crate) next_run: Option<SystemTime>,
 }
 
-/// Response from the scheduler daemon
+impl Command for GetStatus {
+    type Response = StatusInfo;
+}
+
+// Recheck command
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub(crate) struct TriggerRecheck;
+
+impl Command for TriggerRecheck {
+    type Response = bool;
+}
+
+// Shutdown command
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub(crate) struct Shutdown;
+
+impl Command for Shutdown {
+    type Response = ();
+}
+
+// ===== WIRE PROTOCOL =====
+
+/// Wire format for client commands
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) enum SchedulerResponse {
-    Status {
-        version: (u8, u8, u8),
-        running: bool,
-        schedule_count: usize,
-        next_run: Option<SystemTime>,
-    },
-    Success,
-    Error {
-        message: String,
-    },
+pub(crate) enum ClientCommand {
+    GetStatus(GetStatus),
+    TriggerRecheck(TriggerRecheck),
+    Shutdown(Shutdown),
 }
 
-// Common functionality for daemon communication
-pub(crate) fn get_daemon_address() -> (&'static str, u16) {
-    ("127.0.0.1", 34567) // Local TCP port for daemon singularity check
+/// Wire format for server responses
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) enum ServerResponse {
+    StatusInfo(StatusInfo),
+    RecheckResult(bool),
+    ShutdownAck(()),
 }
 
-// Helper function to serialize and send a command
-pub(crate) fn send_command(
-    stream: &mut TcpStream,
-    command: &SchedulerCommand,
-) -> std::io::Result<()> {
-    let command_data = bincode::serialize(command)
-        .map_err(|e| std::io::Error::other(format!("Serialization error: {e}")))?;
-    stream.write_all(&command_data)?;
-    stream.flush()?;
-    Ok(())
+// Conversion traits between commands and wire format
+impl From<GetStatus> for ClientCommand {
+    fn from(cmd: GetStatus) -> Self {
+        ClientCommand::GetStatus(cmd)
+    }
 }
 
-// Helper function to receive and deserialize a response
-pub(crate) fn receive_response(stream: &mut TcpStream) -> std::io::Result<SchedulerResponse> {
-    let mut buffer = Vec::new();
-    stream.read_to_end(&mut buffer)?;
+impl From<TriggerRecheck> for ClientCommand {
+    fn from(cmd: TriggerRecheck) -> Self {
+        ClientCommand::TriggerRecheck(cmd)
+    }
+}
 
-    bincode::deserialize(&buffer)
-        .map_err(|e| std::io::Error::other(format!("Deserialization error: {e}")))
+impl From<Shutdown> for ClientCommand {
+    fn from(cmd: Shutdown) -> Self {
+        ClientCommand::Shutdown(cmd)
+    }
 }

@@ -6,6 +6,7 @@ use tracing::{debug, info, warn};
 
 use crate::models::{PersistencyError, Property};
 use crate::scheduler::SchedulerClient;
+use crate::scheduler::ipc::DAEMON_ADDRESS;
 use crate::ui::state::State;
 
 mod incus;
@@ -75,13 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     debug!(?args);
     if args.contains(&"--daemon".to_string()) {
-        match SchedulerClient::default().ensure_daemon_running() {
-            Err(err) => {
-                eprintln!("Failed to start scheduler daemon: {err}");
-            }
-            Ok(false) => println!("Daemon is already running. Nothing done."),
-            Ok(true) => println!("Daemon started"),
-        }
+        // Run as daemon
+        info!("Starting scheduler daemon");
+        SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS)?;
         Ok(())
     } else {
         // Run TUI mode with potential auto-daemon start
@@ -92,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     let properties = match Property::load_from_file() {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-            warn!("No properties file found. Starting with no propertiesC.");
+            warn!("No properties file found. Starting with no properties.");
             vec![]
         }
         Err(err) => {
@@ -102,18 +99,11 @@ fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // Create client to communicate with daemon
-    let client = SchedulerClient::default();
-
-    // Ensure daemon is running if needed
-    if let Err(e) = client.ensure_daemon_running() {
-        warn!(?e, "Failed to start scheduler daemon");
-    } else {
-        info!("Ensured scheduler daemon is running");
-    }
+    let client = SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS)?;
 
     // Run TUI with integrated scheduler client
     let mut terminal = ratatui::init();
-    State::new(properties).run(&mut terminal)?;
+    State::new(properties, client)?.run(&mut terminal)?;
     ratatui::restore();
 
     Ok(())
