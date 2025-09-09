@@ -151,7 +151,10 @@ impl SchedulerServer {
 
     /// Handle a recheck request
     fn handle_recheck(&mut self) -> Result<bool, SchedulerError> {
-        // Implementation here
+        SchedulerRuntime::process_due_schedules(
+            Property::load_from_file()?,
+            Self::POLL_INTERVAL,
+        )?;
         Ok(true)
     }
 }

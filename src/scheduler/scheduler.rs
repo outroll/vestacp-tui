@@ -20,7 +20,7 @@ impl SchedulerRuntime {
         properties: impl IntoIterator<Item = Property>,
         // TODO: We need to check if the schedule is included in the last `interval`
         interval: Duration,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
+    ) -> Result<usize, SchedulerError> {
         let now = DateTime::<Utc>::from(SystemTime::now());
         let properties = properties.into_iter();
         let mut executed_count = 0;
@@ -29,17 +29,14 @@ impl SchedulerRuntime {
                 for schedule in &instance.schedules {
                     // Check if the schedule went due in the last interval
                     if schedule.period.schedule.includes(now) {
-                        info!(
-                            "Executing schedule: {} for {}",
-                            schedule.name, schedule.container_name
-                        );
+                        info!(target: "scheduler", "Executing schedule: {} for {}", schedule.name, schedule.container_name);
                         match Self::run_snapshot(schedule) {
                             Ok(()) => {
-                                info!("Schedule executed successfully: {}", schedule.name);
+                                info!(target: "scheduler", "Schedule executed successfully: {}", schedule.name);
                                 executed_count += 1;
                             }
                             Err(e) => {
-                                error!("Failed to execute schedule {}: {}", schedule.name, e);
+                                error!(target: "scheduler", "Failed to execute schedule {}: {}", schedule.name, e);
                             }
                         }
                     }
