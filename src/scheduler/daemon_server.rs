@@ -2,10 +2,11 @@ use crate::models::Property;
 use crate::scheduler::SchedulerError;
 use crate::scheduler::ipc::{ClientCommand, ServerResponse, StatusInfo};
 use crate::scheduler::scheduler::SchedulerRuntime;
+use chrono::Utc;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
-use tracing::{debug, error, info, trace};
+use tracing::{debug, error, info};
 
 /// Server component to manage scheduler daemon communication
 pub(crate) struct SchedulerServer {
@@ -14,7 +15,7 @@ pub(crate) struct SchedulerServer {
 }
 
 impl SchedulerServer {
-    const POLL_INTERVAL: Duration = Duration::from_millis(100);
+    const POLL_INTERVAL: Duration = Duration::from_millis(1000);
 
     pub(crate) fn new(socket: &SocketAddr) -> Result<Self, std::io::Error> {
         let listener = TcpListener::bind(socket)?;
@@ -41,6 +42,7 @@ impl SchedulerServer {
     }
 
     /// Run the server loop
+    #[tracing::instrument(skip(self), err)]
     fn run_server(&mut self) -> Result<(), SchedulerError> {
         while !self.exit {
             // Check for connections with timeout
@@ -51,25 +53,15 @@ impl SchedulerServer {
                         error!("Error handling client: {}", e);
                     }
                 }
-                Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
-                    let executed_count = SchedulerRuntime::process_due_schedules(
-                        Property::load_from_file()?,
-                        Self::POLL_INTERVAL,
-                    );
-                    match executed_count {
-                        Ok(count) => {
-                            trace!("Executed {} schedules", count);
-                        }
-                        Err(e) => {
-                            error!("Error processing due schedules: {}", e);
-                        }
-                    }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                    Self::recheck()?;
+                    std::thread::sleep(Self::POLL_INTERVAL);
                 }
                 Err(e) => {
                     error!("Error accepting connection: {}", e);
+                    std::thread::sleep(Self::POLL_INTERVAL);
                 }
             }
-            std::thread::sleep(Self::POLL_INTERVAL);
         }
 
         info!("Scheduler daemon shutting down");
@@ -114,7 +106,7 @@ impl SchedulerServer {
                 Ok(ServerResponse::StatusInfo(result))
             }
             ClientCommand::TriggerRecheck(_) => {
-                let result = Self::handle_recheck()?;
+                let result = Self::recheck()?;
                 Ok(ServerResponse::RecheckResult(result))
             }
             ClientCommand::Shutdown(_) => {
@@ -136,22 +128,35 @@ impl SchedulerServer {
         });
 
         let schedule_count = schedules.clone().count();
-        let next_run = schedules
-            .map(super::schedule::SnapshotSchedule::next_run_time)
-            .min()
-            .flatten();
 
         Ok(StatusInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             running: true,
             schedule_count,
-            next_run,
         })
     }
 
     /// Handle a recheck request
-    fn handle_recheck() -> Result<bool, SchedulerError> {
-        SchedulerRuntime::process_due_schedules(Property::load_from_file()?, Self::POLL_INTERVAL)?;
+    fn recheck() -> Result<bool, SchedulerError> {
+        let properties = Property::load_from_file()?;
+        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now());
+
+        let (oks, errs) = executed.partition::<Vec<_>, _>(|(_, r)| r.is_ok());
+
+        if !oks.is_empty() {
+            let schedules_ids = oks
+                .iter()
+                .map(|(i, _)| i.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            info!(%schedules_ids, "Schedules run successfully");
+        }
+        if !errs.is_empty() {
+            for (i, err) in errs {
+                error!(schedule_id = %i.id, error = ?err, "Error running schedule");
+            }
+            return Ok(false);
+        }
         Ok(true)
     }
 }

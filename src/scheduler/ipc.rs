@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::time::SystemTime;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum IpcError {
@@ -36,7 +35,6 @@ pub(crate) struct StatusInfo {
     pub(crate) version: String,
     pub(crate) running: bool,
     pub(crate) schedule_count: usize,
-    pub(crate) next_run: Option<SystemTime>,
 }
 
 impl Command for GetStatus {

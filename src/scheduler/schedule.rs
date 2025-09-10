@@ -7,28 +7,26 @@ use std::str::FromStr as _;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use cron::Schedule;
 use serde::{Deserialize, Serialize};
-use tracing::error;
 
 /// Schedule period configuration
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SchedulePeriod {
+pub struct Schedule {
     /// Cron expression for when to run
-    pub schedule: Schedule,
+    pub cron: cron::Schedule,
     /// How many days after creation the snapshot should expire
-    pub expire_days: u32,
+    pub expire_days: u64,
     /// Human-readable description of the schedule
     pub description: String,
     /// Whether this is a custom schedule (true) or a predefined one (false)
     pub is_custom: bool,
 }
 
-impl SchedulePeriod {
+impl Schedule {
     /// Monthly schedule - runs on 1st of each month at 2 AM, expires after 3 months (90 days)
     pub(crate) fn monthly() -> Self {
         Self {
-            schedule: Schedule::from_str("0 0 2 1 * * *")
+            cron: cron::Schedule::from_str("0 0 2 1 * * *")
                 .expect("Invalid hardcoded cron expression"),
             expire_days: 90,
             description: "Monthly (1st at 2 AM, expires in 3 months)".to_string(),
@@ -39,7 +37,7 @@ impl SchedulePeriod {
     /// Weekly schedule - runs every Sunday at 2 AM, expires after 3 weeks (21 days)
     pub(crate) fn weekly() -> Self {
         Self {
-            schedule: Schedule::from_str("0 0 2 * * THU *")
+            cron: cron::Schedule::from_str("0 0 2 * * THU *")
                 .expect("Invalid hardcoded cron expression"),
             expire_days: 21,
             description: "Weekly (Sunday at 2 AM, expires in 3 weeks)".to_string(),
@@ -50,7 +48,7 @@ impl SchedulePeriod {
     /// Daily schedule - runs every day at 2 AM, expires after 7 days
     pub(crate) fn daily() -> Self {
         Self {
-            schedule: Schedule::from_str("0 0 2 * * * *")
+            cron: cron::Schedule::from_str("0 0 2 * * * *")
                 .expect("Invalid hardcoded cron expression"),
             expire_days: 7,
             description: "Daily (2 AM, expires in 7 days)".to_string(),
@@ -59,92 +57,70 @@ impl SchedulePeriod {
     }
 
     /// Custom schedule with user-defined cron expression and expiry
-    pub(crate) fn custom(
-        cron_expression: &str,
-        expire_days: u32,
-    ) -> Result<Self, impl std::error::Error + use<>> {
-        match Schedule::from_str(cron_expression) {
-            Ok(schedule) => Ok(Self {
-                schedule,
-                expire_days,
-                description: format!("Custom (expires in {expire_days} days)"),
-                is_custom: true,
-            }),
-            Err(err) => {
-                error!(?err, "Invalid cron expression '{}'", cron_expression);
-                Err(err)
-            }
+    pub(crate) fn custom(cron: cron::Schedule, expire_days: u64) -> Self {
+        Self {
+            cron,
+            expire_days,
+            description: format!("Custom (expires in {expire_days} days)"),
+            is_custom: true,
         }
     }
 
     /// Get expiration timestamp for a snapshot created now
     pub(crate) fn expiration_timestamp(&self) -> String {
         let now = SystemTime::now();
-        let expire_duration = Duration::from_secs(u64::from(self.expire_days) * 24 * 3600);
+        let expire_duration = Duration::from_secs(self.expire_days * 24 * 3600);
         let expire_time = now + expire_duration;
 
         // Convert to ISO 8601 format that incus expects
-        let epoch_secs = expire_time
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-
-        // Format as ISO 8601 timestamp using chrono
-        let timestamp = i64::try_from(epoch_secs).unwrap_or(i64::MAX);
-        chrono::DateTime::from_timestamp(timestamp, 0)
-            .unwrap_or_default()
-            .format("%Y-%m-%dT%H:%M:%SZ")
-            .to_string()
+        let datetime = DateTime::<Utc>::from(expire_time);
+        datetime.to_rfc3339()
     }
 }
 
 /// A configured snapshot schedule.
 /// Contains metadata about the schedule and the schedule period itself
 #[derive(Debug, Clone, Serialize, Deserialize, Eq)]
-pub struct SnapshotSchedule {
+pub struct InstanceSchedule {
     /// Unique identifier for this schedule
     pub id: String,
     /// Human-readable name for the schedule
     pub name: String,
-    /// Domain of the property this schedule applies to
-    pub property_domain: String,
     /// Name of the specific container to snapshot
-    pub container_name: String,
+    pub instance_name: String,
     /// When and how often to run snapshots
-    pub period: SchedulePeriod,
+    pub schedule: Schedule,
     /// Whether this schedule is currently active
     pub enabled: bool,
     /// When this schedule was created
     pub created_at: DateTime<Utc>,
 }
 
-impl PartialEq for SnapshotSchedule {
+impl PartialEq for InstanceSchedule {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
     }
 }
 
-impl std::hash::Hash for SnapshotSchedule {
+impl std::hash::Hash for InstanceSchedule {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.id.hash(state);
     }
 }
 
-impl SnapshotSchedule {
+impl InstanceSchedule {
     /// Create a new snapshot schedule with a specified ID
     pub(crate) fn new_with_id(
         name: String,
-        property_domain: String,
         container_name: String,
-        period: SchedulePeriod,
+        period: Schedule,
         id: String,
     ) -> Self {
         Self {
             id,
             name,
-            property_domain,
-            container_name,
-            period,
+            instance_name: container_name,
+            schedule: period,
             enabled: true,
             created_at: SystemTime::now().into(),
         }
@@ -153,9 +129,9 @@ impl SnapshotSchedule {
     /// Create a new snapshot schedule
     pub(crate) fn new(
         name: String,
-        property_domain: String,
+        property_domain: &str,
         container_name: String,
-        period: SchedulePeriod,
+        period: Schedule,
     ) -> Self {
         let timestamp = Utc::now().timestamp();
         let id = format!(
@@ -165,33 +141,11 @@ impl SnapshotSchedule {
             period.description.replace(' ', "_").to_lowercase(),
             timestamp
         );
-        Self::new_with_id(name, property_domain, container_name, period, id)
+        Self::new_with_id(name, container_name, period, id)
     }
 
-    /// Check if this schedule is due to run
-    pub(crate) fn is_due(&self) -> bool {
-        self.is_due_in(SystemTime::now())
-    }
-
-    pub(crate) fn is_due_in(&self, time: SystemTime) -> bool {
-        if !self.enabled {
-            return false;
-        }
-
-        let Some(next) = self.next_run_time() else {
-            return false;
-        };
-        // Check if the next run time is in the past (meaning it's due now)
-        next <= time
-    }
-
-    /// Get the next run time calculated from the cron expression
-    pub(crate) fn next_run_time(&self) -> Option<SystemTime> {
-        self.period
-            .schedule
-            .upcoming(chrono::Utc)
-            .next()
-            .map(SystemTime::from)
+    pub(crate) fn next_upcoming_time(&self, time: &DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.schedule.cron.after(time).next()
     }
 }
 
@@ -203,8 +157,8 @@ mod tests {
     /// panic when evaluating
     #[test]
     fn test_hardcoded_cron() {
-        SchedulePeriod::weekly();
-        SchedulePeriod::monthly();
-        SchedulePeriod::daily();
+        Schedule::weekly();
+        Schedule::monthly();
+        Schedule::daily();
     }
 }

@@ -8,7 +8,7 @@ use crate::incus::{InstanceOperation, InstanceOperationError, clean_identifier};
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
 use crate::models::status::InstanceStatus;
 use crate::models::template::InstanceTemplate;
-use crate::scheduler::SnapshotSchedule;
+use crate::scheduler::InstanceSchedule;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instance {
@@ -16,9 +16,10 @@ pub struct Instance {
     pub template: InstanceTemplate,
     #[serde(serialize_with = "serialize_variables_with_secrets")]
     pub variables: HashMap<String, String>,
-    pub schedules: HashSet<SnapshotSchedule>,
+    pub schedules: HashSet<InstanceSchedule>,
     #[serde(skip)]
     pub pending_operations: HashSet<InstanceOperation>,
+    #[serde(skip)]
     _priv: PhantomData<()>,
 }
 
@@ -106,7 +107,7 @@ impl Instance {
     /// Returns an `InstanceOperationError` if the snapshot operation fails.
     pub(crate) fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
         let request = CreateSnapshotRequest::new(clean_identifier(&Utc::now().to_string()));
-        InstanceSnapshot::create_snapshot_async(&self.name, &request)
+        InstanceSnapshot::create_instant_snapshot_async(&self.name, &request)
     }
 
     /// Restores this instance from a snapshot

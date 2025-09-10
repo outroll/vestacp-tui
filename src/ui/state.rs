@@ -39,15 +39,15 @@ impl State {
     pub(crate) fn new(
         properties: impl IntoIterator<Item = Property>,
         client: SchedulerClient,
-    ) -> Result<Self, std::io::Error> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             properties: PropertyList::new(properties),
             scheduler_client: client,
             focus: Focus::default(),
             error_message: None,
             small_screen: false,
             exit: false,
-        })
+        }
     }
 
     pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {

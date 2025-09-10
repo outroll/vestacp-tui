@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr as _;
 
-use cron::Schedule;
+use chrono::Utc;
 use itertools::Itertools;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
@@ -10,8 +10,8 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::Property;
-use crate::scheduler::SnapshotSchedule;
-use crate::scheduler::schedule::SchedulePeriod;
+use crate::scheduler::InstanceSchedule;
+use crate::scheduler::schedule::Schedule;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
 /// Modal for creating and managing snapshot schedules
@@ -23,7 +23,7 @@ pub(crate) struct SchedulerModal {
     form_state: CreateScheduleForm,
 
     // Schedule list state
-    schedules: Vec<SnapshotSchedule>,
+    schedules: Vec<InstanceSchedule>,
     schedule_list_state: ListState,
 
     // General state
@@ -60,12 +60,12 @@ enum CreateFormField {
 
 impl SchedulerModal {
     /// Create a new scheduler modal for the given property and container
-    pub(crate) fn new(property: &Property, container_name: String) -> Self {
-        let schedules: Vec<SnapshotSchedule> = property
+    pub(crate) fn new(property: &Property, instance_name: String) -> Self {
+        let schedules: Vec<InstanceSchedule> = property
             .instances
             .iter()
             .flat_map(|i| i.schedules.iter())
-            .filter(|s| s.container_name == container_name)
+            .filter(|s| s.instance_name == instance_name)
             .sorted_by_key(|s| s.created_at)
             .cloned()
             .collect();
@@ -85,19 +85,22 @@ impl SchedulerModal {
             schedules,
             schedule_list_state: ListState::default(),
             property_domain: property.domain.clone(),
-            instance_id: container_name,
+            instance_id: instance_name,
             error_message: None,
         }
     }
 
     /// Get the list of predefined schedule periods, and the custom option last
-    fn get_predefined_periods() -> [SchedulePeriod; 4] {
+    fn get_predefined_periods() -> [Schedule; 4] {
         [
-            SchedulePeriod::monthly(),
-            SchedulePeriod::weekly(),
-            SchedulePeriod::daily(),
-            SchedulePeriod::custom("7 11 0 2 * * *", 7)
-                .expect("Hardcoded schedule cron failed to parse"),
+            Schedule::monthly(),
+            Schedule::weekly(),
+            Schedule::daily(),
+            Schedule::custom(
+                cron::Schedule::from_str("7 11 0 2 * * *")
+                    .expect("Hardcoded schedule cron failed to parse"),
+                7,
+            ),
         ]
     }
 
@@ -235,7 +238,7 @@ impl SchedulerModal {
         };
         let periods = Self::get_predefined_periods();
         let period = match periods.get(selected_idx) {
-            Some(SchedulePeriod {
+            Some(Schedule {
                 is_custom: true, ..
             }) => {
                 // Custom period
@@ -248,23 +251,26 @@ impl SchedulerModal {
                 }
 
                 // Validate cron expression
-                if let Err(validation_error) = Schedule::from_str(cron) {
-                    self.error_message =
-                        Some(format!("Invalid cron expression: {validation_error}"));
-                    return Ok(ModalAction::None);
-                }
+                let cron = match cron::Schedule::from_str(cron) {
+                    Err(validation_error) => {
+                        self.error_message =
+                            Some(format!("Invalid cron expression: {validation_error}"));
+                        return Ok(ModalAction::None);
+                    }
+                    Ok(cron) => cron,
+                };
 
-                let expire_days: u32 = expire_days_str.parse().map_err(|_| {
+                let expire_days: u64 = expire_days_str.parse().map_err(|_| {
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
                         "Invalid expire days value",
                     )
                 })?;
 
-                SchedulePeriod::custom(cron, expire_days)?
+                Schedule::custom(cron, expire_days)
             }
             Some(
-                period @ SchedulePeriod {
+                period @ Schedule {
                     is_custom: false, ..
                 },
             ) => period.clone(),
@@ -274,9 +280,9 @@ impl SchedulerModal {
             }
         };
 
-        let schedule = SnapshotSchedule::new(
+        let schedule = InstanceSchedule::new(
             name.to_string(),
-            self.property_domain.clone(),
+            &self.property_domain,
             self.instance_id.clone(),
             period,
         );
@@ -289,6 +295,8 @@ impl SchedulerModal {
         {
             instance.schedules.insert(schedule);
         }
+
+        Property::save_properties(modal_state.properties)?;
 
         // Clear form
         self.form_state.schedule_name = Input::default();
@@ -564,16 +572,15 @@ impl SchedulerModal {
                     } else {
                         "✗ Disabled"
                     };
-                    let next_run_text = if let Some(next_run) = schedule.next_run_time() {
-                        chrono::DateTime::<chrono::Utc>::from(next_run)
-                            .format("%Y-%m-%d %H:%M:%S")
-                            .to_string()
-                    } else {
-                        "Invalid cron".to_string()
-                    };
+                    let next_run_text =
+                        if let Some(next_run) = schedule.next_upcoming_time(&Utc::now()) {
+                            next_run.format("%Y-%m-%d %H:%M:%S").to_string()
+                        } else {
+                            "Invalid cron".to_string()
+                        };
                     ListItem::new(format!(
                         "{} - {} - {} (Next run: {})",
-                        schedule.name, schedule.period.description, status, next_run_text
+                        schedule.name, schedule.schedule.description, status, next_run_text
                     ))
                 })
                 .collect();

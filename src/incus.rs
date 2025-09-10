@@ -1,11 +1,13 @@
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 
+use chrono::Utc;
 use thiserror::Error;
 use tracing::{debug, error, trace};
 
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
 use crate::models::{InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
+use crate::scheduler::InstanceSchedule;
 use crate::util::command_to_vec;
 
 #[derive(Debug, Clone)]
@@ -280,7 +282,7 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The snapshot request cannot be serialized
     #[tracing::instrument(err)]
-    pub(crate) fn create_snapshot_async(
+    pub(crate) fn create_instant_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_request: &CreateSnapshotRequest,
     ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
@@ -361,5 +363,54 @@ impl InstanceSnapshot {
                 },
             ))
         }
+    }
+}
+
+impl InstanceSchedule {
+    /// Creates a scheduled snapshot for the specified instance.
+    ///
+    /// This method runs a snapshot operation based on the provided schedule.
+    /// The snapshot is created with a name that includes the current timestamp
+    /// and an expiration date as defined in the schedule.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `SchedulerError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    #[tracing::instrument(err)]
+    pub(crate) fn run_scheduled_snapshot(&self) -> Result<(), InstanceOperationError> {
+        let instance_name = &self.instance_name;
+        let mut command = command();
+        command.args([
+                "query",
+                "--request", "POST",
+                &format!("/1.0/instances/{instance_name}/snapshots"),
+                "--data", &format!(
+                    r#"{{\"name\": \"scheduled-{id}-{timestamp}\",\"expires_at\": \"{expiry}\",\"compression_algorithm\": \"gzip\",\"instance_only\": true,\"optimized_storage\": true}}"#,
+                    id = self.id,
+                    timestamp=Utc::now().format("%Y%m%d-%H%M%S"),
+                    expiry=self.schedule.expiration_timestamp())
+            ]);
+
+        debug!(?command, "Running scheduled instance snapshot");
+
+        let output = command
+            .output()
+            .map_err(|err| InstanceOperationError::Incus(IncusError::CommandIO(err)))?;
+
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ));
+        }
+        debug!("Snapshot operation startedc");
+        #[allow(clippy::let_unit_value)] // False-positive
+        let response = serde_json::from_slice(&output.stdout)?;
+        debug!(?response);
+        Ok(response)
     }
 }

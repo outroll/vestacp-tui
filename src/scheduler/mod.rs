@@ -5,7 +5,7 @@ pub(crate) mod schedule;
 pub(crate) mod scheduler;
 
 pub(crate) use client::SchedulerClient;
-pub(crate) use schedule::SnapshotSchedule;
+pub(crate) use schedule::InstanceSchedule;
 
 use crate::models::PersistencyError;
 
@@ -26,5 +26,5 @@ pub(crate) enum SchedulerError {
     #[error(transparent)]
     ForkError(#[from] nix::errno::Errno),
     #[error(transparent)]
-    IPC(#[from] ipc::IpcError),
+    Ipc(#[from] ipc::IpcError),
 }

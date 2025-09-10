@@ -103,7 +103,7 @@ fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
 
     // Run TUI with integrated scheduler client
     let mut terminal = ratatui::init();
-    State::new(properties, client)?.run(&mut terminal)?;
+    State::new(properties, client).run(&mut terminal)?;
     ratatui::restore();
 
     Ok(())
