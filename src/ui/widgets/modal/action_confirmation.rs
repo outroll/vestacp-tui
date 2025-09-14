@@ -58,7 +58,7 @@ impl ActionConfirmation {
             "Delete Property",
             move |state| {
                 state.properties.remove_selected();
-                if let Err(err) = Property::save_properties(state.properties) {
+                if let Err(err) = Property::save_properties(state.properties.properties()) {
                     error!(?err, "Error saving properties");
                     return Err(Box::new(err));
                 }
@@ -77,7 +77,7 @@ impl ActionConfirmation {
         let snapshot_name = snapshot_name.into();
         Self::new(
             format!(
-                "You are about to restore the snapshot '{snapshot_name}' for container '{instance_name}' on property '{property_domain}'. This action cannot be undone."
+                "You are about to restore the snapshot '{snapshot_name}' for instance '{instance_name}' on property '{property_domain}'. This action cannot be undone."
             ),
             instance_name.clone(),
             "Restore Snapshot",
@@ -96,7 +96,7 @@ impl ActionConfirmation {
         )
     }
 
-    pub fn create_snapshot_single_container(
+    pub fn create_snapshot_single_instance(
         instance_name: impl Into<String>,
         property_domain: impl Into<String>,
     ) -> Self {
@@ -104,7 +104,7 @@ impl ActionConfirmation {
         let property_domain = property_domain.into();
         Self::new(
             format!(
-                "You are about to create a manual snapshot for container '{instance_name}' on property '{property_domain}'."
+                "You are about to create a manual snapshot for instance '{instance_name}' on property '{property_domain}'."
             ),
             instance_name.clone(),
             "Create Snapshot",
@@ -121,11 +121,11 @@ impl ActionConfirmation {
         )
     }
 
-    pub fn create_snapshot_all_containers(property_domain: impl Into<String>) -> Self {
+    pub fn create_snapshot_all_instances(property_domain: impl Into<String>) -> Self {
         let property_domain = property_domain.into();
         Self::new(
             format!(
-                "You are about to create a manual snapshot for all containers on property '{property_domain}'."
+                "You are about to create a manual snapshot for all instances on property '{property_domain}'."
             ),
             property_domain.clone(),
             "Create Snapshots",

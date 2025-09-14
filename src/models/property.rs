@@ -33,6 +33,14 @@ pub struct Property {
     pub deployment_key: Option<String>,
 }
 
+impl PartialEq for Property {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Property {}
+
 mod serde_template_by_name {
     use std::sync::{Arc, RwLock};
 
@@ -127,11 +135,16 @@ impl Property {
     ///
     /// Returns a `PersistencyError` if the properties cannot be serialized,
     /// the file cannot be locked, or the file cannot be written.
-    pub fn save_properties(properties: &[Self]) -> Result<(), PersistencyError> {
+    pub fn save_properties<'a>(
+        properties: impl IntoIterator<Item = &'a Self>,
+    ) -> Result<(), PersistencyError> {
         // Serialize the data
         let mut obj = serde_json::Map::new();
         obj.insert("version".to_string(), env!("CARGO_PKG_VERSION").into());
-        obj.insert("properties".to_string(), serde_json::to_value(properties)?);
+        obj.insert(
+            "properties".to_string(),
+            serde_json::to_value(properties.into_iter().collect::<Vec<_>>())?,
+        );
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
 
         std::fs::write(Self::SAVE_PATH, json)?;
@@ -155,7 +168,7 @@ impl Property {
         property_list: &mut PropertyList,
     ) -> Result<(), PropertyCreationError> {
         // Check for port conflicts before creating the property
-        if let Err(err) = self.check_port_conflicts(property_list) {
+        if let Err(err) = self.check_port_conflicts(property_list.properties()) {
             tracing::error!(?err, "Port conflict detected while creating property.");
             return Err(err);
         }
@@ -163,7 +176,7 @@ impl Property {
         self.create_instances()?;
 
         property_list.push(self);
-        Property::save_properties(property_list)
+        Property::save_properties(property_list.properties())
             .map_err(InstanceOperationError::PersistencyError)?;
         Ok(())
     }
@@ -190,19 +203,14 @@ impl Property {
     /// - Property B: instance "server" has variable `http_port` = "80"
     ///
     /// This would result in a port conflict error.
-    fn check_port_conflicts(
-        &self,
-        existing_properties: &[Property],
+    fn check_port_conflicts<'a>(
+        &'a self,
+        existing_properties: impl IntoIterator<Item = &'a Property>,
     ) -> Result<(), PropertyCreationError> {
         // Collect all properties to check (existing + current)
-        let all_props = std::iter::once(self).chain(existing_properties.iter());
+        let all_props = std::iter::once(self).chain(existing_properties);
 
-        // Put all ports on HashSet and check for conflicts
-        let all_ports_count = all_props
-            .clone()
-            .flat_map(|p| p.instances.iter().map(|i| i.variables.len()))
-            .sum();
-        let mut port_set = HashSet::with_capacity(all_ports_count);
+        let mut port_set = HashSet::with_capacity(all_props.size_hint().0);
 
         for property in all_props {
             for instance in &property.instances {

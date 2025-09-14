@@ -3,22 +3,37 @@ use ratatui::crossterm::event::{Event, KeyCode};
 use ratatui::prelude::*;
 use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
+use tracing::trace;
 
 use crate::models::Property;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::models::status::InstanceStatus;
+use crate::ui::clickable::{Clickable, ClickableItem};
 
 #[derive(Debug, Default, Clone)]
-pub struct ContainerList {
-    property: Option<Property>,
-    pub state: ListState,
+pub struct InstanceList {
+    pub property: Option<Property>,
+    state: ListState,
+    // Clickable areas tracking
+    pub panel_area: Rect,
+    pub clickable_items: Vec<ClickableItem<String>>, // Store instance names
 }
 
-impl ContainerList {
+impl InstanceList {
     pub fn new(property: Option<Property>) -> Self {
+        let clickable_items = property
+            .iter()
+            .flat_map(|property| property.instances.iter().map(|i| i.name.clone()))
+            .map(|name| ClickableItem {
+                item: name,
+                area: Rect::default(),
+            })
+            .collect();
         Self {
             property,
             state: ListState::default(),
+            panel_area: Rect::default(),
+            clickable_items,
         }
     }
 
@@ -35,34 +50,29 @@ impl ContainerList {
         self.state.selected()
     }
 
-    pub fn selected_container_name(&self) -> Option<String> {
+    pub fn selected_instance_name(&self) -> Option<String> {
         if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
-            let container_name = property.instances.get(index).map(|i| &i.name);
-            tracing::debug!(
+            let instance_name = property.instances.get(index).map(|i| &i.name);
+            trace!(
                 ?index,
-                ?container_name,
+                ?instance_name,
                 property_name = %property.name,
-                "Container selection"
+                "Instance selection"
             );
-            container_name.cloned()
+            instance_name.cloned()
         } else {
             None
         }
-    }
-
-    /// Updates the property reference with fresh data
-    pub fn update_property(&mut self, property: Option<Property>) {
-        self.property = property;
     }
 
     pub fn handle_event(&mut self, event: &Event) {
         if let Event::Key(key) = event
             && let Some(ref property) = self.property
         {
-            let container_count = property.instances.len();
+            let instance_count = property.instances.len();
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(_)) => self.state.select_previous(),
-                (KeyCode::Down, Some(current)) if current < container_count - 1 => {
+                (KeyCode::Down, Some(current)) if current < instance_count - 1 => {
                     self.state.select_next();
                 }
                 _ => {}
@@ -72,11 +82,32 @@ impl ContainerList {
 
     /// Returns whether the selected container has snapshots available for restore
     pub fn can_restore(&self) -> bool {
-        if let Some(container_name) = self.selected_container_name() {
-            InstanceSnapshot::list_snapshots(container_name)
+        if let Some(instance_name) = self.selected_instance_name() {
+            InstanceSnapshot::list_snapshots(instance_name)
                 .is_ok_and(|snapshots| !snapshots.is_empty())
         } else {
             false
+        }
+    }
+
+    /// Select a container by index (for mouse clicks)
+    pub fn select(&mut self, index: usize) {
+        if index < self.clickable_items.len() {
+            self.state.select(Some(index));
+        }
+    }
+
+    /// Update clickable areas for all items based on the current layout
+    pub fn update_areas(&mut self, area: Rect) {
+        self.panel_area = area;
+
+        for (idx, clickable) in self.clickable_items.iter_mut().enumerate() {
+            clickable.area = Rect {
+                x: area.x,
+                y: area.y + idx as u16,
+                width: area.width,
+                height: 1,
+            };
         }
     }
 
@@ -140,8 +171,23 @@ impl ContainerList {
     }
 }
 
+impl Clickable for InstanceList {
+    fn area(&self) -> Rect {
+        self.panel_area
+    }
+
+    fn handle_mouse_click(&mut self, pos: Position) {
+        if self.area().contains(pos) {
+            let clicked_index = (pos.y as usize)
+                .checked_sub(self.area().y as usize)
+                .filter(|&index| index < self.clickable_items.len());
+            self.state.select(clicked_index);
+        }
+    }
+}
+
 #[allow(clippy::from_iter_instead_of_collect)]
-impl Widget for &mut ContainerList {
+impl Widget for &mut InstanceList {
     // Precision loss occurs when converting from u64 to f64 due to f64's mantissa only being 52 wide.
     // This is acceptable since we are only showing rough estimates, and precision is not paramount.
     #[allow(clippy::cast_precision_loss)]
@@ -149,8 +195,11 @@ impl Widget for &mut ContainerList {
     where
         Self: Sized,
     {
+        // Update clickable areas
+        self.update_areas(area);
+
         let Some(property) = &self.property else {
-            "Select a property to view containers."
+            "Select a property to view instances."
                 .to_line()
                 .dim()
                 .render(area, buf);
@@ -163,7 +212,7 @@ impl Widget for &mut ContainerList {
                 Ok(info) => {
                     let line = Line::from_iter(Itertools::intersperse(
                         std::iter::once(Span::raw(instance_name.to_string()).bold()).chain(
-                            ContainerList::display_parts(
+                            InstanceList::display_parts(
                                 self.property.as_ref(),
                                 instance_name,
                                 info,

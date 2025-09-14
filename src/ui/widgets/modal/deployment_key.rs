@@ -134,7 +134,7 @@ impl Modal for DeploymentKey {
                     warn!(property.name, "Old deployment key being overriden");
                 }
                 property.deployment_key = Some(self.key().clone());
-                if let Err(err) = Property::save_properties(state.properties) {
+                if let Err(err) = Property::save_properties(state.properties.properties()) {
                     error!(?err, "Error saving properties");
                     return Err(Box::new(err));
                 }

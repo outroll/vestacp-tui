@@ -40,7 +40,7 @@ pub enum PropertyCreationError {
         variable: String,
     },
     #[error(transparent)]
-    ContainerOperation(#[from] InstanceOperationError),
+    InstanceOperation(#[from] InstanceOperationError),
 }
 
 #[derive(Debug, Clone)]

@@ -1,10 +1,9 @@
 pub(crate) mod modal;
 
-mod container_list;
-pub(crate) use container_list::ContainerList;
+mod instance_list;
+pub(crate) use instance_list::InstanceList;
 
 mod deployments;
-pub(crate) use deployments::Deployments;
 
 mod logo;
 pub(crate) use logo::Logo;

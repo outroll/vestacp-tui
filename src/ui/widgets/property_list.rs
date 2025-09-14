@@ -6,15 +6,18 @@ use ratatui::text::ToSpan as _;
 use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
 
 use crate::models::Property;
+use crate::ui::clickable::{Clickable, ClickableItem};
 
 #[derive(Debug, Default)]
 pub struct PropertyList {
-    pub list: Vec<Property>,
+    pub list: Vec<ClickableItem<Property>>,
     state: ListState,
+    // Clickable areas tracking
+    pub panel_area: Rect,
 }
 
 impl Deref for PropertyList {
-    type Target = Vec<Property>;
+    type Target = Vec<ClickableItem<Property>>;
 
     fn deref(&self) -> &Self::Target {
         &self.list
@@ -24,15 +27,23 @@ impl Deref for PropertyList {
 impl PropertyList {
     pub fn new(properties: impl IntoIterator<Item = Property>) -> Self {
         let mut state = ListState::default();
-        let list: Vec<Property> = properties.into_iter().collect();
+        let list: Vec<ClickableItem<Property>> = properties
+            .into_iter()
+            .map(|prop| ClickableItem::new(prop, Rect::default()))
+            .collect();
         if !list.is_empty() {
             state.select_first();
         }
-        Self { list, state }
+        Self {
+            list,
+            state,
+            panel_area: Rect::default(),
+        }
     }
 
     pub fn push(&mut self, property: Property) {
-        self.list.push(property);
+        self.list
+            .push(ClickableItem::new(property, Rect::default()));
     }
 
     pub fn remove_selected(&mut self) {
@@ -43,19 +54,17 @@ impl PropertyList {
     }
 
     pub fn selected(&self) -> Option<&Property> {
-        self.state.selected().map(|i| &self.list[i])
+        let index = self.state.selected()?;
+        self.list.get(index).map(|item| &**item)
     }
 
     pub fn selected_mut(&mut self) -> Option<&mut Property> {
-        self.state.selected().map(|i| &mut self.list[i])
-    }
-
-    pub fn selected_index(&self) -> Option<usize> {
-        self.state.selected()
+        let index = self.state.selected()?;
+        self.list.get_mut(index).map(|item| &mut **item)
     }
 
     pub fn get(&self, index: usize) -> Option<&Property> {
-        self.list.get(index)
+        self.list.get(index).map(|item| &**item)
     }
 
     #[tracing::instrument(level = tracing::Level::TRACE)]
@@ -70,14 +79,51 @@ impl PropertyList {
             }
         }
     }
+
+    /// Update clickable areas for all items based on the current layout
+    pub fn update_areas(&mut self, area: Rect) {
+        self.panel_area = area;
+        for (idx, item) in self.list.iter_mut().enumerate() {
+            let item_area = Rect::new(
+                area.x,
+                area.y + idx as u16,
+                area.width,
+                1, // height of one list item
+            );
+            item.set_area(item_area);
+        }
+    }
+
+    pub fn properties(&self) -> impl Iterator<Item = &Property> {
+        self.list.iter().map(|item| &item.item)
+    }
+}
+
+impl Clickable for PropertyList {
+    fn area(&self) -> Rect {
+        self.panel_area
+    }
+
+    fn handle_mouse_click(&mut self, pos: Position) {
+        if self.area().contains(pos) {
+            let clicked_index = (pos.y as usize)
+                .checked_sub(self.area().y as usize)
+                .filter(|&index| index < self.list.len());
+            self.state.select(clicked_index);
+        }
+    }
 }
 
 impl Widget for &mut PropertyList {
     #[allow(clippy::from_iter_instead_of_collect)]
+    #[allow(clippy::cast_possible_truncation)]
     fn render(self, area: Rect, buf: &mut Buffer) {
-        if !self.list.is_empty() && self.state.selected().is_none() {
-            self.state.select_first();
-        }
+        // Update clickable areas
+        self.update_areas(area);
+
+        // if !self.list.is_empty() && self.state.selected().is_none() {
+        //     self.state.select_first();
+        // }
         if self.list.is_empty() {
             self.state.select(None);
             Paragraph::new(
@@ -89,7 +135,7 @@ impl Widget for &mut PropertyList {
             .render(area, buf);
         } else {
             StatefulWidget::render(
-                List::from_iter(self.list.iter().map(ToString::to_string))
+                List::from_iter(self.list.iter().map(|item| item.item.to_string()))
                     .highlight_symbol(">")
                     .highlight_spacing(HighlightSpacing::Always)
                     .highlight_style(Style::default().black().on_yellow().bold()),

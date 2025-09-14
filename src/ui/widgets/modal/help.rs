@@ -21,7 +21,7 @@ impl Widget for &Help {
             ("e", "Edit Property Name"),
             ("k", "Get Deployment Key"),
             ("b", "Create manual snapshot (with confirmation)"),
-            ("R", "Restore selected container from snapshot"),
+            ("R", "Restore selected instance from snapshot"),
             ("q", "Quit the application"),
             ("Up/Down", "Navigate"),
             ("Enter", "Select/Confirm"),

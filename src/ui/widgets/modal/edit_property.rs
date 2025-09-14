@@ -171,7 +171,7 @@ impl Modal for EditProperty {
                     return Err(Box::new(EditPropertyError::NoPropertySelected));
                 };
                 *selected = self.property.clone();
-                if let Err(err) = Property::save_properties(state.properties) {
+                if let Err(err) = Property::save_properties(state.properties.properties()) {
                     error!(?err, "Error saving properties");
                     return Err(Box::new(err));
                 }

@@ -296,7 +296,7 @@ impl SchedulerModal {
             instance.schedules.insert(schedule);
         }
 
-        Property::save_properties(modal_state.properties)?;
+        Property::save_properties(modal_state.properties.properties())?;
 
         // Clear form
         self.form_state.schedule_name = Input::default();
@@ -327,7 +327,7 @@ impl SchedulerModal {
                     .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.replace(schedule.clone());
-                Property::save_properties(modal_state.properties)?;
+                Property::save_properties(modal_state.properties.properties())?;
             }
         }
 
@@ -349,7 +349,7 @@ impl SchedulerModal {
                     .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.remove(schedule);
-                Property::save_properties(modal_state.properties)?;
+                Property::save_properties(modal_state.properties.properties())?;
             }
 
             // Adjust selection

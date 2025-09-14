@@ -2,6 +2,12 @@
 
 use std::fs::File;
 
+use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use ratatui::prelude::*;
 use tracing::{debug, info, warn};
 
 use crate::models::{PersistencyError, Property};
@@ -101,10 +107,23 @@ fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     // Create client to communicate with daemon
     let client = SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS)?;
 
-    // Run TUI with integrated scheduler client
-    let mut terminal = ratatui::init();
-    State::new(properties, client).run(&mut terminal)?;
-    ratatui::restore();
+    // Custom terminal setup with mouse support
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = ratatui::Terminal::new(backend)?;
 
-    Ok(())
+    // Run TUI with integrated scheduler client
+    let result = State::new(properties, client).run(&mut terminal);
+
+    // Cleanup
+    disable_raw_mode()?;
+    execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    )?;
+
+    Ok(result?)
 }

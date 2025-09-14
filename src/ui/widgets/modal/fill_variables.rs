@@ -25,22 +25,22 @@ pub struct FillVariables {
 }
 
 impl FillVariables {
-    pub fn new<T, U, ContainerName, VarName, VarValue>(
+    pub fn new<T, U, InstanceName, VarName, VarValue>(
         vars_with_defaults: T,
         property: Property,
     ) -> Self
     where
-        T: IntoIterator<Item = (ContainerName, U)>,
+        T: IntoIterator<Item = (InstanceName, U)>,
         U: IntoIterator<Item = (VarName, Option<VarValue>)>,
-        ContainerName: Into<String>,
+        InstanceName: Into<String>,
         VarName: Into<String>,
         VarValue: Into<String>,
     {
         let inputs = vars_with_defaults
             .into_iter()
-            .map(|(container_name, vars)| {
+            .map(|(instance_name, vars)| {
                 (
-                    container_name.into(),
+                    instance_name.into(),
                     Cursor::new(
                         vars.into_iter()
                             .map(|(var_name, var_value)| {
@@ -68,14 +68,14 @@ impl FillVariables {
         self.inputs
             .items_mut()
             .iter_mut()
-            .flat_map(|(_, container)| container.items_mut().iter_mut().map(|(_, input)| input))
+            .flat_map(|(_, instance)| instance.items_mut().iter_mut().map(|(_, input)| input))
     }
 
     fn inputs_flat(&self) -> impl Iterator<Item = &Input> {
         self.inputs
             .items()
             .iter()
-            .flat_map(|(_, container)| container.items().iter().map(|(_, input)| input))
+            .flat_map(|(_, instance)| instance.items().iter().map(|(_, input)| input))
     }
 
     /// Which field is currently focused
@@ -142,10 +142,10 @@ impl Widget for &mut FillVariables {
                 self.inputs
                     .items()
                     .iter()
-                    .flat_map(|(container_name, vars)| {
+                    .flat_map(|(instance_name, vars)| {
                         vars.items().iter().map(|(var_name, var_value)| {
                             Row::new([
-                                Line::raw(&**container_name).centered(),
+                                Line::raw(&**instance_name).centered(),
                                 Line::raw(var_name).right_aligned(),
                                 Line::raw(var_value.value()),
                             ])

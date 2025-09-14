@@ -1,29 +1,28 @@
-use std::time::Duration;
-
 use itertools::Itertools as _;
-use ratatui::crossterm::event::{self, Event, KeyCode, poll};
+use ratatui::crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
 use tracing::warn;
 
 use crate::models::TEMPLATES;
+use crate::ui::clickable::Clickable;
 use crate::ui::state::{Focus, State};
-use crate::ui::widgets::ContainerList;
 use crate::ui::widgets::modal::{
     ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SchedulerModal, SmallScreen, SnapshotSelection,
 };
 
 impl State {
+    /// Handle input events and update the UI state accordingly.
+    ///
+    /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
+    /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) fn handle_events(&mut self, poll_timeout: Duration) -> std::io::Result<()> {
-        if !poll(poll_timeout)? {
-            return Ok(());
-        }
-        let event = event::read()?;
-
+    pub(crate) fn handle_events(&mut self, event: &Event) {
         if self.small_screen {
-            SmallScreen::handle_event(&event);
-            return Ok(());
+            SmallScreen::handle_event(event);
+            return;
         }
+
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
@@ -32,11 +31,11 @@ impl State {
 
             // An error message is basically the same as any other modal, but with higher priority.
             if let Some(modal) = &mut self.error_message {
-                let action = match modal.handle_event(&event, &mut modal_state) {
+                let action = match modal.handle_event(event, &mut modal_state) {
                     Ok(action) => action,
                     Err(err) => {
                         self.error_message = Some(ErrorMessage(err));
-                        return Ok(());
+                        return;
                     }
                 };
                 match action {
@@ -47,16 +46,16 @@ impl State {
                     }
                 }
                 // A modal is open, so any other event is ignored.
-                return Ok(());
+                return;
             }
 
             match &mut self.focus {
                 Focus::Modal(modal) => {
-                    let action = match modal.handle_event(&event, &mut modal_state) {
+                    let action = match modal.handle_event(event, &mut modal_state) {
                         Ok(action) => action,
                         Err(err) => {
                             self.error_message = Some(ErrorMessage(err));
-                            return Ok(());
+                            return;
                         }
                     };
                     match action {
@@ -68,19 +67,33 @@ impl State {
                             self.focus = new_focus;
                         }
                     }
-                    return Ok(());
+                    return;
                 }
                 Focus::Properties => {
-                    self.properties.handle_event(&event);
+                    self.properties.handle_event(event);
                 }
-                Focus::Containers(containerlist) => {
-                    containerlist.handle_event(&event);
+                Focus::Instances => {
+                    self.instances.handle_event(event);
                 }
             }
+        }
+        // Handle mouse events for clickable UI
+        if let Event::Mouse(mouse) = event {
+            self.handle_mouse_event(*mouse);
+        }
 
-            self.handle_global_events(&event);
+        self.handle_global_events(event);
+    }
 
-            Ok(())
+    fn handle_mouse_event(&mut self, mouse: MouseEvent) {
+        if let MouseEventKind::Down(_) = mouse.kind {
+            let pos = Position {
+                x: mouse.column,
+                y: mouse.row,
+            };
+
+            self.properties.handle_mouse_click(pos);
+            self.instances.handle_mouse_click(pos);
         }
     }
 
@@ -128,22 +141,22 @@ impl State {
     fn handle_tab_navigation(&mut self) {
         match (&self.focus, self.properties.selected()) {
             (Focus::Properties, property) => {
-                self.focus = Focus::Containers(Box::new(
-                    ContainerList::new(property.cloned()).with_first_selected(),
-                ));
+                self.focus = Focus::Instances;
             }
-            (Focus::Containers(_containerlist), _) => {
+            (Focus::Instances, _) => {
                 self.focus = Focus::Properties;
             }
-            _ => {}
+            (Focus::Modal(_), _) => {}
         }
     }
 
     fn handle_enter_key(&mut self) {
-        if let (Focus::Properties, property) = (&self.focus, self.properties.selected()) {
-            self.focus = Focus::Containers(Box::new(
-                ContainerList::new(property.cloned()).with_first_selected(),
-            ));
+        match &self.focus {
+            Focus::Properties => {
+                self.focus = Focus::Instances;
+            }
+            Focus::Instances => {}
+            Focus::Modal(_) => {}
         }
     }
 
@@ -184,18 +197,18 @@ impl State {
 
     fn handle_create_snapshot(&mut self) {
         // Create snapshot for single container when a container is selected
-        if let Focus::Containers(containerlist) = &mut self.focus
-            && let Some(container_name) = containerlist.selected_container_name()
+        if let Focus::Instances = &mut self.focus
+            && let Some(instance_name) = self.instances.selected_instance_name()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %container_name,
+                %instance_name,
                 property_domain = %property.domain,
-                "Opening confirmation dialog for single container snapshot"
+                "Opening confirmation dialog for single instance snapshot"
             );
             self.focus = Focus::Modal(Box::new(
-                ActionConfirmation::create_snapshot_single_container(
-                    container_name,
+                ActionConfirmation::create_snapshot_single_instance(
+                    instance_name,
                     property.domain.clone(),
                 ),
             ));
@@ -208,27 +221,27 @@ impl State {
         {
             tracing::info!(
                 property_domain = %property.domain,
-                "Opening confirmation dialog for all containers snapshot"
+                "Opening confirmation dialog for all instance snapshot"
             );
-            self.focus = Focus::Modal(Box::new(
-                ActionConfirmation::create_snapshot_all_containers(property.domain.clone()),
-            ));
+            self.focus = Focus::Modal(Box::new(ActionConfirmation::create_snapshot_all_instances(
+                property.domain.clone(),
+            )));
         }
     }
 
     fn handle_restore_snapshot(&mut self) {
         // Restore snapshot - only works when a container is selected
-        if let Focus::Containers(containerlist) = &mut self.focus
-            && let Some(container_name) = containerlist.selected_container_name()
+        if let Focus::Instances = &mut self.focus
+            && let Some(instance_name) = self.instances.selected_instance_name()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %container_name,
+                %instance_name,
                 property_domain = %property.domain,
                 "Opening snapshot selection modal for restore"
             );
             self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
-                container_name,
+                instance_name,
                 property.domain.clone(),
             )));
         }
@@ -236,16 +249,16 @@ impl State {
 
     fn handle_schedule_snapshots(&mut self) {
         // Schedule snapshots - only works when a container is selected
-        if let Focus::Containers(containerlist) = &mut self.focus
-            && let Some(container_name) = containerlist.selected_container_name()
+        if let Focus::Instances = &mut self.focus
+            && let Some(instance_name) = self.instances.selected_instance_name()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %container_name,
+                %instance_name,
                 property_domain = %property.domain,
-                "Opening scheduler modal for container"
+                "Opening scheduler modal for instance"
             );
-            self.focus = Focus::Modal(Box::new(SchedulerModal::new(property, container_name)));
+            self.focus = Focus::Modal(Box::new(SchedulerModal::new(property, instance_name)));
         }
     }
 }

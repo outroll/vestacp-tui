@@ -1,15 +1,16 @@
-use itertools::Itertools as _;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
-use crate::models::Deployment;
 use crate::ui::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
-use crate::ui::widgets::{ContainerList, Deployments, Logo, Menu, PropertyDetails};
+use crate::ui::widgets::{InstanceList, Menu, PropertyDetails};
 
 impl State {
     pub(crate) fn draw(&mut self, f: &mut Frame) {
+        if self.instances.property.as_ref() != self.properties.selected() {
+            self.instances = InstanceList::new(self.properties.selected().cloned());
+        }
         render_main_layout(f, self);
 
         if let Focus::Modal(modal) = &mut self.focus {
@@ -40,13 +41,13 @@ fn render_main_layout(f: &mut Frame, state: &mut State) {
     render_footer(f, state, footer_area);
 }
 
-fn render_header(f: &mut Frame, state: &State, area: Rect) {
+fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     // Place the logo on the left in its own box, and the menu to the right
     // spanning the rest of the width
 
     let menu = match &state.focus {
-        Focus::Containers(_containerlist) => Menu {
-            title: "Container Menu",
+        Focus::Instances => Menu {
+            title: "Instance Menu",
             content: &[
                 (&[KeyCode::Tab], "Back to Properties"),
                 (&[KeyCode::Char('b')], "Create Snapshot"),
@@ -62,7 +63,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
                 (&[KeyCode::Char('a')], "Add Property"),
                 (&[KeyCode::Char('d')], "Delete Property"),
                 (&[KeyCode::Char('e')], "Edit Property"),
-                (&[KeyCode::Enter], "Focus Containers"),
+                (&[KeyCode::Enter], "Focus Instances"),
                 (&[KeyCode::Char('b')], "Create Snapshot"),
                 (&[KeyCode::Char('q')], "Quit"),
             ],
@@ -75,7 +76,7 @@ fn render_header(f: &mut Frame, state: &State, area: Rect) {
     ])
     .areas(area);
 
-    f.render_widget(&Logo, logo_area);
+    f.render_widget(&mut state.logo, logo_area);
     f.render_widget(&menu, menu_area);
 }
 
@@ -97,12 +98,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     f.render_widget(&mut state.properties, properties_area);
 
     // Split right column into: details, containers, deployments, guide
-    let [details_area, containers_area, deployments_area] = Layout::default()
+    let [details_area, instances_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(6), // Property details
             Constraint::Min(7),    // Containers list
-            Constraint::Length(5), // Deployments
         ])
         .areas(details_area);
 
@@ -118,62 +118,19 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let details_area = details_block.inner(details_area);
     f.render_widget(&PropertyDetails(state.properties.selected()), details_area);
 
-    let containers_set = border::Set {
-        top_left: line::VERTICAL_RIGHT,
-        top_right: line::VERTICAL_LEFT,
-        ..Default::default()
-    };
-    let containers_block = Block::new()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
-        .border_set(containers_set)
-        .title("Containers");
-    f.render_widget(&containers_block, containers_area);
-    let containers_area = containers_block.inner(containers_area);
-    let container_widget = if let Focus::Containers(containerlist) = &mut state.focus {
-        containerlist.as_mut()
-    } else {
-        &mut ContainerList::new(state.properties.selected().cloned())
-    };
-    f.render_widget(container_widget, containers_area);
-
-    render_deployments(f, deployments_area);
-}
-
-/// (Mockup)
-fn render_deployments(f: &mut Frame<'_>, deployments_area: Rect) {
-    use rand::{Rng, rng};
-    use ratatui::symbols::{border, line};
-
-    let gen_random_deployment = || {
-        let mut rng = rng();
-        let commit_hash: Vec<u8> = (0..20).map(|_| rng.random_range(b'0'..=b'f')).collect();
-        let (year, month, day) = (
-            2020 + rng.random_range(0..5),
-            rng.random_range(1..=12),
-            rng.random_range(1..=28),
-        );
-        let (hour, minute) = (rng.random_range(0..24), rng.random_range(0..60));
-        let timestamp = format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}");
-
-        Deployment {
-            commit_hash,
-            timestamp,
-            size_bytes: u128::from(rng.random::<u16>()),
-        }
-    };
-    let deployments_set = border::Set {
+    let instances_set = border::Set {
         top_left: line::VERTICAL_RIGHT,
         top_right: line::VERTICAL_LEFT,
         bottom_left: line::HORIZONTAL_UP,
+        bottom_right: line::BOTTOM_RIGHT,
         ..Default::default()
     };
-    let deployments_block = Block::bordered()
-        .border_set(deployments_set)
-        .title("Deployments");
-    f.render_widget(&deployments_block, deployments_area);
-    let deployments_area = deployments_block.inner(deployments_area);
-    let deployments = (0..10).map(|_| gen_random_deployment()).collect_vec();
-    f.render_widget(&mut Deployments::new(&deployments), deployments_area);
+    let instances_block = Block::bordered()
+        .border_set(instances_set)
+        .title("Instances");
+    f.render_widget(&instances_block, instances_area);
+    let instances_area = instances_block.inner(instances_area);
+    f.render_widget(&mut state.instances, instances_area);
 }
 
 fn render_footer(f: &mut Frame, state: &State, area: Rect) {

@@ -112,14 +112,14 @@ impl InstanceSchedule {
     /// Create a new snapshot schedule with a specified ID
     pub(crate) fn new_with_id(
         name: String,
-        container_name: String,
+        instance_name: String,
         period: Schedule,
         id: String,
     ) -> Self {
         Self {
             id,
             name,
-            instance_name: container_name,
+            instance_name,
             schedule: period,
             enabled: true,
             created_at: SystemTime::now().into(),
@@ -130,18 +130,18 @@ impl InstanceSchedule {
     pub(crate) fn new(
         name: String,
         property_domain: &str,
-        container_name: String,
+        instance_name: String,
         period: Schedule,
     ) -> Self {
         let timestamp = Utc::now().timestamp();
         let id = format!(
             "{}_{}_{}_{}",
             property_domain.replace('.', "_"),
-            container_name.replace('-', "_"),
+            instance_name.replace('-', "_"),
             period.description.replace(' ', "_").to_lowercase(),
             timestamp
         );
-        Self::new_with_id(name, container_name, period, id)
+        Self::new_with_id(name, instance_name, period, id)
     }
 
     pub(crate) fn next_upcoming_time(&self, time: &DateTime<Utc>) -> Option<DateTime<Utc>> {
