@@ -2,7 +2,9 @@ use itertools::Itertools;
 use ratatui::crossterm::event::{Event, KeyCode};
 use ratatui::prelude::*;
 use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap};
+use ratatui::widgets::{
+    HighlightSpacing, List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap,
+};
 use tracing::trace;
 
 use crate::models::Property;
@@ -240,6 +242,7 @@ impl Widget for &mut InstanceList {
             StatefulWidget::render(
                 List::new(list_items)
                     .highlight_symbol(">")
+                    .highlight_spacing(HighlightSpacing::Always)
                     .highlight_style(Style::default().black().on_yellow().bold()),
                 area,
                 buf,
