@@ -19,7 +19,6 @@ impl Widget for &Help {
             ("a", "Add Property"),
             ("d", "Delete Property"),
             ("e", "Edit Property Name"),
-            ("k", "Get Deployment Key"),
             ("b", "Create manual snapshot (with confirmation)"),
             ("R", "Restore selected instance from snapshot"),
             ("q", "Quit the application"),

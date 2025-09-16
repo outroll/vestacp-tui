@@ -7,9 +7,9 @@ use ratatui::widgets::{
 };
 use tracing::trace;
 
-use crate::models::Property;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::models::status::InstanceStatus;
+use crate::models::{Instance, Property};
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
 use crate::ui::state::Focus;
 
@@ -53,19 +53,19 @@ impl InstanceList {
         self.state.selected()
     }
 
-    pub fn selected_instance_name(&self) -> Option<String> {
-        if let (Some(property), Some(index)) = (&self.property, self.state.selected()) {
-            let instance_name = property.instances.get(index).map(|i| &i.name);
-            trace!(
-                ?index,
-                ?instance_name,
-                property_name = %property.name,
-                "Instance selection"
-            );
-            instance_name.cloned()
-        } else {
-            None
-        }
+    pub fn selected_instance(&self) -> Option<&Instance> {
+        let (Some(property), Some(index)) = (&self.property, self.state.selected()) else {
+            return None;
+        };
+
+        let instance = property.instances.get(index);
+        trace!(
+            ?index,
+            ?instance,
+            property_name = %property.name,
+            "Instance selection"
+        );
+        instance
     }
 
     pub fn handle_event(&mut self, event: &Event) {
@@ -85,12 +85,13 @@ impl InstanceList {
 
     /// Returns whether the selected container has snapshots available for restore
     pub fn can_restore(&self) -> bool {
-        if let Some(instance_name) = self.selected_instance_name() {
-            InstanceSnapshot::list_snapshots(instance_name)
-                .is_ok_and(|snapshots| !snapshots.is_empty())
-        } else {
-            false
-        }
+        let Some(instance) = self.selected_instance() else {
+            return false;
+        };
+
+        InstanceSnapshot::list_snapshots(&instance.name)
+            .map(|snapshots| !snapshots.is_empty())
+            .unwrap_or(false)
     }
 
     /// Select a container by index (for mouse clicks)
@@ -104,6 +105,7 @@ impl InstanceList {
     pub fn update_areas(&mut self, area: Rect) {
         self.panel_area = area;
 
+        #[allow(clippy::cast_possible_truncation)]
         for (idx, clickable) in self.clickable_items.iter_mut().enumerate() {
             clickable.area = Rect {
                 x: area.x,

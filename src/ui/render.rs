@@ -136,18 +136,10 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 fn render_footer(f: &mut Frame, state: &State, area: Rect) {
     let guide = Menu {
         title: "Guide",
-        content: if state.properties.is_empty() {
-            &[
-                (&[KeyCode::Up, KeyCode::Down], "Navigate"),
-                (&[KeyCode::Enter], "Select Property"),
-            ]
-        } else {
-            &[
-                (&[KeyCode::Up, KeyCode::Down], "Navigate"),
-                (&[KeyCode::Enter], "Select Property"),
-                (&[KeyCode::Char('k')], "Get Deployment Key"),
-            ]
-        },
+        content: &[
+            (&[KeyCode::Up, KeyCode::Down], "Navigate"),
+            (&[KeyCode::Enter], "Select Property"),
+        ],
     };
     f.render_widget(&guide, area);
 }

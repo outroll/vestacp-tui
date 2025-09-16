@@ -125,9 +125,9 @@ impl State {
             KeyCode::Char('h') => {
                 self.focus = Focus::Modal(Box::new(Help));
             }
-            KeyCode::Char('k') => {
-                self.handle_deployment_key();
-            }
+            // KeyCode::Char('k') => {
+            // self.handle_deployment_key();
+            // }
             KeyCode::Char('b') => {
                 self.handle_create_snapshot();
             }
@@ -158,8 +158,7 @@ impl State {
             Focus::Properties => {
                 self.focus = Focus::Instances;
             }
-            Focus::Instances => {}
-            Focus::Modal(_) => {}
+            Focus::Instances | Focus::Modal(_) => {}
         }
     }
 
@@ -201,17 +200,17 @@ impl State {
     fn handle_create_snapshot(&mut self) {
         // Create snapshot for single container when a container is selected
         if let Focus::Instances = &mut self.focus
-            && let Some(instance_name) = self.instances.selected_instance_name()
+            && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %instance_name,
+                ?instance,
                 property_domain = %property.domain,
                 "Opening confirmation dialog for single instance snapshot"
             );
             self.focus = Focus::Modal(Box::new(
                 ActionConfirmation::create_snapshot_single_instance(
-                    instance_name,
+                    &instance.name,
                     property.domain.clone(),
                 ),
             ));
@@ -235,16 +234,16 @@ impl State {
     fn handle_restore_snapshot(&mut self) {
         // Restore snapshot - only works when a container is selected
         if let Focus::Instances = &mut self.focus
-            && let Some(instance_name) = self.instances.selected_instance_name()
+            && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %instance_name,
+                ?instance,
                 property_domain = %property.domain,
                 "Opening snapshot selection modal for restore"
             );
             self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
-                instance_name,
+                instance.clone(),
                 property.domain.clone(),
             )));
         }
@@ -253,15 +252,18 @@ impl State {
     fn handle_schedule_snapshots(&mut self) {
         // Schedule snapshots - only works when a container is selected
         if let Focus::Instances = &mut self.focus
-            && let Some(instance_name) = self.instances.selected_instance_name()
+            && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
             tracing::info!(
-                %instance_name,
+                ?instance,
                 property_domain = %property.domain,
                 "Opening scheduler modal for instance"
             );
-            self.focus = Focus::Modal(Box::new(SchedulerModal::new(property, instance_name)));
+            self.focus = Focus::Modal(Box::new(SchedulerModal::new(
+                property,
+                instance.name.clone(),
+            )));
         }
     }
 }

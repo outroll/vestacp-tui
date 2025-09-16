@@ -4,14 +4,15 @@ use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
 use tracing::error;
 
+use crate::models::Instance;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::ui::widgets::modal::Modal;
 use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
 pub struct SnapshotSelection {
-    /// The instance name for which we're selecting a snapshot
-    instance_name: String,
+    /// The instance for which we're selecting a snapshot
+    instance: Instance,
     /// The property domain for display purposes
     property_domain: String,
     /// List of available snapshots
@@ -25,12 +26,12 @@ pub struct SnapshotSelection {
 }
 
 impl SnapshotSelection {
-    pub fn new(instance_name: String, property_domain: String) -> Self {
+    pub fn new(instance: Instance, property_domain: String) -> Self {
         let mut list_state = ListState::default();
         list_state.select(Some(0)); // Select first item by default
 
         Self {
-            instance_name,
+            instance,
             property_domain,
             snapshots: Vec::new(),
             list_state,
@@ -41,7 +42,7 @@ impl SnapshotSelection {
 
     /// Load snapshots for the instance
     pub fn load_snapshots(&mut self) {
-        match InstanceSnapshot::list_snapshots(&self.instance_name) {
+        match InstanceSnapshot::list_snapshots(&self.instance.name) {
             Ok(snapshots) => {
                 self.snapshots = snapshots;
                 self.loading = false;
@@ -132,7 +133,7 @@ impl Widget for &mut SnapshotSelection {
         // Title
         let title = format!(
             "Select snapshot to restore for '{}' on '{}'",
-            self.instance_name, self.property_domain
+            self.instance.name, self.property_domain
         );
         Paragraph::new(title)
             .style(Style::default().bold())
@@ -274,29 +275,18 @@ impl Modal for SnapshotSelection {
                 ..
             }) => {
                 if let Some(snapshot) = self.get_selected_snapshot() {
-                    if let Some(property) = state.properties.selected_mut() {
-                        if let Some(instance) = property
-                            .instances
-                            .iter()
-                            .find(|i| i.name == self.instance_name)
-                            && let Err(err) = instance.restore(&snapshot.name)
-                        {
-                            error!(?err, "Failed to start restore");
-                            return Err(Box::new(err));
-                        }
-                    } else {
-                        error!("No property selected");
-                        return Err(Box::new(std::io::Error::other("No property selected")));
-                    }
+                    self.instance.restore(&snapshot.name)?;
+                    ModalAction::Close
+                } else {
+                    error!("Enter pressed but no snapshot selected");
+                    ModalAction::None
                 }
-                ModalAction::Close
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Esc, ..
             }) => ModalAction::Close,
             _ => ModalAction::None,
         };
-        state.scheduler_client.recheck()?;
         Ok(ret)
     }
 

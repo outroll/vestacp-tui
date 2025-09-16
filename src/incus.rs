@@ -338,6 +338,7 @@ impl InstanceSnapshot {
         command
             .args(["query", "--request", "POST"])
             .arg(format!("/1.0/instances/{instance_name}"))
+            .arg("--wait")
             .arg("--data")
             .arg(format!(r#"{{"restore": "{snapshot_name}"}}"#));
 

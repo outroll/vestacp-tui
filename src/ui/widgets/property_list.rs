@@ -84,6 +84,7 @@ impl PropertyList {
     /// Update clickable areas for all items based on the current layout
     pub fn update_areas(&mut self, area: Rect) {
         self.panel_area = area;
+        #[allow(clippy::cast_possible_truncation)]
         for (idx, item) in self.list.iter_mut().enumerate() {
             let item_area = Rect::new(
                 area.x,
