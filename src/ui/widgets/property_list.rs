@@ -6,7 +6,8 @@ use ratatui::text::ToSpan as _;
 use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
 
 use crate::models::Property;
-use crate::ui::clickable::{Clickable, ClickableItem};
+use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
+use crate::ui::state::Focus;
 
 #[derive(Debug, Default)]
 pub struct PropertyList {
@@ -104,12 +105,13 @@ impl Clickable for PropertyList {
         self.panel_area
     }
 
-    fn handle_mouse_click(&mut self, pos: Position) {
+    fn handle_mouse_click(&mut self, state_access: &mut ClickableStateAccess, pos: Position) {
         if self.area().contains(pos) {
             let clicked_index = (pos.y as usize)
                 .checked_sub(self.area().y as usize)
                 .filter(|&index| index < self.list.len());
             self.state.select(clicked_index);
+            *state_access.focus = Focus::Properties;
         }
     }
 }

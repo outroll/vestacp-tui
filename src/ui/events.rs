@@ -4,7 +4,7 @@ use ratatui::layout::Position;
 use tracing::warn;
 
 use crate::models::TEMPLATES;
-use crate::ui::clickable::Clickable;
+use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::state::{Focus, State};
 use crate::ui::widgets::modal::{
     ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
@@ -91,9 +91,12 @@ impl State {
                 x: mouse.column,
                 y: mouse.row,
             };
+            let state_access = &mut ClickableStateAccess {
+                focus: &mut self.focus,
+            };
 
-            self.properties.handle_mouse_click(pos);
-            self.instances.handle_mouse_click(pos);
+            self.properties.handle_mouse_click(state_access, pos);
+            self.instances.handle_mouse_click(state_access, pos);
         }
     }
 

@@ -4,6 +4,8 @@ use std::ops::{Deref, DerefMut};
 
 use ratatui::layout::{Position, Rect};
 
+use crate::ui::state::Focus;
+
 /// A generic wrapper that associates an item with its clickable area
 #[derive(Clone, Debug)]
 pub struct ClickableItem<T> {
@@ -44,11 +46,16 @@ impl<T> DerefMut for ClickableItem<T> {
     }
 }
 
+/// Accessor for shared state needed by clickable widgets
+pub(crate) struct ClickableStateAccess<'a> {
+    pub focus: &'a mut Focus,
+}
+
 /// Trait for widgets that support mouse interactions
 pub(crate) trait Clickable {
     /// Get the clickable area of the widget
     fn area(&self) -> Rect;
 
     /// Handle a mouse click and return true if it was handled
-    fn handle_mouse_click(&mut self, position: Position);
+    fn handle_mouse_click(&mut self, state: &mut ClickableStateAccess, position: Position);
 }

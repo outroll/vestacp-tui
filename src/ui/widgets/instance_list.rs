@@ -10,7 +10,8 @@ use tracing::trace;
 use crate::models::Property;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::models::status::InstanceStatus;
-use crate::ui::clickable::{Clickable, ClickableItem};
+use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
+use crate::ui::state::Focus;
 
 #[derive(Debug, Default, Clone)]
 pub struct InstanceList {
@@ -178,12 +179,13 @@ impl Clickable for InstanceList {
         self.panel_area
     }
 
-    fn handle_mouse_click(&mut self, pos: Position) {
+    fn handle_mouse_click(&mut self, state: &mut ClickableStateAccess, pos: Position) {
         if self.area().contains(pos) {
             let clicked_index = (pos.y as usize)
                 .checked_sub(self.area().y as usize)
                 .filter(|&index| index < self.clickable_items.len());
             self.state.select(clicked_index);
+            *state.focus = Focus::Instances;
         }
     }
 }
@@ -193,7 +195,7 @@ impl Widget for &mut InstanceList {
     // Precision loss occurs when converting from u64 to f64 due to f64's mantissa only being 52 wide.
     // This is acceptable since we are only showing rough estimates, and precision is not paramount.
     #[allow(clippy::cast_precision_loss)]
-    fn render(self, area: ratatui::prelude::Rect, buf: &mut ratatui::prelude::Buffer)
+    fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
     {
