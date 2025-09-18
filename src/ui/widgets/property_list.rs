@@ -1,13 +1,13 @@
 use std::ops::Deref;
 
-use ratatui::crossterm::event::{Event, KeyCode};
+use crossterm::event::{Event, KeyCode};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
 
 use crate::models::Property;
+use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
-use crate::ui::state::Focus;
 
 #[derive(Debug, Default)]
 pub struct PropertyList {

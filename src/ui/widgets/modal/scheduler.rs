@@ -2,8 +2,8 @@ use std::fmt;
 use std::str::FromStr as _;
 
 use chrono::Utc;
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs};
 use tui_input::Input;
@@ -296,7 +296,13 @@ impl SchedulerModal {
             instance.schedules.insert(schedule);
         }
 
-        Property::save_properties(modal_state.properties.properties())?;
+        // Save properties asynchronously without blocking
+        let properties = modal_state.properties.properties().cloned().collect_vec();
+        tokio::spawn(async move {
+            if let Err(err) = Property::save_properties(properties.iter()).await {
+                eprintln!("Failed to save properties: {err}");
+            }
+        });
 
         // Clear form
         self.form_state.schedule_name = Input::default();
@@ -327,7 +333,13 @@ impl SchedulerModal {
                     .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.replace(schedule.clone());
-                Property::save_properties(modal_state.properties.properties())?;
+                // Spawn async save operation without blocking
+                let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
+                tokio::spawn(async move {
+                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                        eprintln!("Failed to save properties: {err}");
+                    }
+                });
             }
         }
 
@@ -349,7 +361,13 @@ impl SchedulerModal {
                     .find(|i| i.name == self.instance_id)
             {
                 instance.schedules.remove(schedule);
-                Property::save_properties(modal_state.properties.properties())?;
+                // Spawn async save operation without blocking
+                let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
+                tokio::spawn(async move {
+                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                        eprintln!("Failed to save properties: {err}");
+                    }
+                });
             }
 
             // Adjust selection

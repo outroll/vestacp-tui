@@ -2,9 +2,9 @@
 
 use std::fs::File;
 
-use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
-use ratatui::crossterm::execute;
-use ratatui::crossterm::terminal::{
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::execute;
+use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui::prelude::*;
@@ -13,11 +13,13 @@ use tracing::{debug, info, warn};
 use crate::models::{PersistencyError, Property};
 use crate::scheduler::SchedulerClient;
 use crate::scheduler::ipc::DAEMON_ADDRESS;
-use crate::ui::state::State;
+use crate::state::State;
 
+mod event_handler;
 mod incus;
 mod models;
 mod scheduler;
+mod state;
 mod ui;
 pub mod util;
 
@@ -78,22 +80,35 @@ fn init_logging() -> std::io::Result<()> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
 
+    // Force template loading before entering async context to avoid runtime nesting issues
+    // TODO fix this hack
+    {
+        use crate::models::TEMPLATES;
+        let _ = &*TEMPLATES; // Force lazy initialization
+    }
+
+    // Create async runtime and run main logic
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async_main())
+}
+
+async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     // Check for daemon flag
     let args: Vec<String> = std::env::args().collect();
     debug!(?args);
     if args.contains(&"--daemon".to_string()) {
         // Run as daemon
         info!("Starting scheduler daemon");
-        SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS)?;
+        SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
         Ok(())
     } else {
         // Run TUI mode with potential auto-daemon start
-        run_tui()
+        run_tui().await
     }
 }
 
-fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    let properties = match Property::load_from_file() {
+async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
+    let properties = match Property::load_from_file().await {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
             warn!("No properties file found. Starting with no properties.");
             vec![]
@@ -105,7 +120,7 @@ fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // Create client to communicate with daemon
-    let client = SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS)?;
+    let client = SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
 
     // Custom terminal setup with mouse support
     enable_raw_mode()?;
@@ -115,7 +130,7 @@ fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = ratatui::Terminal::new(backend)?;
 
     // Run TUI with integrated scheduler client
-    let result = State::new(properties, client).run(&mut terminal);
+    let result = State::new(properties, client).run(&mut terminal).await;
 
     // Cleanup
     disable_raw_mode()?;

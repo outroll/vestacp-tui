@@ -1,5 +1,5 @@
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools as _;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{
@@ -171,10 +171,13 @@ impl Modal for EditProperty {
                     return Err(Box::new(EditPropertyError::NoPropertySelected));
                 };
                 *selected = self.property.clone();
-                if let Err(err) = Property::save_properties(state.properties.properties()) {
-                    error!(?err, "Error saving properties");
-                    return Err(Box::new(err));
-                }
+                // Spawn async save operation without blocking
+                let properties: Vec<_> = state.properties.properties().cloned().collect();
+                tokio::spawn(async move {
+                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                        error!(?err, "Error saving properties");
+                    }
+                });
                 ModalAction::Close
             }
             (KeyCode::Enter | KeyCode::Down | KeyCode::Tab, _) => {

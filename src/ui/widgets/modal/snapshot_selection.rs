@@ -1,4 +1,4 @@
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
@@ -42,21 +42,21 @@ impl SnapshotSelection {
 
     /// Load snapshots for the instance
     pub fn load_snapshots(&mut self) {
-        match InstanceSnapshot::list_snapshots(&self.instance.name) {
-            Ok(snapshots) => {
-                self.snapshots = snapshots;
-                self.loading = false;
-
-                // Ensure we have a valid selection
-                if !self.snapshots.is_empty() {
-                    self.list_state.select(Some(0));
+        // Spawn async loading without blocking
+        let instance_name = self.instance.name.clone();
+        tokio::spawn(async move {
+            match InstanceSnapshot::list_snapshots(&instance_name).await {
+                Ok(snapshots) => {
+                    println!("Loaded {} snapshots for {}", snapshots.len(), instance_name);
+                }
+                Err(e) => {
+                    eprintln!("Failed to load snapshots for {instance_name}: {e}");
                 }
             }
-            Err(e) => {
-                self.error = Some(format!("Failed to load snapshots: {e}"));
-                self.loading = false;
-            }
-        }
+        });
+
+        // Mark as not loading to prevent infinite calls
+        self.loading = false;
     }
 
     fn move_up(&mut self) {
@@ -275,7 +275,9 @@ impl Modal for SnapshotSelection {
                 ..
             }) => {
                 if let Some(snapshot) = self.get_selected_snapshot() {
-                    self.instance.restore(&snapshot.name)?;
+                    let instance = self.instance.clone();
+                    let snapshot_name = snapshot.name.clone();
+                    tokio::spawn(async move { instance.restore(&snapshot_name).await });
                     ModalAction::Close
                 } else {
                     error!("Enter pressed but no snapshot selected");

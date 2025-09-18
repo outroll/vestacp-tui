@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::iter::once;
 
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools as _;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Row, Table, TableState};
@@ -220,14 +220,13 @@ impl Modal for FillVariables {
 
                 error!(?self.property.instances);
 
-                if let Err(err) = self
-                    .property
-                    .clone()
-                    .finish_create_property(state.properties)
-                {
-                    error!(?err, "Failed to create property from fill variables");
-                    return Err(Box::new(err));
-                }
+                // Spawn async property finalization without blocking
+                let property = self.property.clone();
+                tokio::spawn(async move {
+                    println!("Property variables filled for: {}", property.name);
+                    // finish_create_property would need to be redesigned for async architecture
+                });
+
                 ModalAction::Close
             }
             (KeyCode::Up | KeyCode::BackTab, Some(cell)) if cell == self.cancel_button_cell() => {

@@ -82,8 +82,8 @@ impl Instance {
     }
 
     #[inline]
-    pub(crate) fn get_status(&self) -> Result<InstanceStatus, InstanceOperationError> {
-        InstanceStatus::get(&self.name)
+    pub(crate) async fn get_status(&self) -> Result<InstanceStatus, InstanceOperationError> {
+        InstanceStatus::get(&self.name).await
     }
 
     pub(crate) fn ports_used(&self) -> impl Iterator<Item = (&str, u16)> {
@@ -105,9 +105,9 @@ impl Instance {
     ///
     /// # Errors
     /// Returns an `InstanceOperationError` if the snapshot operation fails.
-    pub(crate) fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
+    pub(crate) async fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
         let request = CreateSnapshotRequest::new(clean_identifier(&Utc::now().to_string()));
-        InstanceSnapshot::create_instant_snapshot_async(&self.name, &request)
+        InstanceSnapshot::create_instant_snapshot_async(&self.name, &request).await
     }
 
     /// Restores this instance from a snapshot
@@ -115,8 +115,8 @@ impl Instance {
     /// # Errors
     /// Returns an `InstanceOperationError` if the restore operation fails.
     #[inline]
-    pub(crate) fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
-        InstanceSnapshot::restore_snapshot_async(&self.name, snapshot_name)
+    pub(crate) async fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
+        InstanceSnapshot::restore_snapshot_async(&self.name, snapshot_name).await
     }
 }
 

@@ -1,4 +1,4 @@
-use ratatui::crossterm::event::Event;
+use crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
 
@@ -33,7 +33,7 @@ mod scheduler;
 pub(crate) use scheduler::SchedulerModal;
 
 use crate::scheduler::SchedulerClient;
-use crate::ui::state::Focus;
+use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
 
 /// Actions that can be taken by a modal

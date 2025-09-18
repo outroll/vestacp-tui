@@ -1,7 +1,5 @@
 //! Utility functions and types for the application.
 
-use std::process::Command;
-
 /// Utility function to get current timestamp in seconds since UNIX epoch
 pub(crate) fn current_timestamp() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,11 +25,37 @@ pub(crate) fn current_timestamp() -> u64 {
 /// let cmd_vec = command_to_vec(&cmd);
 /// assert_eq!(cmd_vec, vec!["incus", "list", "--format=json"]);
 /// ```
-pub(crate) fn command_to_vec(cmd: &Command) -> Vec<String> {
+pub(crate) fn command_to_vec<T: CommandLike>(cmd: &T) -> Vec<String> {
     std::iter::once(cmd.get_program().to_string_lossy())
         .chain(cmd.get_args().map(|arg| arg.to_string_lossy()))
         .map(|s| s.to_string())
         .collect()
+}
+
+/// Trait for command-like types that can provide program and args info
+pub(crate) trait CommandLike {
+    fn get_program(&self) -> &std::ffi::OsStr;
+    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr>;
+}
+
+impl CommandLike for std::process::Command {
+    fn get_program(&self) -> &std::ffi::OsStr {
+        self.get_program()
+    }
+
+    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
+        self.get_args()
+    }
+}
+
+impl CommandLike for tokio::process::Command {
+    fn get_program(&self) -> &std::ffi::OsStr {
+        self.as_std().get_program()
+    }
+
+    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
+        self.as_std().get_args()
+    }
 }
 
 /// A cursor for navigating through a list of items.

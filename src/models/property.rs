@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::sync::{Arc, RwLock};
 
+use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 
 use crate::incus::InstanceOperationError;
@@ -108,8 +109,8 @@ impl Property {
     ///
     /// Returns a `PersistencyError` if the file cannot be read, parsed, or doesn't
     /// contain the expected structure.
-    pub fn load_from_file() -> Result<Vec<Self>, PersistencyError> {
-        let file_content = std::fs::read_to_string(Self::SAVE_PATH)?;
+    pub async fn load_from_file() -> Result<Vec<Self>, PersistencyError> {
+        let file_content = tokio::fs::read_to_string(Self::SAVE_PATH).await?;
         let mut json: serde_json::Value = serde_json::from_str(&file_content)?;
         let Some(props) = json.get_mut("properties") else {
             return Err(PersistencyError::Format(
@@ -121,12 +122,16 @@ impl Property {
 
     /// Gets the current status of all instances belonging to this property.
     ///
-    /// Returns a map where keys are instance names and values are either the
+    /// Returns a vector where each entry contains the instance name and either the
     /// instance status or an error if the status couldn't be retrieved.
-    pub fn get_instance_status(
+    pub async fn get_instance_status(
         &self,
-    ) -> impl Iterator<Item = (&String, Result<InstanceStatus, InstanceOperationError>)> {
-        self.instances.iter().map(|i| (&i.name, i.get_status()))
+    ) -> Vec<(&String, Result<InstanceStatus, InstanceOperationError>)> {
+        let futures = self
+            .instances
+            .iter()
+            .map(|instance| async move { (&instance.name, instance.get_status().await) });
+        join_all(futures).await
     }
 
     /// Saves a list of properties to the JSON file.
@@ -135,7 +140,7 @@ impl Property {
     ///
     /// Returns a `PersistencyError` if the properties cannot be serialized,
     /// the file cannot be locked, or the file cannot be written.
-    pub fn save_properties<'a>(
+    pub async fn save_properties<'a>(
         properties: impl IntoIterator<Item = &'a Self>,
     ) -> Result<(), PersistencyError> {
         // Serialize the data
@@ -147,7 +152,7 @@ impl Property {
         );
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
 
-        std::fs::write(Self::SAVE_PATH, json)?;
+        tokio::fs::write(Self::SAVE_PATH, json).await?;
         Ok(())
     }
 
@@ -163,7 +168,7 @@ impl Property {
     ///
     /// Returns a `PropertyCreationError` if port conflicts are detected or instance
     /// creation fails.
-    pub fn finish_create_property(
+    pub async fn finish_create_property(
         mut self,
         property_list: &mut PropertyList,
     ) -> Result<(), PropertyCreationError> {
@@ -173,12 +178,10 @@ impl Property {
             return Err(err);
         }
 
-        self.create_instances()?;
+        self.create_instances().await?;
 
         property_list.push(self);
-        Property::save_properties(property_list.properties())
-            .map_err(InstanceOperationError::PersistencyError)?;
-        Ok(())
+        Ok(Property::save_properties(property_list.properties()).await?)
     }
 
     /// Helper method to check if operation has timed out
@@ -231,12 +234,12 @@ impl Property {
     }
 
     /// Starts snapshots for all instances in this property.
-    pub(crate) fn snapshot_all_instances(
+    pub(crate) async fn snapshot_all_instances(
         &self,
     ) -> Result<(), HashMap<&str, InstanceOperationError>> {
         let mut errs = HashMap::<&str, _>::new();
         for instance in &self.instances {
-            if let Err(err) = instance.snapshot() {
+            if let Err(err) = instance.snapshot().await {
                 errs.insert(&instance.name, err);
             }
         }

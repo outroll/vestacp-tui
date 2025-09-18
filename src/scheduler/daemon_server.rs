@@ -3,91 +3,63 @@ use crate::scheduler::SchedulerError;
 use crate::scheduler::ipc::{ClientCommand, ServerResponse, StatusInfo};
 use crate::scheduler::scheduler::SchedulerRuntime;
 use chrono::Utc;
-use std::io::ErrorKind;
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::net::SocketAddr;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::Duration;
 use tracing::{debug, error, info};
 
-/// Server component to manage scheduler daemon communication
-pub(crate) struct SchedulerServer {
-    listener: TcpListener,
-    exit: bool,
+/// Handles individual client connections
+struct ServerConnection {
+    stream: TcpStream,
+    shutdown_tx: tokio::sync::broadcast::Sender<()>,
 }
 
-impl SchedulerServer {
-    const POLL_INTERVAL: Duration = Duration::from_millis(1000);
-
-    pub(crate) fn new(socket: &SocketAddr) -> Result<Self, std::io::Error> {
-        let listener = TcpListener::bind(socket)?;
-        let server = Self {
-            listener,
-            exit: false,
-        };
-        info!(%socket, "Scheduler server initialized");
-        Ok(server)
-    }
-
-    /// Start the server
-    pub(crate) fn start(&mut self) -> Result<(), SchedulerError> {
-        info!(addr = ?self.listener.local_addr(), "Scheduler daemon listening");
-        // Set socket to non-blocking
-        self.listener
-            .set_nonblocking(true)
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to set nonblocking: {e}")))?;
-
-        // Start server loop in the current thread
-        self.run_server()?;
-
-        Ok(())
-    }
-
-    /// Run the server loop
-    #[tracing::instrument(skip(self), err)]
-    fn run_server(&mut self) -> Result<(), SchedulerError> {
-        while !self.exit {
-            // Check for connections with timeout
-            match self.listener.accept() {
-                Ok((stream, addr)) => {
-                    debug!("Accepted new client connection from {}", addr);
-                    if let Err(e) = self.handle_client(stream) {
-                        error!("Error handling client: {}", e);
-                    }
-                }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                    Self::recheck()?;
-                    std::thread::sleep(Self::POLL_INTERVAL);
-                }
-                Err(e) => {
-                    error!("Error accepting connection: {}", e);
-                    std::thread::sleep(Self::POLL_INTERVAL);
-                }
-            }
+impl ServerConnection {
+    fn new(stream: TcpStream, shutdown_tx: tokio::sync::broadcast::Sender<()>) -> Self {
+        Self {
+            stream,
+            shutdown_tx,
         }
-
-        info!("Scheduler daemon shutting down");
-        Ok(())
     }
 
-    /// Handle a client connection
-    #[tracing::instrument(skip(self, stream), err)]
-    fn handle_client(&mut self, mut stream: TcpStream) -> Result<(), SchedulerError> {
-        let _peer_addr = stream
-            .peer_addr()
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to get peer address: {e}")))?;
+    /// Process a client connection
+    async fn process(&mut self) -> Result<(), SchedulerError> {
+        // Read length of incoming command
+        let mut len_buf = [0u8; 4];
+        self.stream.read_exact(&mut len_buf).await.map_err(|e| {
+            SchedulerError::DaemonError(format!("Failed to read command length: {e}"))
+        })?;
+        let len = u32::from_be_bytes(len_buf) as usize;
+
+        // Read command data
+        let mut data = vec![0u8; len];
+        self.stream.read_exact(&mut data).await.map_err(|e| {
+            SchedulerError::DaemonError(format!("Failed to read command data: {e}"))
+        })?;
 
         // Deserialize the command
-        let command: ClientCommand = bincode::deserialize_from(&stream).map_err(|err| {
+        let command: ClientCommand = bincode::deserialize(&data).map_err(|err| {
             SchedulerError::DaemonError(format!("Failed to deserialize command: {err}"))
         })?;
 
         debug!(?command, "Received command");
 
         // Process command and generate response
-        let response = self.process_command(&command)?;
+        let response = self.process_command(&command).await?;
 
         // Serialize response
-        bincode::serialize_into(&mut stream, &response).map_err(|err| {
+        let response_data = bincode::serialize(&response).map_err(|err| {
             SchedulerError::DaemonError(format!("Failed to serialize response: {err}"))
+        })?;
+
+        // Send response length and data
+        let len = (response_data.len() as u32).to_be_bytes();
+        self.stream.write_all(&len).await.map_err(|e| {
+            SchedulerError::DaemonError(format!("Failed to write response length: {e}"))
+        })?;
+        self.stream.write_all(&response_data).await.map_err(|e| {
+            SchedulerError::DaemonError(format!("Failed to write response data: {e}"))
         })?;
 
         debug!(?response, "Sent response");
@@ -96,29 +68,31 @@ impl SchedulerServer {
     }
 
     /// Process a client command and produce a response
-    fn process_command(
+    async fn process_command(
         &mut self,
         command: &ClientCommand,
     ) -> Result<ServerResponse, SchedulerError> {
         match command {
             ClientCommand::GetStatus(_) => {
-                let result = Self::handle_get_status()?;
+                let result = Self::handle_get_status().await?;
                 Ok(ServerResponse::StatusInfo(result))
             }
             ClientCommand::TriggerRecheck(_) => {
-                let result = Self::recheck()?;
+                let result = Self::recheck().await?;
                 Ok(ServerResponse::RecheckResult(result))
             }
             ClientCommand::Shutdown(_) => {
-                self.exit = true;
+                // Signal shutdown to the main server loop
+                let _ = self.shutdown_tx.send(());
                 Ok(ServerResponse::ShutdownAck(()))
             }
         }
     }
 
     /// Handle a status request
-    fn handle_get_status() -> Result<StatusInfo, SchedulerError> {
+    async fn handle_get_status() -> Result<StatusInfo, SchedulerError> {
         let properties = Property::load_from_file()
+            .await
             .map_err(|e| SchedulerError::DaemonError(format!("Failed to load properties: {e}")))?;
 
         let schedules = properties.iter().flat_map(|p| {
@@ -137,11 +111,13 @@ impl SchedulerServer {
     }
 
     /// Handle a recheck request
-    fn recheck() -> Result<bool, SchedulerError> {
-        let properties = Property::load_from_file()?;
-        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now());
+    async fn recheck() -> Result<bool, SchedulerError> {
+        let properties = Property::load_from_file().await?;
+        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now()).await;
 
-        let (oks, errs) = executed.partition::<Vec<_>, _>(|(_, r)| r.is_ok());
+        let (oks, errs) = executed
+            .into_iter()
+            .partition::<Vec<_>, _>(|(_, r)| r.is_ok());
 
         if !oks.is_empty() {
             let schedules_ids = oks
@@ -158,5 +134,81 @@ impl SchedulerServer {
             return Ok(false);
         }
         Ok(true)
+    }
+}
+
+/// Server component to manage scheduler daemon communication
+pub(crate) struct SchedulerServer {
+    listener: TcpListener,
+    shutdown_rx: tokio::sync::broadcast::Receiver<()>,
+    shutdown_tx: tokio::sync::broadcast::Sender<()>,
+}
+
+impl SchedulerServer {
+    const POLL_INTERVAL: Duration = Duration::from_millis(1000);
+
+    pub(crate) async fn new(socket: &SocketAddr) -> Result<Self, std::io::Error> {
+        let listener = TcpListener::bind(socket).await?;
+        let (shutdown_tx, shutdown_rx) = tokio::sync::broadcast::channel(1);
+        let server = Self {
+            listener,
+            shutdown_rx,
+            shutdown_tx,
+        };
+        info!(%socket, "Scheduler server initialized");
+        Ok(server)
+    }
+
+    /// Start the server
+    pub(crate) async fn start(&mut self) -> Result<(), SchedulerError> {
+        info!(addr = ?self.listener.local_addr(), "Scheduler daemon listening");
+
+        // Run the server loop
+        self.run_server().await?;
+
+        Ok(())
+    }
+
+    /// Run the server loop
+    #[tracing::instrument(skip(self), err)]
+    async fn run_server(&mut self) -> Result<(), SchedulerError> {
+        while self.shutdown_rx.try_recv().is_err() {
+            tokio::select! {
+                // Accept new connections
+                result = self.listener.accept() => {
+                    match result {
+                        Ok((stream, addr)) => {
+                            debug!("Accepted new client connection from {}", addr);
+                            let mut connection = ServerConnection::new(stream, self.shutdown_tx.clone());
+
+                            // Handle connection in a separate task
+                            tokio::spawn(async move {
+                                if let Err(e) = connection.process().await {
+                                    error!("Error processing client request: {}", e);
+                                }
+                            });
+                        }
+                        Err(e) => {
+                            error!("Error accepting connection: {}", e);
+                        }
+                    }
+                }
+
+                // Periodic scheduler checks
+                () = tokio::time::sleep(Self::POLL_INTERVAL) => {
+                    if let Err(e) = ServerConnection::recheck().await {
+                        error!("Error during scheduler recheck: {}", e);
+                    }
+                }
+
+                // Listen for shutdown signal
+                _ = self.shutdown_rx.recv() => {
+                    break;
+                }
+            }
+        }
+
+        info!("Scheduler daemon shutting down");
+        Ok(())
     }
 }

@@ -80,7 +80,7 @@ impl Ord for Template {
 }
 
 impl Template {
-    /// Loads templates from a remote JSON endpoint.
+    /// Loads templates from the `VestaCP` templates index.
     ///
     /// By default, templates are loaded from the `VestaCP` templates index. This can be
     /// overridden by setting the `VESTA_TEMPLATES_URL` environment variable.

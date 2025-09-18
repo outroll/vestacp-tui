@@ -1,16 +1,13 @@
-use ratatui::crossterm::event::KeyCode;
+use crossterm::event::KeyCode;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders};
 
-use crate::ui::state::{Focus, State};
+use crate::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
-use crate::ui::widgets::{InstanceList, Menu, PropertyDetails};
+use crate::ui::widgets::{Menu, PropertyDetails};
 
 impl State {
     pub(crate) fn draw(&mut self, f: &mut Frame) {
-        if self.instances.property.as_ref() != self.properties.selected() {
-            self.instances = InstanceList::new(self.properties.selected().cloned());
-        }
         render_main_layout(f, self);
 
         if let Focus::Modal(modal) = &mut self.focus {

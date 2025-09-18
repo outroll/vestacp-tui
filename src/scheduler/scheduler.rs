@@ -31,14 +31,19 @@ impl SchedulerRuntime {
     }
 
     /// Run all schedules that are due at the given time, returning an iterator of the results
-    pub(crate) fn run_due_schedules<'a>(
+    pub(crate) async fn run_due_schedules<'a>(
         properties: impl IntoIterator<Item = &'a Property>,
         time: DateTime<Utc>,
-    ) -> impl Iterator<Item = (&'a InstanceSchedule, Result<(), InstanceOperationError>)> {
-        Self::due_schedules(properties, time).map(|schedule| {
-            let result = schedule.run_scheduled_snapshot();
-            (schedule, result)
-        })
+    ) -> Vec<(&'a InstanceSchedule, Result<(), InstanceOperationError>)> {
+        let due_schedules: Vec<_> = Self::due_schedules(properties, time).collect();
+
+        let mut results = Vec::new();
+        for schedule in due_schedules {
+            let result = schedule.run_scheduled_snapshot().await;
+            results.push((schedule, result));
+        }
+
+        results
     }
 
     /// Find the next upcoming schedule across all properties

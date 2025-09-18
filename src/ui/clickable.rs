@@ -4,7 +4,7 @@ use std::ops::{Deref, DerefMut};
 
 use ratatui::layout::{Position, Rect};
 
-use crate::ui::state::Focus;
+use crate::state::Focus;
 
 /// A generic wrapper that associates an item with its clickable area
 #[derive(Clone, Debug)]

@@ -1,11 +1,11 @@
+use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
-use ratatui::crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use tracing::warn;
 
 use crate::models::TEMPLATES;
+use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
-use crate::ui::state::{Focus, State};
 use crate::ui::widgets::modal::{
     ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
     ModalAction, ModalStateAccess, SchedulerModal, SmallScreen, SnapshotSelection,
@@ -17,7 +17,7 @@ impl State {
     /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
     /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) fn handle_events(&mut self, event: &Event) {
+    pub(crate) fn handle_event(&mut self, event: &Event) {
         if self.small_screen {
             SmallScreen::handle_event(event);
             return;

@@ -1,7 +1,9 @@
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 
 use nix::unistd::{ForkResult, fork, setsid};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tracing::{error, info, warn};
 
 use crate::scheduler::daemon_server::SchedulerServer;
@@ -24,17 +26,36 @@ pub(crate) enum ClientError {
 pub(crate) trait ClientRequestExt: Command + Into<ClientCommand> {
     /// Send this command to the daemon and wait for a response
     #[tracing::instrument(skip(self, stream), err)]
-    fn send_recv(self, stream: &mut TcpStream) -> Result<Self::Response, IpcError>
+    async fn send_recv<T: AsyncReadExt + AsyncWriteExt + Unpin>(
+        self,
+        stream: &mut T,
+    ) -> Result<Self::Response, IpcError>
     where
         Self: Sized,
     {
         let cmd = self.into();
         tracing::debug!(?cmd, "Sending command");
 
-        bincode::serialize_into(&mut *stream, &cmd).map_err(IpcError::Encode)?;
+        let data = bincode::serialize(&cmd).map_err(IpcError::Encode)?;
 
-        let response: ServerResponse =
-            bincode::deserialize_from(&mut *stream).map_err(IpcError::Decode)?;
+        // Write length and payload
+        let len = (data.len() as u32).to_be_bytes();
+        stream.write_all(&len).await.map_err(IpcError::IO)?;
+        stream.write_all(&data).await.map_err(IpcError::IO)?;
+
+        // Read response length
+        let mut len_buf = [0u8; 4];
+        stream
+            .read_exact(&mut len_buf)
+            .await
+            .map_err(IpcError::IO)?;
+        let len = u32::from_be_bytes(len_buf) as usize;
+
+        // Read response data
+        let mut data = vec![0u8; len];
+        stream.read_exact(&mut data).await.map_err(IpcError::IO)?;
+
+        let response: ServerResponse = bincode::deserialize(&data).map_err(IpcError::Decode)?;
         tracing::debug!(?response, "Received response");
 
         Self::extract_response(response)
@@ -80,30 +101,31 @@ pub(crate) struct SchedulerClient {
 
 impl SchedulerClient {
     /// Check if the daemon is running
-    pub(crate) fn new(addr: SocketAddr) -> Result<Self, std::io::Error> {
+    pub(crate) async fn new(addr: SocketAddr) -> Result<Self, std::io::Error> {
         Ok(Self {
-            stream: TcpStream::connect(addr)?,
+            stream: TcpStream::connect(addr).await?,
         })
     }
 
     /// Get daemon status
-    pub(crate) fn get_status(&mut self) -> Result<StatusInfo, IpcError> {
-        GetStatus.send_recv(&mut self.stream)
+    pub(crate) async fn get_status(&mut self) -> Result<StatusInfo, IpcError> {
+        GetStatus.send_recv(&mut self.stream).await
     }
 
-    pub(crate) fn recheck(&mut self) -> Result<bool, IpcError> {
-        TriggerRecheck.send_recv(&mut self.stream)
+    pub(crate) async fn recheck(&mut self) -> Result<bool, IpcError> {
+        TriggerRecheck.send_recv(&mut self.stream).await
     }
 
-    pub(crate) fn shutdown(&mut self) -> Result<(), IpcError> {
-        Shutdown.send_recv(&mut self.stream)
+    pub(crate) async fn shutdown(&mut self) -> Result<(), IpcError> {
+        Shutdown.send_recv(&mut self.stream).await
     }
 
     /// Check if the daemon is running and reachable
-    pub(crate) fn connect_if_running(socket: &SocketAddr) -> Option<Self> {
-        match TcpStream::connect(socket) {
+    pub(crate) async fn connect_if_running(socket: &SocketAddr) -> Option<Self> {
+        match TcpStream::connect(socket).await {
             Ok(mut stream) => GetStatus
                 .send_recv(&mut stream)
+                .await
                 .map(|status| {
                     if status.running {
                         info!("Scheduler daemon is already running. Connecting to an already running daemon.");
@@ -119,10 +141,10 @@ impl SchedulerClient {
 
     /// Start daemon process if not running
     #[tracing::instrument(err)]
-    pub(crate) fn ensure_daemon_running_connect(
+    pub(crate) async fn ensure_daemon_running_connect(
         socket: &SocketAddr,
     ) -> std::result::Result<Self, ClientError> {
-        if let Some(client) = Self::connect_if_running(socket) {
+        if let Some(client) = Self::connect_if_running(socket).await {
             info!("Scheduler daemon is already running");
             return Ok(client);
         }
@@ -138,11 +160,11 @@ impl SchedulerClient {
                 let timeout = Duration::from_secs(5);
 
                 while start_time.elapsed().unwrap_or_default() < timeout {
-                    if let Some(client) = Self::connect_if_running(socket) {
+                    if let Some(client) = Self::connect_if_running(socket).await {
                         info!("Daemon started successfully");
                         return Ok(client);
                     }
-                    std::thread::sleep(Duration::from_millis(100));
+                    tokio::time::sleep(Duration::from_millis(100)).await;
                 }
 
                 warn!("Timeout waiting for daemon to start");
@@ -156,19 +178,27 @@ impl SchedulerClient {
                     error!(?err, "Failed to create new session: {}", err);
                 }
 
-                // Run daemon function
-                match SchedulerServer::new(&DAEMON_ADDRESS) {
-                    Ok(mut server) => {
-                        if let Err(err) = server.start() {
-                            error!(?err, "Error during daemon operation");
-                            std::process::exit(1);
+                // Exit any existing async context before creating new runtime
+                std::thread::spawn(|| {
+                    // Run daemon function - create a new tokio runtime for the child process
+                    let rt = tokio::runtime::Runtime::new().unwrap();
+                    rt.block_on(async {
+                        match SchedulerServer::new(&DAEMON_ADDRESS).await {
+                            Ok(mut server) => {
+                                if let Err(err) = server.start().await {
+                                    error!(?err, "Error during daemon operation");
+                                    std::process::exit(1);
+                                }
+                            }
+                            Err(err) => {
+                                error!(?err, "Failed to create daemon server");
+                                std::process::exit(1);
+                            }
                         }
-                    }
-                    Err(err) => {
-                        error!(?err, "Failed to create daemon server");
-                        std::process::exit(1);
-                    }
-                }
+                    });
+                })
+                .join()
+                .unwrap();
 
                 // Exit the child process (should only be reached when daemon is shutdown gracefully)
                 std::process::exit(0);

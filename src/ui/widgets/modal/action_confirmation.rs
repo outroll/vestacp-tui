@@ -1,4 +1,4 @@
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
@@ -58,10 +58,13 @@ impl ActionConfirmation {
             "Delete Property",
             move |state| {
                 state.properties.remove_selected();
-                if let Err(err) = Property::save_properties(state.properties.properties()) {
-                    error!(?err, "Error saving properties");
-                    return Err(Box::new(err));
-                }
+                // Spawn async save operation without blocking
+                let properties: Vec<_> = state.properties.properties().cloned().collect();
+                tokio::spawn(async move {
+                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                        error!(?err, "Error saving properties");
+                    }
+                });
                 Ok(ModalAction::Close)
             },
         )
@@ -85,11 +88,16 @@ impl ActionConfirmation {
                 if let Some(property) = state.properties.selected_mut()
                     && let Some(instance) =
                         property.instances.iter().find(|i| i.name == instance_name)
-                    && let Err(e) = instance.restore(&snapshot_name)
                 {
-                    return Err(Box::new(std::io::Error::other(format!(
-                        "Failed to start restore: {e}"
-                    ))));
+                    // Spawn async restore operation without blocking
+                    let instance = instance.clone();
+                    let snapshot_name = snapshot_name.clone();
+                    tokio::spawn(async move {
+                        match instance.restore(&snapshot_name).await {
+                            Ok(()) => println!("Restore operation started successfully"),
+                            Err(e) => eprintln!("Failed to start restore: {e}"),
+                        }
+                    });
                 }
                 Ok(ModalAction::Close)
             },
@@ -112,9 +120,15 @@ impl ActionConfirmation {
                 if let Some(property) = state.properties.selected_mut()
                     && let Some(instance) =
                         property.instances.iter().find(|i| i.name == instance_name)
-                    && let Err(e) = instance.snapshot()
                 {
-                    return Err(Box::new(e));
+                    // Spawn async snapshot operation without blocking
+                    let instance = instance.clone();
+                    tokio::spawn(async move {
+                        match instance.snapshot().await {
+                            Ok(_) => println!("Snapshot operation started successfully"),
+                            Err(e) => eprintln!("Failed to create snapshot: {e}"),
+                        }
+                    });
                 }
                 Ok(ModalAction::Close)
             },
@@ -130,12 +144,15 @@ impl ActionConfirmation {
             property_domain.clone(),
             "Create Snapshots",
             move |state| {
-                if let Some(property) = state.properties.selected_mut()
-                    && let Err(e) = property.snapshot_all_instances()
-                {
-                    return Err(Box::new(std::io::Error::other(format!(
-                        "Failed to start snapshots: {e:?}"
-                    ))));
+                if let Some(property) = state.properties.selected_mut() {
+                    // Spawn async snapshot operation without blocking
+                    let property = property.clone();
+                    tokio::spawn(async move {
+                        match property.snapshot_all_instances().await {
+                            Ok(()) => println!("Snapshot operations started successfully"),
+                            Err(e) => eprintln!("Failed to start snapshots: {e:?}"),
+                        }
+                    });
                 }
                 Ok(ModalAction::Close)
             },

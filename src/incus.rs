@@ -1,8 +1,8 @@
-use std::io::Write as _;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use chrono::Utc;
 use thiserror::Error;
+use tokio::process::Command;
 use tracing::{debug, error, trace};
 
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
@@ -118,7 +118,7 @@ pub(crate) fn clean_identifier(input_string: &str) -> String {
 /// # Ok::<(), vestacp_lite::incus::IncusError>(())
 /// ```
 #[tracing::instrument(skip(yaml_config), err)]
-pub(crate) fn launch_instance(
+pub(crate) async fn launch_instance(
     instance_image: &str,
     instance_name: &str,
     yaml_config: &str,
@@ -132,12 +132,13 @@ pub(crate) fn launch_instance(
     debug!(?command, "Spawning instance launch command");
 
     // Write config to stdin
-    if let Some(stdin) = command.stdin.take() {
-        let mut writer = std::io::BufWriter::new(stdin);
-        writer.write_all(yaml_config.as_bytes())?;
+    if let Some(mut stdin) = command.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        stdin.write_all(yaml_config.as_bytes()).await?;
+        stdin.shutdown().await?;
     }
 
-    let output = command.wait_with_output()?;
+    let output = command.wait_with_output().await?;
     if output.status.success() {
         debug!(%instance_name, "Instance launched successfully");
         Ok(())
@@ -159,7 +160,7 @@ impl Property {
     /// - Template variable replacement fails
     /// - Instance creation fails
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
-    pub fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
+    pub async fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
         for instance in &mut self.instances {
             let yaml_config = instance
                 .template
@@ -168,6 +169,7 @@ impl Property {
             debug!(%yaml_config, "Replaced variables");
 
             launch_instance(&instance.template.image, &instance.name, &yaml_config)
+                .await
                 .map_err(InstanceOperationError::Incus)?;
         }
         Ok(())
@@ -184,7 +186,7 @@ impl InstanceStatus {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument(err)]
-    pub fn get(
+    pub async fn get(
         instance_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<Self, InstanceOperationError> {
         let mut command = command();
@@ -195,6 +197,7 @@ impl InstanceStatus {
 
         let output = command
             .output()
+            .await
             .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
         trace!(?output);
 
@@ -223,7 +226,7 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument(err)]
-    pub(crate) fn list_snapshots(
+    pub(crate) async fn list_snapshots(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
     ) -> Result<Vec<InstanceSnapshot>, InstanceOperationError> {
         let mut command = command();
@@ -233,6 +236,7 @@ impl InstanceSnapshot {
 
         let output = command
             .output()
+            .await
             .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
         trace!(?output);
 
@@ -261,11 +265,11 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument(err)]
-    pub(crate) fn find_snapshot_by_name(
+    pub(crate) async fn find_snapshot_by_name(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_name: &str,
     ) -> Result<Option<InstanceSnapshot>, InstanceOperationError> {
-        let snapshots = Self::list_snapshots(instance_name)?;
+        let snapshots = Self::list_snapshots(instance_name).await?;
         Ok(snapshots.into_iter().find(|s| s.name == snapshot_name))
     }
 
@@ -282,7 +286,7 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The snapshot request cannot be serialized
     #[tracing::instrument(err)]
-    pub(crate) fn create_instant_snapshot_async(
+    pub(crate) async fn create_instant_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_request: &CreateSnapshotRequest,
     ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
@@ -301,6 +305,7 @@ impl InstanceSnapshot {
 
         let output = command
             .output()
+            .await
             .map_err(|err| InstanceOperationError::Incus(IncusError::CommandIO(err)))?;
 
         if !output.status.success() {
@@ -330,7 +335,7 @@ impl InstanceSnapshot {
     /// - The snapshot doesn't exist
     /// - Incus command execution fails
     #[tracing::instrument(err)]
-    pub(crate) fn restore_snapshot_async(
+    pub(crate) async fn restore_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<(), InstanceOperationError> {
@@ -351,6 +356,7 @@ impl InstanceSnapshot {
 
         let output = command
             .output()
+            .await
             .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
 
         if output.status.success() {
@@ -380,7 +386,7 @@ impl InstanceSchedule {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     #[tracing::instrument(err)]
-    pub(crate) fn run_scheduled_snapshot(&self) -> Result<(), InstanceOperationError> {
+    pub(crate) async fn run_scheduled_snapshot(&self) -> Result<(), InstanceOperationError> {
         let instance_name = &self.instance_name;
         let mut command = command();
         command.args([
@@ -398,6 +404,7 @@ impl InstanceSchedule {
 
         let output = command
             .output()
+            .await
             .map_err(|err| InstanceOperationError::Incus(IncusError::CommandIO(err)))?;
 
         if !output.status.success() {

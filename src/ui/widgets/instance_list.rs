@@ -1,17 +1,21 @@
+use std::collections::BTreeMap;
+
+use crossterm::event::{Event, KeyCode};
+use futures::future::join_all;
 use itertools::Itertools;
-use ratatui::crossterm::event::{Event, KeyCode};
 use ratatui::prelude::*;
-use ratatui::text::{Line, Span, ToLine as _, ToSpan as _};
+use ratatui::text::{Line, Span, ToSpan as _};
 use ratatui::widgets::{
     HighlightSpacing, List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap,
 };
+use tokio::join;
 use tracing::trace;
 
 use crate::models::snapshot::InstanceSnapshot;
 use crate::models::status::InstanceStatus;
 use crate::models::{Instance, Property};
+use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
-use crate::ui::state::Focus;
 
 #[derive(Debug, Default, Clone)]
 pub struct InstanceList {
@@ -20,6 +24,14 @@ pub struct InstanceList {
     // Clickable areas tracking
     pub panel_area: Rect,
     pub clickable_items: Vec<ClickableItem<String>>, // Store instance names
+    // Cache for instance statuses to avoid async calls in render
+    pub instance_status: BTreeMap<
+        String,
+        (
+            Result<InstanceStatus, String>,
+            Result<Vec<InstanceSnapshot>, String>,
+        ),
+    >,
 }
 
 impl InstanceList {
@@ -37,6 +49,7 @@ impl InstanceList {
             state: ListState::default(),
             panel_area: Rect::default(),
             clickable_items,
+            instance_status: BTreeMap::new(),
         }
     }
 
@@ -84,12 +97,13 @@ impl InstanceList {
     }
 
     /// Returns whether the selected container has snapshots available for restore
-    pub fn can_restore(&self) -> bool {
+    pub async fn can_restore(&self) -> bool {
         let Some(instance) = self.selected_instance() else {
             return false;
         };
 
         InstanceSnapshot::list_snapshots(&instance.name)
+            .await
             .map(|snapshots| !snapshots.is_empty())
             .unwrap_or(false)
     }
@@ -116,19 +130,38 @@ impl InstanceList {
         }
     }
 
+    pub async fn update(&mut self) {
+        let futures = self.clickable_items.iter().map(|item| async move {
+            join!(
+                InstanceStatus::get(&item.item),
+                InstanceSnapshot::list_snapshots(&item.item),
+            )
+        });
+        // Execute all futures concurrently
+        let results = join_all(futures).await;
+        tracing::info!(?results, "Fetched instance statuses");
+        // Update the status cache
+        for (item, (status, snapshot)) in self.clickable_items.iter().zip(results) {
+            let status = status.map_err(|e| e.to_string());
+            let snapshot = snapshot.map_err(|e| e.to_string());
+            self.instance_status
+                .insert(item.item.clone(), (status, snapshot));
+        }
+    }
+
     // Precision is not needed since we are only human-friendly values.
     #[allow(clippy::cast_precision_loss)]
     fn display_parts<'a>(
-        property: Option<&Property>,
+        &self,
         instance_name: &str,
-        info: InstanceStatus,
+        info: &'a InstanceStatus,
     ) -> impl Iterator<Item = Span<'a>> {
         let first_ipv4 = info
             .network
-            .into_iter()
-            .flat_map(|(_name, iface)| iface.addresses)
+            .iter()
+            .flat_map(|(_name, iface)| &iface.addresses)
             .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
-            .map(|addr| addr.address);
+            .map(|addr| &addr.address);
 
         let mut status = Span::raw(format!("[{}]", info.status));
         if info.status == "Running" {
@@ -162,15 +195,14 @@ impl InstanceList {
         };
 
         // Add snapshot and restore status indicators
-        let status_indicator = if property.is_some() {
-            if InstanceSnapshot::list_snapshots(instance_name).is_ok_and(|s| !s.is_empty()) {
-                " [BACKED UP]".to_span().green()
-            } else {
-                " [NO SNAPSHOT]".to_span().dim()
-            }
-        } else {
-            "".to_span()
-        };
+        let status_indicator = self.instance_status.get(instance_name).map_or_else(
+            || "".to_span(),
+            |(_status, snapshot)| match snapshot {
+                Err(e) => Span::raw(format!(" [Snapshot error: {e}]")).red(),
+                Ok(snapshots) if snapshots.is_empty() => " [NO SNAPSHOT]".to_span().dim(),
+                Ok(_) => " [BACKED UP]".to_span().green(),
+            },
+        );
 
         [status, ipv4, cpu, ram, disk, status_indicator].into_iter()
     }
@@ -204,44 +236,35 @@ impl Widget for &mut InstanceList {
         // Update clickable areas
         self.update_areas(area);
 
-        let Some(property) = &self.property else {
-            "Select a property to view instances."
-                .to_line()
+        let Some(_property) = &self.property else {
+            Line::from("Select a property to view its instances.")
                 .dim()
                 .render(area, buf);
             return;
         };
 
-        let result_to_list_item =
-            |(instance_name, result): (&String, Result<InstanceStatus, _>)| match result {
-                Err(e) => ListItem::new(Line::raw(format!("{instance_name}: {e}")).red()),
-                Ok(info) => {
-                    let line = Line::from_iter(Itertools::intersperse(
-                        std::iter::once(Span::raw(instance_name.to_string()).bold()).chain(
-                            InstanceList::display_parts(
-                                self.property.as_ref(),
-                                instance_name,
-                                info,
-                            ),
-                        ),
-                        " ".to_span(),
-                    ));
+        tracing::info!(?self.instance_status, "Rendering instance list");
 
-                    ListItem::new(line)
-                }
-            };
-
-        let statuses = property.get_instance_status();
-        let statuses_vec: Vec<_> = statuses.collect();
-
-        if statuses_vec.is_empty() {
+        if self.instance_status.is_empty() {
             Paragraph::new("No instances found on property.")
                 .dim()
                 .wrap(Wrap { trim: true })
                 .render(area, buf);
         } else {
-            let list_items: Vec<ListItem> =
-                statuses_vec.into_iter().map(result_to_list_item).collect();
+            let list_items =
+                self.instance_status
+                    .iter()
+                    .map(|(instance_name, (status, _snapshot))| {
+                        ListItem::new(match status {
+                            Err(e) => Line::raw(format!("{instance_name}: {e}")).red(),
+                            Ok(info) => Line::from_iter(Itertools::intersperse(
+                                std::iter::once(Span::raw(instance_name).bold()).chain(
+                                    InstanceList::display_parts(self, instance_name.as_str(), info),
+                                ),
+                                " ".to_span(),
+                            )),
+                        })
+                    });
 
             StatefulWidget::render(
                 List::new(list_items)

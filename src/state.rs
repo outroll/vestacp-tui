@@ -1,8 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, MouseEvent, MouseEventKind, poll};
 
+use crate::event_handler::{EventHandler, EventKind};
 use crate::models::Property;
 use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
@@ -60,31 +60,41 @@ impl State {
         }
     }
 
-    pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
-        let mut last_rerender = Instant::now();
-        let poll_interval = Duration::from_millis(1000);
+    pub(crate) async fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
+        let tick_rate = Duration::from_millis(100);
+
+        let mut event_handler = EventHandler::new(tick_rate);
+
         while !self.exit {
-            if poll(poll_interval)? {
-                let event = event::read()?;
-                // Exit early for spammy move events we don't care about
-                if matches!(
-                    event,
-                    Event::Mouse(MouseEvent {
-                        kind: MouseEventKind::Moved | MouseEventKind::Drag(..),
-                        ..
-                    })
-                ) && last_rerender.elapsed() < poll_interval
-                {
-                    continue;
+            let event = event_handler.next().await?;
+
+            match event {
+                EventKind::Interaction(event) => {
+                    self.handle_event(&event);
                 }
-                last_rerender = Instant::now();
-                self.handle_events(&event);
+                EventKind::Tick => {}
+                EventKind::Error(err) => {
+                    self.error_message = Some(ErrorMessage(Box::new(std::io::Error::other(err))));
+                    self.exit = true;
+                }
             }
+
+            self.update().await;
+            // Redraw the UI
             terminal.draw(|frame| {
                 self.draw(frame);
             })?;
         }
 
         Ok(())
+    }
+
+    /// Update the application state.
+    async fn update(&mut self) {
+        if self.instances.property.as_ref() != self.properties.selected() {
+            self.instances = InstanceList::new(self.properties.selected().cloned());
+        }
+        // Update the instance status cache
+        self.instances.update().await;
     }
 }
