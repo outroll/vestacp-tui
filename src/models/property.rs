@@ -70,7 +70,8 @@ mod serde_template_by_name {
     {
         let template_name = String::deserialize(de)?;
         TEMPLATES
-            .get(&template_name)
+            .get()
+            .and_then(|templates| templates.get(&template_name))
             .ok_or_else(|| {
                 error!(%template_name, "Error deserializing property: Template not found.");
                 D::Error::custom(format!("Template '{template_name}' not found"))

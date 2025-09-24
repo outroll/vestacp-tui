@@ -4,7 +4,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tracing::{debug, error, trace, warn};
+use tokio::sync::OnceCell;
+use tracing::{debug, error, info, trace, warn};
 
 use crate::models::PersistencyError;
 
@@ -16,24 +17,11 @@ static NAMED_VARS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 
 /// A static collection of templates loaded from a remote source.
 ///
-/// Templates are loaded once at startup and cached in memory. If loading fails,
-/// an empty collection is used and a warning is logged.
+/// Templates are loaded once at startup and cached in memory. Use `Template::initialize_templates()`
+/// during application startup to load the templates asynchronously.
 ///
 /// This static is used for Serde deserialization of Template references in Property objects.
-pub(crate) static TEMPLATES: LazyLock<HashMap<String, Arc<RwLock<Template>>>> =
-    LazyLock::new(|| {
-        let templates = Template::load_templates();
-
-        if let Err(ref err) = templates {
-            warn!(?err, "Failed to load templates, using empty collection.");
-        }
-
-        templates
-            .unwrap_or_default()
-            .into_iter()
-            .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
-            .collect()
-    });
+pub(crate) static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> = OnceCell::const_new();
 
 /// A template defines a deployable service configuration.
 ///
@@ -80,6 +68,38 @@ impl Ord for Template {
 }
 
 impl Template {
+    /// Initialize templates during application startup.
+    ///
+    /// This method loads templates from the remote source and initializes the global
+    /// TEMPLATES static. It should be called once during application startup.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the HTTP request fails or the JSON cannot be parsed.
+    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]  
+    pub async fn initialize_templates() -> Result<(), PersistencyError> {
+        let templates = Self::load_templates().await?;
+        let template_map: HashMap<String, Arc<RwLock<Template>>> = templates
+            .into_iter()
+            .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
+            .collect();
+        
+        // Set will return an error if already initialized, which we'll ignore
+        if TEMPLATES.set(template_map).is_err() {
+            warn!("Templates were already initialized - ignoring this call");
+        }
+        
+        info!("Templates initialized successfully");
+        Ok(())
+    }
+
+    /// Get access to the initialized templates.
+    ///
+    /// Returns None if templates have not been initialized yet via `initialize_templates()`.
+    pub fn get_templates() -> Option<&'static HashMap<String, Arc<RwLock<Template>>>> {
+        TEMPLATES.get()
+    }
+
     /// Loads templates from the `VestaCP` templates index.
     ///
     /// By default, templates are loaded from the `VestaCP` templates index. This can be
@@ -89,7 +109,7 @@ impl Template {
     ///
     /// Returns a `PersistencyError` if the HTTP request fails or the JSON cannot be parsed.
     #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
-    pub fn load_templates() -> Result<Vec<Self>, PersistencyError> {
+    pub async fn load_templates() -> Result<Vec<Self>, PersistencyError> {
         const DEFAULT_URL: &str = "https://get.vestacp.com/templates/index.json";
         const ENV_NAME: &str = "VESTA_TEMPLATES_URL";
         let env = std::env::var(ENV_NAME);
@@ -97,7 +117,7 @@ impl Template {
             warn!(%ENV_NAME, "Environment variable not set, using default URL.");
             DEFAULT_URL.to_string()
         });
-        let templates: serde_json::Value = reqwest::blocking::get(url)?.json()?;
+        let templates: serde_json::Value = reqwest::get(url).await?.json().await?;
         trace!(?templates);
 
         let templates: Vec<Self> = serde_json::from_value(templates)?;
@@ -146,11 +166,11 @@ impl InstanceTemplate {
     /// Returns an `InstanceTemplateError` if downloading fails, regex compilation fails,
     /// or variable replacement encounters errors.
     #[tracing::instrument(level = tracing::Level::DEBUG, err, skip(self))]
-    pub fn get_ready_template(
+    pub async fn get_ready_template(
         &mut self,
         template_vars: &HashMap<String, String>,
     ) -> Result<String, InstanceTemplateError> {
-        let yaml = self.get_set_yaml()?;
+        let yaml = self.get_set_yaml().await?;
         InstanceTemplate::replace_vars(yaml, template_vars)
             .map_err(InstanceTemplateError::VariableReplacement)
     }
@@ -161,8 +181,20 @@ impl InstanceTemplate {
     /// names and their default values. Variables use the syntax `{{var_name| default('value')}}`.
     ///
     /// This method also caches the downloaded template for future use.
-    pub fn get_vars(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
-        Ok(Self::find_vars(self.get_set_yaml()?))
+    pub async fn get_vars(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
+        Ok(Self::find_vars(self.get_set_yaml().await?))
+    }
+
+    /// Retrieves the variables defined in the template file (blocking version).
+    ///
+    /// This is a blocking version of `get_vars()` for use in synchronous contexts
+    /// like UI event handlers. Prefer the async version when possible.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceTemplateError` if downloading fails.
+    pub fn get_vars_blocking(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
+        Ok(Self::find_vars(self.get_set_yaml_blocking()?))
     }
 
     /// Downloads and caches the YAML template content.
@@ -173,7 +205,36 @@ impl InstanceTemplate {
     /// # Errors
     ///
     /// Returns a `reqwest::Error` if the HTTP request fails.
-    fn get_set_yaml(&mut self) -> Result<&str, reqwest::Error> {
+    async fn get_set_yaml(&mut self) -> Result<&str, reqwest::Error> {
+        if self.downloaded_template.is_none() {
+            self.downloaded_template = Some({
+                let this = &self;
+                debug!("Downloading yaml config");
+                // We could just get the bytes, as that is all that is needed to pass to standard input
+                // But getting text makes this way more debuggable
+                let yaml_config = reqwest::get(&this.url).await?.text().await?;
+                trace!(%this.name, %yaml_config, "Downloaded config from template");
+                yaml_config
+            });
+        }
+        Ok(self
+            .downloaded_template
+            .as_ref()
+            .expect("We just set it above"))
+    }
+
+    /// Downloads and caches the YAML template content (blocking version).
+    ///
+    /// If the template has already been downloaded, returns the cached version.
+    /// Otherwise, downloads it from the URL and caches it for future use.
+    ///
+    /// This is a blocking version for use in synchronous contexts like UI event handlers.
+    /// Prefer the async version when possible.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `reqwest::Error` if the HTTP request fails.
+    fn get_set_yaml_blocking(&mut self) -> Result<&str, reqwest::Error> {
         if self.downloaded_template.is_none() {
             self.downloaded_template = Some({
                 let this = &self;
@@ -182,8 +243,8 @@ impl InstanceTemplate {
                 // But getting text makes this way more debuggable
                 let yaml_config = reqwest::blocking::get(&this.url)?.text()?;
                 trace!(%this.name, %yaml_config, "Downloaded config from template");
-                Ok(yaml_config)
-            }?);
+                yaml_config
+            });
         }
         Ok(self
             .downloaded_template
@@ -340,5 +401,57 @@ mod tests {
         // memory is not provided, should use default
         let replaced = InstanceTemplate::replace_vars(template_content, &variable_values).unwrap();
         assert_eq!(replaced, "This is a 4 and 4GB test.");
+    }
+
+    #[tokio::test]
+    async fn test_async_template_initialization() {
+        // This test verifies that our async template loading works correctly
+        let result = Template::initialize_templates().await;
+        
+        // Should either succeed or fail gracefully (network might not be available in CI)
+        match result {
+            Ok(()) => {
+                // Templates should be available now
+                let templates = Template::get_templates();
+                assert!(templates.is_some(), "Templates should be available after successful initialization");
+                
+                if let Some(template_map) = templates {
+                    println!("Successfully loaded {} templates", template_map.len());
+                }
+            }
+            Err(e) => {
+                // Network error is acceptable in test environment
+                println!("Template loading failed (network might be unavailable): {}", e);
+                
+                // Templates should still be None since initialization failed
+                let templates = Template::get_templates();
+                assert!(templates.is_none(), "Templates should be None when initialization fails");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_multiple_initialization_calls() {
+        // This test verifies that multiple calls to initialize don't cause issues
+        // First initialization
+        let result1 = Template::initialize_templates().await;
+        
+        // Second initialization should not panic and should warn about being already initialized
+        let result2 = Template::initialize_templates().await;
+        
+        // Both should have the same result (either both succeed or both fail due to network)
+        match (result1, result2) {
+            (Ok(()), Ok(())) => {
+                // Both succeeded - templates should be available
+                assert!(Template::get_templates().is_some());
+            }
+            (Err(_), Err(_)) => {
+                // Both failed due to network - templates should be None
+                assert!(Template::get_templates().is_none());
+            }
+            _ => {
+                panic!("Inconsistent initialization results");
+            }
+        }
     }
 }

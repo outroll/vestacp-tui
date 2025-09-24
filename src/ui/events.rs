@@ -1,9 +1,11 @@
+use std::sync::{Arc, RwLock};
+
 use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
 use tracing::warn;
 
-use crate::models::TEMPLATES;
+use crate::models::{Template, TEMPLATES};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
@@ -163,15 +165,18 @@ impl State {
     }
 
     fn handle_add_property(&mut self) {
-        self.focus = Focus::Modal(Box::new(CreateProperty::new(
-            // Iters and Arcs are cheap clone. Use the key only to
-            // sort without accessing Arcs and locking the RwLock
-            TEMPLATES
-                .iter()
-                .sorted_by(|(a, _), (b, _)| a.cmp(b))
-                .map(|(_, val)| val)
-                .cloned(),
-        )));
+        let templates: Vec<Arc<RwLock<Template>>> = TEMPLATES
+            .get()
+            .map(|templates| {
+                templates
+                    .iter()
+                    .sorted_by(|(a, _), (b, _)| a.cmp(b))
+                    .map(|(_, val)| val.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        
+        self.focus = Focus::Modal(Box::new(CreateProperty::new(templates)));
     }
 
     fn handle_delete_property(&mut self) {

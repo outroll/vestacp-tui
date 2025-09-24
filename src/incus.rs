@@ -165,6 +165,7 @@ impl Property {
             let yaml_config = instance
                 .template
                 .get_ready_template(&instance.variables)
+                .await
                 .map_err(InstanceOperationError::InstanceTemplate)?;
             debug!(%yaml_config, "Replaced variables");
 

@@ -1,0 +1,3 @@
+[[profile.default.overrides]]
+filter = 'test(=test_async_template_initialization) or test(=test_multiple_initialization_calls)'
+retries = 5

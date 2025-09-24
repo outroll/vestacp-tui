@@ -77,22 +77,15 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
-
-    // Force template loading before entering async context to avoid runtime nesting issues
-    // TODO fix this hack
-    {
-        use crate::models::TEMPLATES;
-        let _ = &*TEMPLATES; // Force lazy initialization
+    
+    // Initialize templates
+    if let Err(err) = crate::models::Template::initialize_templates().await {
+        warn!(?err, "Failed to initialize templates, continuing with empty collection");
     }
 
-    // Create async runtime and run main logic
-    let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async_main())
-}
-
-async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     // Check for daemon flag
     let args: Vec<String> = std::env::args().collect();
     debug!(?args);
