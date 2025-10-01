@@ -20,8 +20,6 @@ impl<'a> Deployments<'a> {
 }
 
 impl Widget for &mut Deployments<'_> {
-    // Precision loss occurs when converting from u64 to f64 due to f64's mantissa only being 52 wide.
-    // This is acceptable since we are only showing rough estimates, and precision is not paramount.
     #[allow(clippy::cast_precision_loss)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
@@ -29,19 +27,20 @@ impl Widget for &mut Deployments<'_> {
     {
         let table = Table::new(
             self.deployments.iter().map(|d| {
-                let commit_hash =
-                    if let Ok(hash) = d.commit_hash[..8].try_into().map(u64::from_ne_bytes) {
-                        Span::raw(format!("{hash:x}"))
-                    } else {
-                        "No digest".to_span().dim()
-                    };
+                let commit_hash = if d.commit_hash.len() >= 8 {
+                    let mut hash_bytes = [0u8; 8];
+                    hash_bytes.copy_from_slice(&d.commit_hash[..8]);
+                    Span::raw(format!("{:x}", u64::from_ne_bytes(hash_bytes)))
+                } else {
+                    "No digest".to_span().dim()
+                };
 
                 Row::new([
                     Line::from_iter(["Commit ".to_span(), commit_hash]),
                     Line::from_iter(["Timestamp ".to_span(), d.timestamp.to_span()]),
                     Line::from_iter([
                         "Size ".to_span(),
-                        Span::raw(format!("{:>5.2}MB", d.size_bytes as f64 / 1024.0)),
+                        Span::raw(format!("{:>5.2}MB", d.size_bytes as f64 / 1024.0 / 1024.0)),
                     ]),
                 ])
             }),

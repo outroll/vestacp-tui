@@ -35,7 +35,7 @@ pub(crate) fn command_to_vec<T: CommandLike>(cmd: &T) -> Vec<String> {
 /// Trait for command-like types that can provide program and args info
 pub(crate) trait CommandLike {
     fn get_program(&self) -> &std::ffi::OsStr;
-    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr>;
+    fn get_args(&self) -> Box<dyn Iterator<Item = &std::ffi::OsStr> + '_>;
 }
 
 impl CommandLike for std::process::Command {
@@ -43,8 +43,8 @@ impl CommandLike for std::process::Command {
         self.get_program()
     }
 
-    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
-        self.get_args()
+    fn get_args(&self) -> Box<dyn Iterator<Item = &std::ffi::OsStr> + '_> {
+        Box::new(self.get_args())
     }
 }
 
@@ -53,8 +53,8 @@ impl CommandLike for tokio::process::Command {
         self.as_std().get_program()
     }
 
-    fn get_args(&self) -> impl Iterator<Item = &std::ffi::OsStr> {
-        self.as_std().get_args()
+    fn get_args(&self) -> Box<dyn Iterator<Item = &std::ffi::OsStr> + '_> {
+        Box::new(self.as_std().get_args())
     }
 }
 
@@ -155,6 +155,10 @@ where
     /// Returns the previous item without moving the cursor, or None if at the beginning.
     #[must_use]
     pub fn peek_previous(&self) -> Option<&T> {
-        self.items.get(self.current_position.wrapping_sub(1))
+        if self.current_position == 0 {
+            None
+        } else {
+            self.items.get(self.current_position - 1)
+        }
     }
 }
