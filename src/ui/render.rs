@@ -7,14 +7,15 @@ use crate::ui::widgets::modal::{Modal as _, SmallScreen};
 use crate::ui::widgets::{Menu, PropertyDetails};
 
 impl State {
-    pub(crate) fn draw(&mut self, f: &mut Frame) {
+    pub(crate) fn draw(&mut self, f: &mut Frame<'_>) {
         render_main_layout(f, self);
 
-        if let Focus::Modal(modal) = &mut self.focus {
+        if let Focus::Modal(mut modal) = std::mem::take(&mut self.focus) {
             modal.render_modal(f);
+            self.focus = Focus::Modal(modal);
         }
 
-        if let Some(modal) = &mut self.error_message {
+        if let Some(modal) = self.error_message.as_mut() {
             modal.render_modal(f);
         }
 
@@ -73,6 +74,8 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     ])
     .areas(area);
 
+    // Set spinner state before rendering
+    state.logo.spinning = state.is_background_activity();
     f.render_widget(&mut state.logo, logo_area);
     f.render_widget(&menu, menu_area);
 }
@@ -130,7 +133,7 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     f.render_widget(&mut state.instances, instances_area);
 }
 
-fn render_footer(f: &mut Frame, state: &State, area: Rect) {
+fn render_footer(f: &mut Frame, _state: &State, area: Rect) {
     let guide = Menu {
         title: "Guide",
         content: &[

@@ -4,7 +4,7 @@ pub(crate) mod snapshot;
 pub(crate) mod status;
 
 mod template;
-pub(crate) use template::{InstanceTemplateError, TEMPLATES, Template};
+pub(crate) use template::{InstanceTemplateError, Template};
 mod property;
 pub(crate) use property::Property;
 mod instance;
@@ -28,6 +28,10 @@ pub enum PersistencyError {
     /// HTTP request error when downloading templates
     #[error(transparent)]
     Reqwest(#[from] reqwest::Error),
+    #[error("Error fetching template: {0}")]
+    TemplateFetch(String),
+    #[error(transparent)]
+    InstanceTemplate(#[from] InstanceTemplateError),
 }
 
 /// Information about a deployment/release.

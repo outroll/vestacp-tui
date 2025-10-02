@@ -80,11 +80,6 @@ fn init_logging() -> std::io::Result<()> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
-    
-    // Initialize templates
-    if let Err(err) = crate::models::Template::initialize_templates().await {
-        warn!(?err, "Failed to initialize templates, continuing with empty collection");
-    }
 
     // Check for daemon flag
     let args: Vec<String> = std::env::args().collect();

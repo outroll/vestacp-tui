@@ -142,7 +142,7 @@ impl CreateProperty {
         let mut property_vars = HashMap::new();
         let mut instances = vec![];
         for instance in &mut template_read.instances {
-            let instance_vars = instance.get_vars_blocking()?;
+            let instance_vars = instance.get_vars()?;
             property_vars.insert(instance.name.as_str(), instance_vars);
             instances.push(Instance::new(
                 &instance.name,

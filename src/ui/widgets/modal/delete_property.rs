@@ -80,9 +80,10 @@ impl Widget for &mut DeleteProperty {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait::async_trait]
 impl Modal for DeleteProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
@@ -113,7 +114,7 @@ impl Modal for DeleteProperty {
         })
     }
 
-    fn render_modal(&mut self, f: &mut Frame) {
+    async fn render_modal(&mut self, f: &mut Frame) {
         let area = modal_block(
             self.popup_area(f.area()),
             Block::bordered().title("Delete Property"),

@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
@@ -31,6 +34,7 @@ pub(crate) use snapshot_selection::SnapshotSelection;
 
 mod scheduler;
 pub(crate) use scheduler::SchedulerModal;
+use tokio::task::JoinHandle;
 
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
@@ -52,6 +56,43 @@ pub(crate) enum ModalAction {
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
     pub scheduler_client: &'a mut SchedulerClient,
+    pub background_activity_count: Arc<AtomicUsize>,
+}
+
+/// RAII guard that automatically decrements the background activity counter when dropped.
+/// This ensures that background activities are properly tracked even if the task panics
+/// or is cancelled.
+struct ActivityGuard(Arc<AtomicUsize>);
+
+impl ActivityGuard {
+    /// Create a new `ActivityGuard` and increment the counter
+    #[must_use = "The returned ActivityGuard must be kept until the activity is done"]
+    pub(crate) fn new(counter: Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Self(counter)
+    }
+}
+
+impl Drop for ActivityGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl ModalStateAccess<'_> {
+    /// Spawn a task that is automatically tracked in the background activity counter.
+    /// Returns a `JoinHandle` that can be used to await or cancel the task.
+    pub(crate) fn spawn_guarded_task<F, T>(&self, future: F) -> JoinHandle<T>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let counter = self.background_activity_count.clone();
+        tokio::spawn(async move {
+            let _guard = ActivityGuard::new(counter);
+            future.await
+        })
+    }
 }
 
 /// A special kind of widget that can be rendered on top of the main UI. It,

@@ -3,14 +3,13 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
-use tracing::warn;
 
-use crate::models::{Template, TEMPLATES};
+use crate::models::{PersistencyError, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
     ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, SchedulerModal, SmallScreen, SnapshotSelection,
+    ModalAction, SchedulerModal, SmallScreen, SnapshotSelection,
 };
 
 impl State {
@@ -19,72 +18,80 @@ impl State {
     /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
     /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) fn handle_event(&mut self, event: &Event) {
+    pub(crate) async fn handle_event(&mut self, event: &Event) {
         if self.small_screen {
             SmallScreen::handle_event(event);
             return;
         }
 
-        {
-            let mut modal_state = ModalStateAccess {
-                properties: &mut self.properties,
-                scheduler_client: &mut self.scheduler_client,
-            };
-
-            // An error message is basically the same as any other modal, but with higher priority.
-            if let Some(modal) = &mut self.error_message {
-                let action = match modal.handle_event(event, &mut modal_state) {
-                    Ok(action) => action,
-                    Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
-                        return;
-                    }
-                };
-                match action {
-                    ModalAction::None => {}
-                    ModalAction::Close => self.error_message = None,
-                    ModalAction::TransitionTo(new_focus) => {
-                        self.focus = new_focus;
-                    }
-                }
-                // A modal is open, so any other event is ignored.
-                return;
-            }
-
-            match &mut self.focus {
-                Focus::Modal(modal) => {
-                    let action = match modal.handle_event(event, &mut modal_state) {
-                        Ok(action) => action,
-                        Err(err) => {
-                            self.error_message = Some(ErrorMessage(err));
-                            return;
-                        }
-                    };
-                    match action {
-                        ModalAction::None => {}
-                        ModalAction::Close => {
-                            self.focus = Focus::default();
-                        }
-                        ModalAction::TransitionTo(new_focus) => {
-                            self.focus = new_focus;
-                        }
-                    }
+        // An error message is basically the same as any other modal, but with higher priority.
+        if let Some(mut modal) = self.error_message.take() {
+            let mut modal_state = self.make_state_access();
+            let action = match modal.handle_event(event, &mut modal_state) {
+                Ok(action) => action,
+                Err(err) => {
+                    self.error_message = Some(ErrorMessage(err));
                     return;
                 }
-                Focus::Properties => {
-                    self.properties.handle_event(event);
+            };
+
+            match action {
+                ModalAction::None => {
+                    self.error_message = Some(modal);
                 }
-                Focus::Instances => {
-                    self.instances.handle_event(event);
+                ModalAction::Close => {
+                    // Modal is dropped, error_message remains None
+                }
+                ModalAction::TransitionTo(new_focus) => {
+                    self.focus = new_focus;
+                    // Modal is dropped, error_message remains None
                 }
             }
+            // A modal is open, so any other event is ignored.
+            return;
+        }
+
+        if let Focus::Modal(mut modal) = std::mem::take(&mut self.focus) {
+            let mut modal_state = self.make_state_access();
+            let action = match modal.handle_event(event, &mut modal_state) {
+                Ok(action) => action,
+                Err(err) => {
+                    self.focus = Focus::Modal(modal);
+                    self.error_message = Some(ErrorMessage(err));
+                    return;
+                }
+            };
+            match action {
+                ModalAction::None => {
+                    self.focus = Focus::Modal(modal);
+                }
+                ModalAction::Close => {
+                    // Focus is already default, modal is dropped
+                }
+                ModalAction::TransitionTo(new_focus) => {
+                    self.focus = new_focus;
+                    // modal is dropped
+                }
+            }
+            // A modal is open, so any other event is ignored.
+            return;
+        }
+
+        match &mut self.focus {
+            Focus::Properties => {
+                self.properties.handle_event(event);
+            }
+            Focus::Instances => {
+                self.instances.handle_event(event);
+            }
+            Focus::Modal(_) => unreachable!("Modal handled above"),
         }
         // Handle mouse events for clickable UI
         if let Event::Mouse(mouse) = event {
             self.handle_mouse_event(*mouse);
         }
 
-        self.handle_global_events(event);
+        self.handle_global_events(event).await;
     }
 
     fn handle_mouse_event(&mut self, mouse: MouseEvent) {
@@ -102,7 +109,7 @@ impl State {
         }
     }
 
-    fn handle_global_events(&mut self, event: &Event) {
+    async fn handle_global_events(&mut self, event: &Event) {
         let Event::Key(key) = event else { return };
 
         match key.code {
@@ -116,7 +123,7 @@ impl State {
                 self.handle_enter_key();
             }
             KeyCode::Char('a') => {
-                self.handle_add_property();
+                self.handle_add_property().await;
             }
             KeyCode::Char('d') => {
                 self.handle_delete_property();
@@ -164,19 +171,16 @@ impl State {
         }
     }
 
-    fn handle_add_property(&mut self) {
-        let templates: Vec<Arc<RwLock<Template>>> = TEMPLATES
-            .get()
-            .map(|templates| {
-                templates
-                    .iter()
-                    .sorted_by(|(a, _), (b, _)| a.cmp(b))
-                    .map(|(_, val)| val.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        
+    async fn handle_add_property(&mut self) -> Result<(), PersistencyError> {
+        let templates: Vec<Arc<RwLock<Template>>> = Template::get_or_init()
+            .await?
+            .iter()
+            .sorted_by(|(a, _), (b, _)| a.cmp(b))
+            .map(|(_, val)| val.clone())
+            .collect();
+
         self.focus = Focus::Modal(Box::new(CreateProperty::new(templates)));
+        Ok(())
     }
 
     fn handle_delete_property(&mut self) {

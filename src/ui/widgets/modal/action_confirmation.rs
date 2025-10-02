@@ -220,7 +220,6 @@ impl Widget for &mut ActionConfirmation {
 
 #[allow(clippy::cast_possible_truncation)]
 impl Modal for ActionConfirmation {
-    #[tracing::instrument(level = tracing::Level::TRACE)]
     fn handle_event(
         &mut self,
         event: &Event,

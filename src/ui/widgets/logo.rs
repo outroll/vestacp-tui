@@ -5,7 +5,11 @@ use ratatui::{
 
 #[derive(Debug, Default)]
 pub struct Logo {
-    status: u8,
+    /// Frame for the spinner (activity indicator)
+    frame: u8,
+    /// Frame for the update indicator (ticks every render)
+    update_frame: u8,
+    pub spinning: bool,
 }
 
 impl Widget for &mut Logo {
@@ -14,27 +18,26 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        let update_indicator = match self.status {
-            0 => '⠈',
-            1 => '⠐',
-            2 => '⠠',
-            3 => '⢀',
-            4 => '⡀',
-            5 => '⠄',
-            6 => '⠂',
-            7 => '⠁',
+        // Spinner frames: - \ | /
+        const SPINNER_FRAMES: [char; 4] = ['-', '\\', '|', '/'];
+        // Update indicator frames (tick every render)
+        const UPDATE_FRAMES: [char; 8] = ['⠈', '⠐', '⠠', '⢀', '⡀', '⠄', '⠂', '⠁'];
 
-            _ => unreachable!(),
-        };
-        self.status = (self.status + 1) % 8;
-        Paragraph::new(
-            Span::raw(format!("VestaCP Debug{update_indicator}"))
-                .bold()
-                .magenta(),
-        )
-        .centered()
-        .block(Block::bordered())
-        .render(area, buf);
+        // Always tick update indicator
+        let update_indicator = UPDATE_FRAMES[self.update_frame as usize % UPDATE_FRAMES.len()];
+        self.update_frame = (self.update_frame + 1) % (UPDATE_FRAMES.len() as u8);
+
+        // Only animate spinner if spinning is true, but always advance spinner frame
+        let spinner = SPINNER_FRAMES[self.frame as usize % SPINNER_FRAMES.len()];
+        if self.spinning {
+            self.frame = (self.frame + 1) % (SPINNER_FRAMES.len() as u8);
+        }
+
+        let text = format!("{spinner}{update_indicator}VestaCP Debug");
+        Paragraph::new(Span::raw(text).bold().magenta())
+            .centered()
+            .block(Block::bordered())
+            .render(area, buf);
     }
 
     #[cfg(not(debug_assertions))]
@@ -42,7 +45,15 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        Paragraph::new(Span::raw(format!("VestaCP Lite")).bold().magenta())
+        const SPINNER_FRAMES: [char; 4] = ['-', '\\', '|', '/'];
+
+        let spinner = SPINNER_FRAMES[self.frame as usize % SPINNER_FRAMES.len()];
+        if self.spinning {
+            self.frame = (self.frame + 1) % (SPINNER_FRAMES.len() as u8);
+        }
+
+        let text = format!("{}VestaCP Lite", spinner);
+        Paragraph::new(Span::raw(text).bold().magenta())
             .centered()
             .block(Block::bordered())
             .render(area, buf);

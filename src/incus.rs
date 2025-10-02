@@ -162,11 +162,7 @@ impl Property {
     #[tracing::instrument(skip(self), level = tracing::Level::DEBUG, err)]
     pub async fn create_instances(&mut self) -> Result<(), InstanceOperationError> {
         for instance in &mut self.instances {
-            let yaml_config = instance
-                .template
-                .get_ready_template(&instance.variables)
-                .await
-                .map_err(InstanceOperationError::InstanceTemplate)?;
+            let yaml_config = instance.template.get_ready_template(&instance.variables)?;
             debug!(%yaml_config, "Replaced variables");
 
             launch_instance(&instance.template.image, &instance.name, &yaml_config)

@@ -69,7 +69,7 @@ impl Modal for Help {
     fn handle_event(
         &mut self,
         event: &Event,
-        state: &mut ModalStateAccess,
+        _state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         Ok(match event {
             Event::Key(KeyEvent {

@@ -49,8 +49,6 @@ mod serde_template_by_name {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use tracing::error;
 
-    use crate::models::TEMPLATES;
-
     use super::Template;
 
     pub(super) fn serialize<S>(template: &Arc<RwLock<Template>>, ser: S) -> Result<S::Ok, S::Error>
@@ -69,12 +67,12 @@ mod serde_template_by_name {
         D: Deserializer<'de>,
     {
         let template_name = String::deserialize(de)?;
-        TEMPLATES
-            .get()
-            .and_then(|templates| templates.get(&template_name))
+        Template::get_initialized()
+            .ok_or(D::Error::custom("Templates not initialized"))?
+            .get(&template_name)
             .ok_or_else(|| {
                 error!(%template_name, "Error deserializing property: Template not found.");
-                D::Error::custom(format!("Template '{template_name}' not found"))
+                D::Error::custom(format!("template '{template_name}' not found"))
             })
             .cloned()
     }
@@ -112,6 +110,8 @@ impl Property {
     /// contain the expected structure.
     pub async fn load_from_file() -> Result<Vec<Self>, PersistencyError> {
         let file_content = tokio::fs::read_to_string(Self::SAVE_PATH).await?;
+        // Ensure Templates have been fetched. It will be used by serde
+        let _ = Template::get_or_init().await?;
         let mut json: serde_json::Value = serde_json::from_str(&file_content)?;
         let Some(props) = json.get_mut("properties") else {
             return Err(PersistencyError::Format(

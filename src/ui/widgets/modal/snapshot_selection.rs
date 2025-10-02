@@ -41,10 +41,10 @@ impl SnapshotSelection {
     }
 
     /// Load snapshots for the instance
-    pub fn load_snapshots(&mut self) {
-        // Spawn async loading without blocking
+    pub fn load_snapshots(&mut self, modal_state: &mut ModalStateAccess) {
         let instance_name = self.instance.name.clone();
-        tokio::spawn(async move {
+        let activity_counter = modal_state.background_activity_count.clone();
+        let handle = modal_state.spawn_guarded_task(async move {
             match InstanceSnapshot::list_snapshots(&instance_name).await {
                 Ok(snapshots) => {
                     println!("Loaded {} snapshots for {}", snapshots.len(), instance_name);
@@ -232,7 +232,7 @@ impl Modal for SnapshotSelection {
     fn handle_event(
         &mut self,
         event: &Event,
-        state: &mut ModalStateAccess,
+        _state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error>> {
         // If still loading, only allow escape
         if self.loading {
@@ -293,11 +293,6 @@ impl Modal for SnapshotSelection {
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
-        // Load snapshots on first render
-        if self.loading && self.error.is_none() {
-            self.load_snapshots();
-        }
-
         let area = modal_block(
             self.popup_area(f.area()),
             Block::bordered().title("Restore from Snapshot"),

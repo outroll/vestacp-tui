@@ -5,8 +5,10 @@ use ratatui::DefaultTerminal;
 use crate::event_handler::{EventHandler, EventKind};
 use crate::models::Property;
 use crate::scheduler::SchedulerClient;
-use crate::ui::widgets::modal::{ErrorMessage, Modal};
+use crate::ui::widgets::modal::{ErrorMessage, Modal, ModalStateAccess};
 use crate::ui::widgets::{InstanceList, Logo, PropertyList};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
@@ -38,6 +40,9 @@ pub(crate) struct State {
     /// It has state to indicate internal status to the user
     pub logo: Logo,
 
+    /// Tracks the number of background activities (for spinner)
+    pub background_activity_count: Arc<AtomicUsize>,
+
     /// Client to communicate with the scheduler daemon
     pub scheduler_client: SchedulerClient,
 }
@@ -57,6 +62,7 @@ impl State {
             small_screen: false,
             logo: Logo::default(),
             exit: false,
+            background_activity_count: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -70,7 +76,7 @@ impl State {
 
             match event {
                 EventKind::Interaction(event) => {
-                    self.handle_event(&event);
+                    self.handle_event(&event).await;
                 }
                 EventKind::Tick => {}
                 EventKind::Error(err) => {
@@ -96,5 +102,18 @@ impl State {
         }
         // Update the instance status cache
         self.instances.update().await;
+    }
+
+    /// Check if any background activity is ongoing
+    pub(crate) fn is_background_activity(&self) -> bool {
+        self.background_activity_count.load(Ordering::SeqCst) > 0
+    }
+
+    pub(crate) fn make_state_access(&mut self) -> ModalStateAccess {
+        ModalStateAccess {
+            properties: &mut self.properties,
+            scheduler_client: &mut self.scheduler_client,
+            background_activity_count: self.background_activity_count.clone(),
+        }
     }
 }

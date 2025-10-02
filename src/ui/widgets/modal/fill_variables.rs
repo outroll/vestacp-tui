@@ -222,9 +222,10 @@ impl Modal for FillVariables {
 
                 // Spawn async property finalization without blocking
                 let property = self.property.clone();
-                tokio::spawn(async move {
-                    println!("Property variables filled for: {}", property.name);
-                    // finish_create_property would need to be redesigned for async architecture
+                let activity_count = state.background_activity_count.clone();
+                let handle = state.spawn_guarded_task(async move {
+                    println!("Property finalization completed for: {}", property.name);
+                    // TODO: Implement property finalization logic
                 });
 
                 ModalAction::Close

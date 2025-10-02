@@ -60,6 +60,7 @@ impl Widget for &SmallScreen {
         .render(area, buf);
     }
 }
+
 impl Modal for SmallScreen {
     fn handle_event(
         &mut self,
