@@ -8,7 +8,7 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui::prelude::*;
-use tracing::{debug, info, warn};
+use tracing::{debug, info, warn, error};
 
 use crate::models::{PersistencyError, Property};
 use crate::scheduler::SchedulerClient;
@@ -77,38 +77,69 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
-// 1. Add a struct for your custom release endpoint response
+/// Struct for your custom release endpoint response
 #[derive(serde::Deserialize)]
 struct CustomRelease {
     version: String,
     download_url: String,
 }
 
-// 2. Implement the auto-update logic
+/// Poll for updates and apply them automatically
 async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> {
+    info!("Checking for updates...");
+    
+    // Build HTTP client with timeout
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+
     // Query your custom endpoint for the latest release info
-    let release: CustomRelease = reqwest::get("https://your-api/releases/latest")
-        .await?
-        .json()
+    // Replace this URL with your actual endpoint
+    let release_url = "https://api.example.com/releases/latest";
+    
+    let response = client
+        .get(release_url)
+        .header("User-Agent", format!("{}/{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
+        .send()
         .await?;
 
+    if !response.status().is_success() {
+        warn!("Failed to fetch release info: HTTP {}", response.status());
+        return Ok(()); // Don't fail the app if update check fails
+    }
+
+    let release: CustomRelease = response.json().await?;
+    let current_version = env!("CARGO_PKG_VERSION");
+
+    info!("Current version: {}, Latest version: {}", current_version, release.version);
+
     // Compare with current version
-    if release.version != env!("CARGO_PKG_VERSION") {
+    if release.version != current_version {
+        info!("New version available: {}. Starting update...", release.version);
+        
         let status = self_update::Update::configure()
-            .target(&env!("CARGO_PKG_NAME"))
-            .bin_name(&env!("CARGO_PKG_NAME"))
-            .current_version(env!("CARGO_PKG_VERSION"))
-            .url(&release.download_url)
+            .target(&release.download_url)
+            .bin_name(env!("CARGO_PKG_NAME"))
+            .current_version(current_version)
             .show_download_progress(true)
             .no_confirm(true)
             .build()?
             .update()?;
 
-        if let self_update::Status::Updated(version) = status {
-            println!("Updated to version {}", version);
-            // Optionally, restart the app or notify the user
+        match status {
+            self_update::Status::Updated(version) => {
+                info!("Successfully updated to version {}", version);
+                println!("Application updated to version {}. Please restart to use the new version.", version);
+                std::process::exit(0);
+            }
+            self_update::Status::UpToDate(version) => {
+                info!("Already up to date: {}", version);
+            }
         }
+    } else {
+        info!("Already running the latest version");
     }
+    
     Ok(())
 }
 
@@ -124,23 +155,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    // Check for daemon flag
+    // Parse command line arguments
     let args: Vec<String> = std::env::args().collect();
     debug!(?args);
 
-    // 3. Parse the --disable-autoupdate flag
-    let autoupdate_enabled = !args.contains(&"--disable-autoupdate".to_string());
+    // Check for flags
+    let daemon_mode = args.contains(&"--daemon".to_string());
+    let autoupdate_disabled = args.contains(&"--disable-autoupdate".to_string());
 
-    if args.contains(&"--daemon".to_string()) {
+    if daemon_mode {
         // Run as daemon
         info!("Starting scheduler daemon");
         SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
         Ok(())
     } else {
-        // 4. Trigger auto-update before running the TUI
-        if autoupdate_enabled {
-            poll_and_update().await?;
+        // Trigger auto-update before running the TUI (unless disabled)
+        if !autoupdate_disabled {
+            if let Err(err) = poll_and_update().await {
+                error!("Auto-update failed: {}", err);
+                // Continue running even if update fails
+            }
+        } else {
+            info!("Auto-update disabled by command line flag");
         }
+        
         // Run TUI mode with potential auto-daemon start
         run_tui().await
     }
