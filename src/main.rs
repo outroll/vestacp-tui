@@ -77,6 +77,41 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
+// 1. Add a struct for your custom release endpoint response
+#[derive(serde::Deserialize)]
+struct CustomRelease {
+    version: String,
+    download_url: String,
+}
+
+// 2. Implement the auto-update logic
+async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> {
+    // Query your custom endpoint for the latest release info
+    let release: CustomRelease = reqwest::get("https://your-api/releases/latest")
+        .await?
+        .json()
+        .await?;
+
+    // Compare with current version
+    if release.version != env!("CARGO_PKG_VERSION") {
+        let status = self_update::Update::configure()
+            .target(&env!("CARGO_PKG_NAME"))
+            .bin_name(&env!("CARGO_PKG_NAME"))
+            .current_version(env!("CARGO_PKG_VERSION"))
+            .url(&release.download_url)
+            .show_download_progress(true)
+            .no_confirm(true)
+            .build()?
+            .update()?;
+
+        if let self_update::Status::Updated(version) = status {
+            println!("Updated to version {}", version);
+            // Optionally, restart the app or notify the user
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
@@ -92,12 +127,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Check for daemon flag
     let args: Vec<String> = std::env::args().collect();
     debug!(?args);
+
+    // 3. Parse the --disable-autoupdate flag
+    let autoupdate_enabled = !args.contains(&"--disable-autoupdate".to_string());
+
     if args.contains(&"--daemon".to_string()) {
         // Run as daemon
         info!("Starting scheduler daemon");
         SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
         Ok(())
     } else {
+        // 4. Trigger auto-update before running the TUI
+        if autoupdate_enabled {
+            poll_and_update().await?;
+        }
         // Run TUI mode with potential auto-daemon start
         run_tui().await
     }
