@@ -5,7 +5,7 @@ use itertools::Itertools as _;
 use ratatui::layout::Position;
 use tracing::warn;
 
-use crate::models::{Template, TEMPLATES};
+use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
@@ -175,7 +175,7 @@ impl State {
                     .collect()
             })
             .unwrap_or_default();
-        
+
         self.focus = Focus::Modal(Box::new(CreateProperty::new(templates)));
     }
 

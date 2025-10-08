@@ -12,3 +12,4 @@ target/
 # Project files
 vestacp_properties.json
 *.log
+.aider*

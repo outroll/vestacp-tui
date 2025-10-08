@@ -139,7 +139,7 @@ impl InstanceList {
         });
         // Execute all futures concurrently
         let results = join_all(futures).await;
-        tracing::info!(?results, "Fetched instance statuses");
+        tracing::trace!(?results, "Fetched instance statuses");
         // Update the status cache
         for (item, (status, snapshot)) in self.clickable_items.iter().zip(results) {
             let status = status.map_err(|e| e.to_string());
@@ -243,7 +243,7 @@ impl Widget for &mut InstanceList {
             return;
         };
 
-        tracing::info!(?self.instance_status, "Rendering instance list");
+        tracing::trace!(?self.instance_status, "Rendering instance list");
 
         if self.instance_status.is_empty() {
             Paragraph::new("No instances found on property.")
