@@ -172,10 +172,11 @@ impl Modal for EditProperty {
                 };
                 *selected = self.property.clone();
                 // Spawn async save operation without blocking
-                let properties: Vec<_> = state.properties.properties().cloned().collect();
+                let props = state.properties.properties().cloned().collect::<Vec<_>>();
+                let settings = state.settings.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter()).await {
-                        error!(?err, "Error saving properties");
+                    if let Err(e) = crate::persistence::save(&props, &settings).await {
+                        tracing::error!("Failed to save edited property: {}", e);
                     }
                 });
                 ModalAction::Close

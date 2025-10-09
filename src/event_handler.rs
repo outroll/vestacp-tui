@@ -4,16 +4,19 @@ use crossterm::event::{Event, EventStream, MouseEvent, MouseEventKind};
 use futures::{FutureExt, StreamExt};
 use tokio::{sync::mpsc, task::JoinHandle};
 
+use crate::self_update::CustomRelease;
+
 #[derive(Debug, Clone)]
 pub(crate) enum EventKind {
     Error(String),
     Tick,
     Interaction(Event),
+    UpdateAvailable(CustomRelease),
 }
 
 #[derive(Debug)]
 pub(crate) struct EventHandler {
-    _tx: mpsc::UnboundedSender<EventKind>,
+    tx: mpsc::UnboundedSender<EventKind>,
     rx: mpsc::UnboundedReceiver<EventKind>,
     task: JoinHandle<()>,
 }
@@ -21,7 +24,7 @@ pub(crate) struct EventHandler {
 impl EventHandler {
     pub(crate) fn new(tick_rate: Duration) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let _tx = tx.clone();
+        let tx2 = tx.clone();
 
         let task = tokio::spawn(async move {
             let mut reader = EventStream::new();
@@ -57,7 +60,7 @@ impl EventHandler {
             }
         });
 
-        Self { _tx, rx, task }
+        Self { tx: tx2, rx, task }
     }
 
     pub(crate) async fn next(&mut self) -> Result<EventKind, std::io::Error> {
@@ -65,5 +68,10 @@ impl EventHandler {
             std::io::ErrorKind::BrokenPipe,
             "Event channel closed",
         ))
+    }
+
+    /// Get a sender to send custom events to the event handler
+    pub(crate) fn sender(&self) -> mpsc::UnboundedSender<EventKind> {
+        self.tx.clone()
     }
 }

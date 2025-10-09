@@ -3,7 +3,7 @@ use std::time::Duration;
 use ratatui::DefaultTerminal;
 
 use crate::event_handler::{EventHandler, EventKind};
-use crate::models::Property;
+use crate::models::{AutoUpdateSetting, Property, Settings};
 use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
 use crate::ui::widgets::{InstanceList, Logo, PropertyList};
@@ -40,11 +40,18 @@ pub(crate) struct State {
 
     /// Client to communicate with the scheduler daemon
     pub scheduler_client: SchedulerClient,
+
+    /// Application settings
+    pub settings: Settings,
+
+    /// Pending update to apply (will exit and update if Some)
+    pub(crate) pending_update: Option<crate::self_update::CustomRelease>,
 }
 
 impl State {
     pub(crate) fn new(
         properties: impl IntoIterator<Item = Property>,
+        settings: Settings,
         client: SchedulerClient,
     ) -> Self {
         let properties = PropertyList::new(properties);
@@ -52,11 +59,13 @@ impl State {
             instances: InstanceList::new(properties.selected().cloned()),
             properties,
             scheduler_client: client,
+            settings,
             focus: Focus::default(),
             error_message: None,
             small_screen: false,
             logo: Logo::default(),
             exit: false,
+            pending_update: None,
         }
     }
 
@@ -64,6 +73,16 @@ impl State {
         let tick_rate = Duration::from_millis(100);
 
         let mut event_handler = EventHandler::new(tick_rate);
+
+        // Check for updates in the background based on settings
+        if self.settings.autoupdate != AutoUpdateSetting::Never {
+            let sender = event_handler.sender();
+            tokio::spawn(async move {
+                if let Ok(Some(release)) = crate::self_update::check_for_update().await {
+                    let _ = sender.send(crate::event_handler::EventKind::UpdateAvailable(release));
+                }
+            });
+        }
 
         while !self.exit {
             let event = event_handler.next().await?;
@@ -76,6 +95,28 @@ impl State {
                 EventKind::Error(err) => {
                     self.error_message = Some(ErrorMessage(Box::new(std::io::Error::other(err))));
                     self.exit = true;
+                }
+                EventKind::UpdateAvailable(release) => {
+                    match self.settings.autoupdate {
+                        AutoUpdateSetting::Always => {
+                            // Immediately apply update without prompting
+                            tracing::info!(
+                                "Auto-update set to Always, applying update immediately"
+                            );
+                            self.pending_update = Some(release);
+                            self.exit = true;
+                        }
+                        AutoUpdateSetting::Prompt => {
+                            // Show modal to ask user
+                            self.focus = Focus::Modal(Box::new(
+                                crate::ui::widgets::modal::UpdateAvailable::new(release),
+                            ));
+                        }
+                        AutoUpdateSetting::Never => {
+                            // Should never reach here, but handle it anyway
+                            tracing::warn!("Update available but autoupdate is set to Never");
+                        }
+                    }
                 }
             }
 
@@ -96,5 +137,15 @@ impl State {
         }
         // Update the instance status cache
         self.instances.update().await;
+    }
+
+    /// Save properties and settings to disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the save operation fails.
+    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
+        let properties: Vec<_> = self.properties.properties().cloned().collect();
+        crate::persistence::save(&properties, &self.settings).await
     }
 }

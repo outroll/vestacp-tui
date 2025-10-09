@@ -21,7 +21,8 @@ static NAMED_VARS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// during application startup to load the templates asynchronously.
 ///
 /// This static is used for Serde deserialization of Template references in Property objects.
-pub(crate) static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> = OnceCell::const_new();
+pub(crate) static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> =
+    OnceCell::const_new();
 
 /// A template defines a deployable service configuration.
 ///
@@ -76,19 +77,19 @@ impl Template {
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the HTTP request fails or the JSON cannot be parsed.
-    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]  
+    #[tracing::instrument(level = tracing::Level::DEBUG, ret, err)]
     pub async fn initialize_templates() -> Result<(), PersistencyError> {
         let templates = Self::load_templates().await?;
         let template_map: HashMap<String, Arc<RwLock<Template>>> = templates
             .into_iter()
             .map(|template| (template.name.clone(), Arc::new(RwLock::new(template))))
             .collect();
-        
+
         // Set will return an error if already initialized, which we'll ignore
         if TEMPLATES.set(template_map).is_err() {
             warn!("Templates were already initialized - ignoring this call");
         }
-        
+
         info!("Templates initialized successfully");
         Ok(())
     }
@@ -181,7 +182,9 @@ impl InstanceTemplate {
     /// names and their default values. Variables use the syntax `{{var_name| default('value')}}`.
     ///
     /// This method also caches the downloaded template for future use.
-    pub async fn get_vars(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
+    pub async fn get_vars(
+        &mut self,
+    ) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
         Ok(Self::find_vars(self.get_set_yaml().await?))
     }
 
@@ -193,7 +196,9 @@ impl InstanceTemplate {
     /// # Errors
     ///
     /// Returns an `InstanceTemplateError` if downloading fails.
-    pub fn get_vars_blocking(&mut self) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
+    pub fn get_vars_blocking(
+        &mut self,
+    ) -> Result<HashMap<String, Option<String>>, InstanceTemplateError> {
         Ok(Self::find_vars(self.get_set_yaml_blocking()?))
     }
 
@@ -407,25 +412,31 @@ mod tests {
     async fn test_async_template_initialization() {
         // This test verifies that our async template loading works correctly
         let result = Template::initialize_templates().await;
-        
+
         // Should either succeed or fail gracefully (network might not be available in CI)
         match result {
             Ok(()) => {
                 // Templates should be available now
                 let templates = Template::get_templates();
-                assert!(templates.is_some(), "Templates should be available after successful initialization");
-                
+                assert!(
+                    templates.is_some(),
+                    "Templates should be available after successful initialization"
+                );
+
                 if let Some(template_map) = templates {
                     println!("Successfully loaded {} templates", template_map.len());
                 }
             }
             Err(e) => {
                 // Network error is acceptable in test environment
-                println!("Template loading failed (network might be unavailable): {}", e);
-                
+                println!("Template loading failed (network might be unavailable): {e}");
+
                 // Templates should still be None since initialization failed
                 let templates = Template::get_templates();
-                assert!(templates.is_none(), "Templates should be None when initialization fails");
+                assert!(
+                    templates.is_none(),
+                    "Templates should be None when initialization fails"
+                );
             }
         }
     }
@@ -435,10 +446,10 @@ mod tests {
         // This test verifies that multiple calls to initialize don't cause issues
         // First initialization
         let result1 = Template::initialize_templates().await;
-        
+
         // Second initialization should not panic and should warn about being already initialized
         let result2 = Template::initialize_templates().await;
-        
+
         // Both should have the same result (either both succeed or both fail due to network)
         match (result1, result2) {
             (Ok(()), Ok(())) => {

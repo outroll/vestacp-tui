@@ -32,6 +32,12 @@ pub(crate) use snapshot_selection::SnapshotSelection;
 mod scheduler;
 pub(crate) use scheduler::SchedulerModal;
 
+mod update_available;
+pub(crate) use update_available::UpdateAvailable;
+
+mod settings_changed;
+pub(crate) use settings_changed::SettingsChanged;
+
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
@@ -45,6 +51,8 @@ pub(crate) enum ModalAction {
     Close,
     /// Close this modal and focus on another element
     TransitionTo(Focus),
+    /// Exit the application to apply an update
+    ApplyUpdate(crate::self_update::CustomRelease),
 }
 
 /// A subset of State that modals can mutate
@@ -52,6 +60,18 @@ pub(crate) enum ModalAction {
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
     pub scheduler_client: &'a mut SchedulerClient,
+    pub settings: &'a mut crate::models::Settings,
+}
+
+impl ModalStateAccess<'_> {
+    /// Save properties and settings to disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the save operation fails.
+    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
+        crate::models::Property::save_properties(self.properties.properties(), self.settings).await
+    }
 }
 
 /// A special kind of widget that can be rendered on top of the main UI. It,

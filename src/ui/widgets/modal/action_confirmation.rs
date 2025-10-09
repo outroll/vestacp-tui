@@ -3,11 +3,9 @@ use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, Paragraph};
-use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::Property;
 use crate::ui::widgets::modal::Modal;
 use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
 
@@ -59,12 +57,13 @@ impl ActionConfirmation {
             move |state| {
                 state.properties.remove_selected();
                 // Spawn async save operation without blocking
-                let properties: Vec<_> = state.properties.properties().cloned().collect();
-                tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter()).await {
-                        error!(?err, "Error saving properties");
-                    }
-                });
+                let props = state.properties.properties().cloned().collect::<Vec<_>>();
+            let settings = state.settings.clone();
+            tokio::spawn(async move {
+                if let Err(e) = crate::persistence::save(&props, &settings).await {
+                    tracing::error!("Failed to save property after restoring deployment: {}", e);
+                }
+            });
                 Ok(ModalAction::Close)
             },
         )

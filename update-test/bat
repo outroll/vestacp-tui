@@ -1,0 +1,8 @@
+#! /nix/store/q7sqwn7i6w2b67adw0bmix29pxg85x3w-bash-5.3p3/bin/bash -e
+PATH=${PATH:+':'$PATH':'}
+PATH=${PATH/':''/nix/store/cp9nnb3bqk0xcyj19qd05d3nibbms12p-less-679/bin'':'/':'}
+PATH='/nix/store/cp9nnb3bqk0xcyj19qd05d3nibbms12p-less-679/bin'$PATH
+PATH=${PATH#':'}
+PATH=${PATH%':'}
+export PATH
+exec -a "$0" "/nix/store/nm4blhy7bz47k6gbfk2g2k8qs0wq4m3j-bat-0.25.0/bin/.bat-wrapped"  "$@" 

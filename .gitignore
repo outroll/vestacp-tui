@@ -10,5 +10,6 @@ target/
 *.pdb
 
 # Project files
-vestacp_properties.json
+vestacp_lite.json
 *.log
+.aider*

@@ -94,10 +94,14 @@ impl Modal for DeleteProperty {
             }) => {
                 if self.input.value() == self.confirmation_text {
                     state.properties.remove_selected();
-                    if let Err(err) = Property::save_properties(&state.properties.properties()) {
-                        error!(?err, "Error saving properties");
-                        return Err(Box::new(err));
-                    }
+                    // Spawn async save operation without blocking
+                    let props = state.properties.properties().cloned().collect::<Vec<_>>();
+            let settings = state.settings.clone();
+            tokio::spawn(async move {
+                if let Err(e) = crate::persistence::save(&props, &settings).await {
+                    tracing::error!("Failed to save properties after deletion: {}", e);
+                }
+            });
                     ModalAction::Close
                 } else {
                     ModalAction::None

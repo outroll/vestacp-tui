@@ -8,16 +8,18 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ratatui::prelude::*;
-use tracing::{debug, info, warn, error};
+use tracing::{debug, error, info, warn};
 
-use crate::models::{PersistencyError, Property};
+use crate::models::PersistencyError;
 use crate::scheduler::SchedulerClient;
 use crate::scheduler::ipc::DAEMON_ADDRESS;
 use crate::state::State;
+mod self_update;
 
 mod event_handler;
 mod incus;
 mod models;
+mod persistence;
 mod scheduler;
 mod state;
 mod ui;
@@ -77,72 +79,6 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Struct for your custom release endpoint response
-#[derive(serde::Deserialize)]
-struct CustomRelease {
-    version: String,
-    download_url: String,
-}
-
-/// Poll for updates and apply them automatically
-async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> {
-    info!("Checking for updates...");
-    
-    // Build HTTP client with timeout
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?;
-
-    // Query your custom endpoint for the latest release info
-    // Replace this URL with your actual endpoint
-    let release_url = "https://api.example.com/releases/latest";
-    
-    let response = client
-        .get(release_url)
-        .header("User-Agent", format!("{}/{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-        .send()
-        .await?;
-
-    if !response.status().is_success() {
-        warn!("Failed to fetch release info: HTTP {}", response.status());
-        return Ok(()); // Don't fail the app if update check fails
-    }
-
-    let release: CustomRelease = response.json().await?;
-    let current_version = env!("CARGO_PKG_VERSION");
-
-    info!("Current version: {}, Latest version: {}", current_version, release.version);
-
-    // Compare with current version
-    if release.version != current_version {
-        info!("New version available: {}. Starting update...", release.version);
-        
-        let status = self_update::Update::configure()
-            .target(&release.download_url)
-            .bin_name(env!("CARGO_PKG_NAME"))
-            .current_version(current_version)
-            .show_download_progress(true)
-            .no_confirm(true)
-            .build()?
-            .update()?;
-
-        match status {
-            self_update::Status::Updated(version) => {
-                info!("Successfully updated to version {}", version);
-                println!("Application updated to version {}. Please restart to use the new version.", version);
-                std::process::exit(0);
-            }
-            self_update::Status::UpToDate(version) => {
-                info!("Already up to date: {}", version);
-            }
-        }
-    } else {
-        info!("Already running the latest version");
-    }
-    
-    Ok(())
-}
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
@@ -161,7 +97,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Check for flags
     let daemon_mode = args.contains(&"--daemon".to_string());
-    let autoupdate_disabled = args.contains(&"--disable-autoupdate".to_string());
 
     if daemon_mode {
         // Run as daemon
@@ -169,31 +104,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
         Ok(())
     } else {
-        // Trigger auto-update before running the TUI (unless disabled)
-        if !autoupdate_disabled {
-            if let Err(err) = poll_and_update().await {
-                error!("Auto-update failed: {}", err);
-                // Continue running even if update fails
-            }
-        } else {
-            info!("Auto-update disabled by command line flag");
-        }
-        
         // Run TUI mode with potential auto-daemon start
         run_tui().await
     }
 }
 
 async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    let properties = match Property::load_from_file().await {
+    let (properties, settings) = match persistence::load().await {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-            warn!("No properties file found. Starting with no properties.");
-            vec![]
+            warn!("No save file found. Starting with no properties and default settings.");
+            (vec![], models::Settings::default())
         }
         Err(err) => {
             return Err(Box::new(err));
         }
-        Ok(properties) => properties,
+        Ok(result) => result,
     };
 
     // Create client to communicate with daemon
@@ -207,15 +132,25 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = ratatui::Terminal::new(backend)?;
 
     // Run TUI with integrated scheduler client
-    let result = State::new(properties, client).run(&mut terminal).await;
+    let mut state = State::new(properties, settings, client);
+    let result = state.run(&mut terminal).await;
 
-    // Cleanup
+    // Cleanup terminal before applying update (if any)
     disable_raw_mode()?;
     execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
         DisableMouseCapture
     )?;
+
+    // Check if an update should be applied
+    if let Some(release) = state.pending_update {
+        info!("Applying pending update to version {}", release.version);
+        if let Err(err) = self_update::download_and_apply_update(release).await {
+            error!(?err, "Failed to apply update");
+            return Err(err);
+        }
+    }
 
     Ok(result?)
 }

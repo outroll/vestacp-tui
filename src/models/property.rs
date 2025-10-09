@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::incus::InstanceOperationError;
 
 use crate::models::instance::Instance;
+use crate::models::SaveFile;
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
@@ -82,7 +83,7 @@ mod serde_template_by_name {
 
 impl Property {
     pub const ALIASES_SEPARATOR: &str = ";";
-    const SAVE_PATH: &str = "vestacp_properties.json";
+    const SAVE_PATH: &str = "vestacp_lite.json";
     /// Timeout for snapshot and restore operations in seconds (10 minutes)
     const OPERATION_TIMEOUT_SECONDS: u64 = 600;
 
@@ -104,21 +105,16 @@ impl Property {
             .map(String::from)
     }
 
-    /// Loads properties from the saved JSON file.
+    /// Loads properties and settings from the saved JSON file into a `SaveFile` structure.
     ///
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the file cannot be read, parsed, or doesn't
     /// contain the expected structure.
-    pub async fn load_from_file() -> Result<Vec<Self>, PersistencyError> {
+    pub async fn load_from_file() -> Result<SaveFile, PersistencyError> {
         let file_content = tokio::fs::read_to_string(Self::SAVE_PATH).await?;
-        let mut json: serde_json::Value = serde_json::from_str(&file_content)?;
-        let Some(props) = json.get_mut("properties") else {
-            return Err(PersistencyError::Format(
-                "the saved JSON does not contain a 'properties' key".to_string(),
-            ));
-        };
-        Ok(serde_json::from_value(props.take())?)
+        let save_file: SaveFile = serde_json::from_str(&file_content)?;
+        Ok(save_file)
     }
 
     /// Gets the current status of all instances belonging to this property.
@@ -135,7 +131,7 @@ impl Property {
         join_all(futures).await
     }
 
-    /// Saves a list of properties to the JSON file.
+    /// Saves properties and settings to the JSON file.
     ///
     /// # Errors
     ///
@@ -143,6 +139,7 @@ impl Property {
     /// the file cannot be locked, or the file cannot be written.
     pub async fn save_properties<'a>(
         properties: impl IntoIterator<Item = &'a Self>,
+        settings: &crate::models::Settings,
     ) -> Result<(), PersistencyError> {
         // Serialize the data
         let mut obj = serde_json::Map::new();
@@ -150,6 +147,10 @@ impl Property {
         obj.insert(
             "properties".to_string(),
             serde_json::to_value(properties.into_iter().collect::<Vec<_>>())?,
+        );
+        obj.insert(
+            "settings".to_string(),
+            serde_json::to_value(settings)?,
         );
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
 
@@ -172,6 +173,7 @@ impl Property {
     pub async fn finish_create_property(
         mut self,
         property_list: &mut PropertyList,
+        settings: &crate::models::Settings,
     ) -> Result<(), PropertyCreationError> {
         // Check for port conflicts before creating the property
         if let Err(err) = self.check_port_conflicts(property_list.properties()) {
@@ -182,7 +184,7 @@ impl Property {
         self.create_instances().await?;
 
         property_list.push(self);
-        Ok(Property::save_properties(property_list.properties()).await?)
+        Ok(Property::save_properties(property_list.properties(), settings).await?)
     }
 
     /// Helper method to check if operation has timed out

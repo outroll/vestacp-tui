@@ -1,4 +1,3 @@
-use crate::models::Property;
 use crate::scheduler::SchedulerError;
 use crate::scheduler::ipc::{ClientCommand, ServerResponse, StatusInfo};
 use crate::scheduler::scheduler::SchedulerRuntime;
@@ -91,9 +90,20 @@ impl ServerConnection {
 
     /// Handle a status request
     async fn handle_get_status() -> Result<StatusInfo, SchedulerError> {
-        let properties = Property::load_from_file()
-            .await
-            .map_err(|e| SchedulerError::DaemonError(format!("Failed to load properties: {e}")))?;
+        // Load properties, or use empty vec if file doesn't exist (first run)
+        let properties = match crate::persistence::load().await {
+            Ok((properties, _settings)) => properties,
+            Err(crate::models::PersistencyError::IO(e)) 
+                if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::debug!("No save file found, returning empty schedule count");
+                vec![]
+            }
+            Err(e) => {
+                return Err(SchedulerError::DaemonError(format!(
+                    "Failed to load properties: {e}"
+                )))
+            }
+        };
 
         let schedules = properties.iter().flat_map(|p| {
             p.instances
@@ -112,7 +122,21 @@ impl ServerConnection {
 
     /// Handle a recheck request
     async fn recheck() -> Result<bool, SchedulerError> {
-        let properties = Property::load_from_file().await?;
+        // Load properties, or use empty vec if file doesn't exist (first run)
+        let properties = match crate::persistence::load().await {
+            Ok((properties, _settings)) => properties,
+            Err(crate::models::PersistencyError::IO(e))
+                if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::debug!("No save file found, no schedules to run");
+                return Ok(true);
+            }
+            Err(e) => {
+                return Err(SchedulerError::DaemonError(format!(
+                    "Failed to load properties: {e}"
+                )))
+            }
+        };
+
         let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now()).await;
 
         let (oks, errs) = executed
