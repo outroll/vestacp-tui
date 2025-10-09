@@ -10,7 +10,7 @@ use crossterm::terminal::{
 use ratatui::prelude::*;
 use tracing::{debug, error, info, warn};
 
-use crate::models::{PersistencyError, Property};
+use crate::models::PersistencyError;
 use crate::scheduler::SchedulerClient;
 use crate::scheduler::ipc::DAEMON_ADDRESS;
 use crate::state::State;
@@ -19,6 +19,7 @@ mod self_update;
 mod event_handler;
 mod incus;
 mod models;
+mod persistence;
 mod scheduler;
 mod state;
 mod ui;
@@ -96,7 +97,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Check for flags
     let daemon_mode = args.contains(&"--daemon".to_string());
-    let autoupdate_disabled = args.contains(&"--disable-autoupdate".to_string());
 
     if daemon_mode {
         // Run as daemon
@@ -104,30 +104,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
         Ok(())
     } else {
-        // Trigger auto-update before running the TUI (unless disabled)
-        if autoupdate_disabled {
-            info!("Auto-update disabled by command line flag");
-        } else if let Err(err) = self_update::poll_and_update().await {
-            let print = format!("Auto-update failed: {err}");
-            println!("{print}");
-            error!(?err, print);
-            // Continue running even if update fails
-        }
         // Run TUI mode with potential auto-daemon start
         run_tui().await
     }
 }
 
 async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    let properties = match Property::load_from_file().await {
+    let (properties, settings) = match persistence::load().await {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-            warn!("No properties file found. Starting with no properties.");
-            vec![]
+            warn!("No save file found. Starting with no properties and default settings.");
+            (vec![], models::Settings::default())
         }
         Err(err) => {
             return Err(Box::new(err));
         }
-        Ok(properties) => properties,
+        Ok(result) => result,
     };
 
     // Create client to communicate with daemon
@@ -141,15 +132,25 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = ratatui::Terminal::new(backend)?;
 
     // Run TUI with integrated scheduler client
-    let result = State::new(properties, client).run(&mut terminal).await;
+    let mut state = State::new(properties, settings, client);
+    let result = state.run(&mut terminal).await;
 
-    // Cleanup
+    // Cleanup terminal before applying update (if any)
     disable_raw_mode()?;
     execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
         DisableMouseCapture
     )?;
+
+    // Check if an update should be applied
+    if let Some(release) = state.pending_update {
+        info!("Applying pending update to version {}", release.version);
+        if let Err(err) = self_update::download_and_apply_update(release).await {
+            error!(?err, "Failed to apply update");
+            return Err(err);
+        }
+    }
 
     Ok(result?)
 }

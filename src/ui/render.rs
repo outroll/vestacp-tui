@@ -48,9 +48,10 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
             content: &[
                 (&[KeyCode::Tab], "Back to Properties"),
                 (&[KeyCode::Char('b')], "Create Snapshot"),
-                (&[KeyCode::Char('q')], "Quit"),
                 (&[KeyCode::Char('S')], "Manage Schedules"),
                 (&[KeyCode::Char('R')], "Restore Snapshot"),
+                (&[KeyCode::Char('U')], "Toggle Auto-Update"),
+                (&[KeyCode::Char('q')], "Quit"),
             ],
         },
         _ => Menu {
@@ -62,6 +63,7 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
                 (&[KeyCode::Char('e')], "Edit Property"),
                 (&[KeyCode::Enter], "Focus Instances"),
                 (&[KeyCode::Char('b')], "Create Snapshot"),
+                (&[KeyCode::Char('U')], "Toggle Auto-Update"),
                 (&[KeyCode::Char('q')], "Quit"),
             ],
         },

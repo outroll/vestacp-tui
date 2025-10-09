@@ -8,7 +8,6 @@ use ratatui::widgets::{Block, Paragraph};
 use thiserror::Error;
 use tracing::{debug, error, warn};
 
-use crate::models::Property;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug, Error)]
@@ -135,12 +134,13 @@ impl Modal for DeploymentKey {
                 }
                 property.deployment_key = Some(self.key().clone());
                 // Spawn async save operation without blocking
-                let properties: Vec<_> = state.properties.properties().cloned().collect();
-                tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter()).await {
-                        error!(?err, "Error saving properties");
-                    }
-                });
+                let props = state.properties.properties().cloned().collect::<Vec<_>>();
+            let settings = state.settings.clone();
+            tokio::spawn(async move {
+                if let Err(e) = crate::persistence::save(&props, &settings).await {
+                    tracing::error!("Failed to save new property: {}", e);
+                }
+            });
 
                 ModalAction::Close
             }

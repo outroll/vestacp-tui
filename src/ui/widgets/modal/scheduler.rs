@@ -297,10 +297,11 @@ impl SchedulerModal {
         }
 
         // Save properties asynchronously without blocking
-        let properties = modal_state.properties.properties().cloned().collect_vec();
+        let props = modal_state.properties.properties().cloned().collect::<Vec<_>>();
+        let settings = modal_state.settings.clone();
         tokio::spawn(async move {
-            if let Err(err) = Property::save_properties(properties.iter()).await {
-                eprintln!("Failed to save properties: {err}");
+            if let Err(e) = crate::persistence::save(&props, &settings).await {
+                tracing::error!("Failed to save property after scheduler update: {}", e);
             }
         });
 
@@ -335,8 +336,9 @@ impl SchedulerModal {
                 instance.schedules.replace(schedule.clone());
                 // Spawn async save operation without blocking
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
+                let settings = modal_state.settings.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await {
                         eprintln!("Failed to save properties: {err}");
                     }
                 });
@@ -363,8 +365,9 @@ impl SchedulerModal {
                 instance.schedules.remove(schedule);
                 // Spawn async save operation without blocking
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
+                let settings = modal_state.settings.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter()).await {
+                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await {
                         eprintln!("Failed to save properties: {err}");
                     }
                 });

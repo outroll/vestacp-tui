@@ -9,6 +9,10 @@ mod property;
 pub(crate) use property::Property;
 mod instance;
 pub(crate) use instance::Instance;
+mod settings;
+pub(crate) use settings::{AutoUpdateSetting, Settings};
+mod save_file;
+pub(crate) use save_file::SaveFile;
 
 /// Error types for persistence operations.
 ///

@@ -4,14 +4,20 @@ use tokio::io::AsyncWriteExt;
 use tracing::{error, info, warn};
 
 /// Struct for your custom release endpoint response
-#[derive(serde::Deserialize)]
+#[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct CustomRelease {
     pub version: String,
     pub download_url: String,
 }
 
-/// Poll for updates and apply them automatically
-pub(crate) async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> {
+/// Check if an update is available
+///
+/// Returns `Some(CustomRelease)` if a newer version is available, `None` otherwise.
+///
+/// # Errors
+///
+/// Returns an error if the network request fails or the response cannot be parsed.
+pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn std::error::Error>> {
     const PKG_NAME: &str = env!("CARGO_PKG_NAME");
     const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
     info!("Checking for updates...");
@@ -31,7 +37,7 @@ pub(crate) async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> 
 
     if !response.status().is_success() {
         warn!("Failed to fetch release info: HTTP {}", response.status());
-        return Ok(()); // Don't fail the app if update check fails
+        return Ok(None); // Don't fail if update check fails
     }
 
     let release: CustomRelease = response.json().await?;
@@ -40,17 +46,37 @@ pub(crate) async fn poll_and_update() -> Result<(), Box<dyn std::error::Error>> 
         "Current version: {}, Latest version: {}",
         CURRENT_VERSION, release.version
     );
+    
     // Compare with current version
     if release.version == CURRENT_VERSION {
         info!("Already running the latest version");
-        return Ok(());
+        Ok(None)
+    } else {
+        info!("New version available: {}", release.version);
+        Ok(Some(release))
     }
+}
+
+/// Download and apply an update
+///
+/// # Errors
+///
+/// Returns an error if the download fails, the binary cannot be replaced, or the new process cannot be started.
+pub(crate) async fn download_and_apply_update(release: CustomRelease) -> Result<(), Box<dyn std::error::Error>> {
+    const PKG_NAME: &str = env!("CARGO_PKG_NAME");
+    const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+    
     let print = format!(
-        "New version available: {}. Starting update...",
+        "Downloading update to version {}...",
         release.version
     );
     info!(print);
     println!("{print}");
+    
+    // Build HTTP client with timeout
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
     // Download new binary
     let bin_response = client.get(&release.download_url).send().await?;
     if !bin_response.status().is_success() {

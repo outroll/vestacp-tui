@@ -21,6 +21,7 @@ impl Widget for &Help {
             ("e", "Edit Property Name"),
             ("b", "Create manual snapshot (with confirmation)"),
             ("R", "Restore selected instance from snapshot"),
+            ("Shift+U", "Toggle auto-update setting"),
             ("q", "Quit the application"),
             ("Up/Down", "Navigate"),
             ("Enter", "Select/Confirm"),

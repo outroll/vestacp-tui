@@ -29,6 +29,7 @@ impl State {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
                 scheduler_client: &mut self.scheduler_client,
+                settings: &mut self.settings,
             };
 
             // An error message is basically the same as any other modal, but with higher priority.
@@ -45,6 +46,10 @@ impl State {
                     ModalAction::Close => self.error_message = None,
                     ModalAction::TransitionTo(new_focus) => {
                         self.focus = new_focus;
+                    }
+                    ModalAction::ApplyUpdate(release) => {
+                        self.pending_update = Some(release);
+                        self.exit = true;
                     }
                 }
                 // A modal is open, so any other event is ignored.
@@ -67,6 +72,10 @@ impl State {
                         }
                         ModalAction::TransitionTo(new_focus) => {
                             self.focus = new_focus;
+                        }
+                        ModalAction::ApplyUpdate(release) => {
+                            self.pending_update = Some(release);
+                            self.exit = true;
                         }
                     }
                     return;
@@ -138,6 +147,9 @@ impl State {
             }
             KeyCode::Char('S') => {
                 self.handle_schedule_snapshots();
+            }
+            KeyCode::Char('U') => {
+                self.handle_toggle_autoupdate();
             }
             _ => {}
         }
@@ -270,5 +282,29 @@ impl State {
                 instance.name.clone(),
             )));
         }
+    }
+
+    fn handle_toggle_autoupdate(&mut self) {
+        use crate::ui::widgets::modal::SettingsChanged;
+        
+        // Cycle to the next autoupdate setting
+        self.settings.autoupdate = self.settings.autoupdate.cycle();
+        
+        tracing::info!(
+            new_setting = %self.settings.autoupdate,
+            "Auto-update setting changed"
+        );
+        
+        // Show modal with the new setting
+        self.focus = Focus::Modal(Box::new(SettingsChanged::new(self.settings.autoupdate)));
+        
+        // Save settings to disk
+        let properties: Vec<_> = self.properties.properties().cloned().collect();
+        let settings = self.settings.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::models::Property::save_properties(&properties, &settings).await {
+                tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
+            }
+        });
     }
 }
