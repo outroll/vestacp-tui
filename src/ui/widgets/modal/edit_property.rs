@@ -174,9 +174,20 @@ impl Modal for EditProperty {
                 // Spawn async save operation without blocking
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
+                let property = self.property.clone();
                 tokio::spawn(async move {
+                    // Save properties
                     if let Err(e) = crate::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save edited property: {}", e);
+                        return;
+                    }
+                    
+                    // Update Belljar config if it exists
+                    use crate::models::{BelljarConfig, BelljarConfigAccess};
+                    if let Ok(config) = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await {
+                        if let Err(e) = property.upsert_belljar_config(&config.email).await {
+                            tracing::error!("Failed to update Belljar config: {}", e);
+                        }
                     }
                 });
                 ModalAction::Close

@@ -50,20 +50,31 @@ impl ActionConfirmation {
     }
 
     pub fn delete_property(name: impl Into<String>, domain: impl Into<String>) -> Self {
+        let domain_str = domain.into();
         Self::new(
             format!("You are about to delete the property '{}'.", name.into()),
-            domain,
+            domain_str.clone(),
             "Delete Property",
             move |state| {
+                let deleted_property = state.properties.selected().cloned();
                 state.properties.remove_selected();
                 // Spawn async save operation without blocking
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
-            let settings = state.settings.clone();
-            tokio::spawn(async move {
-                if let Err(e) = crate::persistence::save(&props, &settings).await {
-                    tracing::error!("Failed to save property after restoring deployment: {}", e);
-                }
-            });
+                let settings = state.settings.clone();
+                tokio::spawn(async move {
+                    // Save properties
+                    if let Err(e) = crate::persistence::save(&props, &settings).await {
+                        tracing::error!("Failed to save properties after deletion: {}", e);
+                        return;
+                    }
+                    
+                    // Remove from Belljar config if property was deleted
+                    if let Some(property) = deleted_property {
+                        if let Err(e) = property.remove_from_belljar_config().await {
+                            tracing::error!("Failed to remove property from Belljar config: {}", e);
+                        }
+                    }
+                });
                 Ok(ModalAction::Close)
             },
         )

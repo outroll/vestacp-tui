@@ -38,6 +38,9 @@ pub(crate) use update_available::UpdateAvailable;
 mod settings_changed;
 pub(crate) use settings_changed::SettingsChanged;
 
+mod email_prompt;
+pub(crate) use email_prompt::EmailPrompt;
+
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
