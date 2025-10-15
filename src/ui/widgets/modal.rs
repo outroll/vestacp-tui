@@ -41,6 +41,9 @@ pub(crate) use settings_changed::SettingsChanged;
 mod email_prompt;
 pub(crate) use email_prompt::EmailPrompt;
 
+mod belljar_config_prompt;
+pub(crate) use belljar_config_prompt::BelljarConfigPrompt;
+
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
