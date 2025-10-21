@@ -24,12 +24,11 @@ impl Widget for &SettingsChanged {
     {
         let [paragraph_area, buttons_area] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-        
+
         let message = format!("Auto-update setting changed to: {}", self.new_setting);
-        
-        Paragraph::new(message)
-            .render(paragraph_area, buf);
-        
+
+        Paragraph::new(message).render(paragraph_area, buf);
+
         Line::from_iter([
             "Press ".to_span().reset_style(),
             "any key".to_span().reset().bold(),
@@ -67,7 +66,7 @@ impl Modal for SettingsChanged {
     fn popup_area(&self, area: Rect) -> Rect {
         const WIDTH_RATIO: u16 = 3;
         const HEIGHT: u16 = 5;
-        
+
         let width = area.width / WIDTH_RATIO;
         Rect {
             x: (area.width - width) / 2,

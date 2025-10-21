@@ -17,7 +17,8 @@ pub(crate) struct CustomRelease {
 /// # Errors
 ///
 /// Returns an error if the network request fails or the response cannot be parsed.
-pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn std::error::Error>> {
+pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn std::error::Error>>
+{
     const PKG_NAME: &str = env!("CARGO_PKG_NAME");
     const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
     info!("Checking for updates...");
@@ -46,7 +47,7 @@ pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn 
         "Current version: {}, Latest version: {}",
         CURRENT_VERSION, release.version
     );
-    
+
     // Compare with current version
     if release.version == CURRENT_VERSION {
         info!("Already running the latest version");
@@ -62,17 +63,16 @@ pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn 
 /// # Errors
 ///
 /// Returns an error if the download fails, the binary cannot be replaced, or the new process cannot be started.
-pub(crate) async fn download_and_apply_update(release: CustomRelease) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) async fn download_and_apply_update(
+    release: CustomRelease,
+) -> Result<(), Box<dyn std::error::Error>> {
     const PKG_NAME: &str = env!("CARGO_PKG_NAME");
     const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-    
-    let print = format!(
-        "Downloading update to version {}...",
-        release.version
-    );
+
+    let print = format!("Downloading update to version {}...", release.version);
     info!(print);
     println!("{print}");
-    
+
     // Build HTTP client with timeout
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))

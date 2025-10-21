@@ -18,7 +18,7 @@ pub(crate) enum EventKind {
 pub(crate) struct EventHandler {
     tx: mpsc::UnboundedSender<EventKind>,
     rx: mpsc::UnboundedReceiver<EventKind>,
-    task: JoinHandle<()>,
+    _task: JoinHandle<()>,
 }
 
 impl EventHandler {
@@ -60,7 +60,11 @@ impl EventHandler {
             }
         });
 
-        Self { tx: tx2, rx, task }
+        Self {
+            tx: tx2,
+            rx,
+            _task: task,
+        }
     }
 
     pub(crate) async fn next(&mut self) -> Result<EventKind, std::io::Error> {

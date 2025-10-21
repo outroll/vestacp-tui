@@ -157,7 +157,7 @@ impl State {
 
     fn handle_tab_navigation(&mut self) {
         match (&self.focus, self.properties.selected()) {
-            (Focus::Properties, property) => {
+            (Focus::Properties, _property) => {
                 self.focus = Focus::Instances;
             }
             (Focus::Instances, _) => {
@@ -286,18 +286,18 @@ impl State {
 
     fn handle_toggle_autoupdate(&mut self) {
         use crate::ui::widgets::modal::SettingsChanged;
-        
+
         // Cycle to the next autoupdate setting
         self.settings.autoupdate = self.settings.autoupdate.cycle();
-        
+
         tracing::info!(
             new_setting = %self.settings.autoupdate,
             "Auto-update setting changed"
         );
-        
+
         // Show modal with the new setting
         self.focus = Focus::Modal(Box::new(SettingsChanged::new(self.settings.autoupdate)));
-        
+
         // Save settings to disk
         let properties: Vec<_> = self.properties.properties().cloned().collect();
         let settings = self.settings.clone();

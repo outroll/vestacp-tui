@@ -67,12 +67,12 @@ impl ActionConfirmation {
                         tracing::error!("Failed to save properties after deletion: {}", e);
                         return;
                     }
-                    
+
                     // Remove from Belljar config if property was deleted
-                    if let Some(property) = deleted_property {
-                        if let Err(e) = property.remove_from_belljar_config().await {
-                            tracing::error!("Failed to remove property from Belljar config: {}", e);
-                        }
+                    if let Some(property) = deleted_property
+                        && let Err(e) = property.remove_from_belljar_config().await
+                    {
+                        tracing::error!("Failed to remove property from Belljar config: {}", e);
                     }
                 });
                 Ok(ModalAction::Close)

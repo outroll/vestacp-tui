@@ -6,11 +6,11 @@ use ratatui::widgets::{Block, Paragraph};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 use crate::models::{BelljarConfig, BelljarConfigAccess, Property};
+use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 /// Modal for prompting the user to configure Belljar settings.
-/// 
+///
 /// This modal is shown when a property needs Belljar configuration but the config
 /// file doesn't exist yet. It prompts for the email address required for Let's Encrypt
 /// certificate registration.
@@ -47,25 +47,25 @@ impl BelljarConfigPrompt {
     fn validate_email(&self) -> bool {
         let email = self.email();
         // Basic email validation: contains @ and at least one character before and after
-        email.contains('@') 
-            && email.split('@').count() == 2 
+        email.contains('@')
+            && email.split('@').count() == 2
             && email.split('@').all(|part| !part.is_empty())
     }
 
     /// Save the Belljar configuration with the entered email.
     async fn save_config(&self) -> Result<(), crate::models::BelljarError> {
         if !self.validate_email() {
-            return Err(crate::models::BelljarError::IO(
-                std::io::Error::other("Invalid email address")
-            ));
+            return Err(crate::models::BelljarError::IO(std::io::Error::other(
+                "Invalid email address",
+            )));
         }
 
         // Create new config with the email
         let config = BelljarConfig::new(self.email());
-        
+
         // Save to disk
         config.save_to_file(BelljarConfig::CONFIG_PATH).await?;
-        
+
         tracing::info!("Created Belljar config with email: {}", self.email());
         Ok(())
     }
@@ -107,7 +107,7 @@ impl Widget for &mut BelljarConfigPrompt {
             } else {
                 Style::default().yellow()
             });
-        
+
         Paragraph::new(self.input.value())
             .block(input_block)
             .render(input_area, buf);
@@ -167,9 +167,7 @@ impl Modal for BelljarConfigPrompt {
                     // Email is valid, create the config
                     let email = self.email().to_string();
                     let property = self.property.clone();
-                    let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
-                    let settings = state.settings.clone();
-                    
+
                     // Spawn async task to save config and update property
                     tokio::spawn(async move {
                         // Save the Belljar config
@@ -178,15 +176,18 @@ impl Modal for BelljarConfigPrompt {
                             tracing::error!(?e, "Failed to save Belljar config");
                             return;
                         }
-                        
+
                         // Update Belljar config with property info
                         if let Err(e) = property.upsert_belljar_config(&email).await {
                             tracing::error!(?e, "Failed to update Belljar config for property");
                         } else {
-                            tracing::info!("Belljar config updated for property '{}'", property.name);
+                            tracing::info!(
+                                "Belljar config updated for property '{}'",
+                                property.name
+                            );
                         }
                     });
-                    
+
                     Ok(ModalAction::Close)
                 } else {
                     // Email is invalid, stay in the modal
@@ -195,7 +196,10 @@ impl Modal for BelljarConfigPrompt {
             }
             KeyCode::Esc => {
                 // Skip Belljar configuration
-                tracing::info!("User skipped Belljar configuration for property '{}'", self.property.name);
+                tracing::info!(
+                    "User skipped Belljar configuration for property '{}'",
+                    self.property.name
+                );
                 Ok(ModalAction::Close)
             }
             _ => {
@@ -213,7 +217,7 @@ impl Modal for BelljarConfigPrompt {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        
+
         // Set cursor position in the input field
         if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
@@ -232,8 +236,9 @@ impl Modal for BelljarConfigPrompt {
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
         // Input is on the second section (after info_area)
         let input_y = area.y + 6 + 1; // info area (6) + border (1)
+        #[allow(clippy::cast_possible_truncation)]
         let input_x = area.x + 1 + self.input.visual_cursor() as u16; // border (1) + cursor pos
-        
+
         Some(Position {
             x: input_x,
             y: input_y,

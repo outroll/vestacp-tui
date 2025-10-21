@@ -181,13 +181,14 @@ impl Modal for EditProperty {
                         tracing::error!("Failed to save edited property: {}", e);
                         return;
                     }
-                    
+
                     // Update Belljar config if it exists
                     use crate::models::{BelljarConfig, BelljarConfigAccess};
-                    if let Ok(config) = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await {
-                        if let Err(e) = property.upsert_belljar_config(&config.email).await {
-                            tracing::error!("Failed to update Belljar config: {}", e);
-                        }
+                    if let Ok(config) =
+                        BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
+                        && let Err(e) = property.upsert_belljar_config(&config.email).await
+                    {
+                        tracing::error!("Failed to update Belljar config: {}", e);
                     }
                 });
                 ModalAction::Close

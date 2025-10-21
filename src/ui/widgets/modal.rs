@@ -39,7 +39,6 @@ mod settings_changed;
 pub(crate) use settings_changed::SettingsChanged;
 
 mod email_prompt;
-pub(crate) use email_prompt::EmailPrompt;
 
 mod belljar_config_prompt;
 pub(crate) use belljar_config_prompt::BelljarConfigPrompt;
@@ -67,17 +66,6 @@ pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
     pub scheduler_client: &'a mut SchedulerClient,
     pub settings: &'a mut crate::models::Settings,
-}
-
-impl ModalStateAccess<'_> {
-    /// Save properties and settings to disk.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `PersistencyError` if the save operation fails.
-    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
-        crate::models::Property::save_properties(self.properties.properties(), self.settings).await
-    }
 }
 
 /// A special kind of widget that can be rendered on top of the main UI. It,

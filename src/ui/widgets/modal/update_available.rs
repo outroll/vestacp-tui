@@ -114,13 +114,13 @@ impl Modal for UpdateAvailable {
 
     fn render_modal(&mut self, f: &mut Frame) {
         let area = self.popup_area(f.area());
-        
+
         let title = if self.is_updating {
             " Update Available (Updating...) "
         } else {
             " Update Available "
         };
-        
+
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Cyan))
@@ -147,7 +147,7 @@ impl Modal for UpdateAvailable {
                 self.release.version
             )
         };
-        
+
         let message_paragraph = Paragraph::new(message)
             .style(Style::default())
             .alignment(Alignment::Center);

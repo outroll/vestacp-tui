@@ -223,78 +223,81 @@ impl Modal for FillVariables {
 
                 // Check if Belljar config exists
                 use crate::models::BelljarConfig;
-                let needs_email = !self.property.domain.is_empty() 
+                let needs_email = !self.property.domain.is_empty()
                     && !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists();
-                
+
                 if needs_email {
                     // Need to prompt for Belljar config
                     let property_for_prompt = self.property.clone();
-                    
+
                     // Spawn async property creation
                     let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
                     let settings = state.settings.clone();
                     let property = self.property.clone();
-                    
+
                     tokio::spawn(async move {
                         let mut property = property;
-                        
+
                         // Create instances
                         if let Err(e) = property.create_instances().await {
                             tracing::error!(?e, "Failed to create instances for property");
                             return;
                         }
-                        
+
                         // Add to list and save
                         props.push(property.clone());
-                        if let Err(e) = crate::models::Property::save_properties(&props, &settings).await {
+                        if let Err(e) =
+                            crate::models::Property::save_properties(&props, &settings).await
+                        {
                             tracing::error!(?e, "Failed to save properties");
                             return;
                         }
-                        
+
                         tracing::info!("Property '{}' created successfully", property.name);
                     });
-                    
+
                     // Transition to Belljar config prompt
                     return Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
-                        BelljarConfigPrompt::new(property_for_prompt)
+                        BelljarConfigPrompt::new(property_for_prompt),
                     ))));
-                } else {
-                    // No email needed, proceed normally
-                    let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
-                    let settings = state.settings.clone();
-                    let property = self.property.clone();
-                    
-                    tokio::spawn(async move {
-                        use crate::models::{BelljarConfig, BelljarConfigAccess};
-                        let mut property = property;
-                        
-                        // Create instances
-                        if let Err(e) = property.create_instances().await {
-                            tracing::error!(?e, "Failed to create instances for property");
-                            return;
-                        }
-                        
-                        // Add to list and save
-                        props.push(property.clone());
-                        if let Err(e) = crate::models::Property::save_properties(&props, &settings).await {
-                            tracing::error!(?e, "Failed to save properties");
-                            return;
-                        }
-                        
-                        // Update Belljar config if it exists and property has a domain
-                        if !property.domain.is_empty() {
-                            if let Ok(config) = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await {
-                                if let Err(e) = property.upsert_belljar_config(&config.email).await {
-                                    tracing::error!(?e, "Failed to update Belljar config");
-                                }
-                            }
-                        }
-                        
-                        tracing::info!("Property '{}' created successfully", property.name);
-                    });
-                    
-                    ModalAction::Close
                 }
+                // No email needed, proceed normally
+                let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
+                let settings = state.settings.clone();
+                let property = self.property.clone();
+
+                tokio::spawn(async move {
+                    use crate::models::{BelljarConfig, BelljarConfigAccess};
+                    let mut property = property;
+
+                    // Create instances
+                    if let Err(e) = property.create_instances().await {
+                        tracing::error!(?e, "Failed to create instances for property");
+                        return;
+                    }
+
+                    // Add to list and save
+                    props.push(property.clone());
+                    if let Err(e) =
+                        crate::models::Property::save_properties(&props, &settings).await
+                    {
+                        tracing::error!(?e, "Failed to save properties");
+                        return;
+                    }
+
+                    // Update Belljar config if it exists and property has a domain
+                    if !property.domain.is_empty()
+                        && let Ok(config) =
+                            BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
+                        && let Err(e) = property.upsert_belljar_config(&config.email).await
+                    {
+                        tracing::error!(?e, "Failed to update Belljar config");
+                    }
+
+                    tracing::info!("Property '{}' created successfully", property.name);
+                });
+
+                ModalAction::Close
             }
             (KeyCode::Up | KeyCode::BackTab, Some(cell)) if cell == self.cancel_button_cell() => {
                 self.state.select_previous_column();

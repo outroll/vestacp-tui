@@ -297,7 +297,11 @@ impl SchedulerModal {
         }
 
         // Save properties asynchronously without blocking
-        let props = modal_state.properties.properties().cloned().collect::<Vec<_>>();
+        let props = modal_state
+            .properties
+            .properties()
+            .cloned()
+            .collect::<Vec<_>>();
         let settings = modal_state.settings.clone();
         tokio::spawn(async move {
             if let Err(e) = crate::persistence::save(&props, &settings).await {
@@ -319,10 +323,7 @@ impl SchedulerModal {
     }
 
     /// Toggle the enabled state of the selected schedule
-    fn toggle_schedule(
-        &mut self,
-        modal_state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    fn toggle_schedule(&mut self, modal_state: &mut ModalStateAccess) -> ModalAction {
         if let Some(selected_idx) = self.schedule_list_state.selected()
             && let Some(schedule) = self.schedules.get_mut(selected_idx)
         {
@@ -338,14 +339,15 @@ impl SchedulerModal {
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
                 let settings = modal_state.settings.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await {
+                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await
+                    {
                         eprintln!("Failed to save properties: {err}");
                     }
                 });
             }
         }
 
-        Ok(ModalAction::None)
+        ModalAction::None
     }
 
     /// Delete the selected schedule
@@ -367,7 +369,8 @@ impl SchedulerModal {
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
                 let settings = modal_state.settings.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await {
+                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await
+                    {
                         eprintln!("Failed to save properties: {err}");
                     }
                 });
@@ -664,14 +667,14 @@ impl Modal for SchedulerModal {
                     return self.create_schedule(state);
                 }
                 SchedulerTab::ManageSchedules => {
-                    return self.toggle_schedule(state);
+                    return Ok(self.toggle_schedule(state));
                 }
             },
             Event::Key(KeyEvent {
                 code: KeyCode::Char(' '),
                 ..
             }) => match self.current_tab {
-                SchedulerTab::ManageSchedules => return self.toggle_schedule(state),
+                SchedulerTab::ManageSchedules => return Ok(self.toggle_schedule(state)),
                 SchedulerTab::CreateSchedule => {
                     self.handle_create_schedule_events(event);
                 }

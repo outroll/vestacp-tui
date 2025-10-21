@@ -29,8 +29,8 @@ impl EmailPrompt {
     fn validate_email(&self) -> bool {
         let email = self.email();
         // Basic email validation: contains @ and at least one character before and after
-        email.contains('@') 
-            && email.split('@').count() == 2 
+        email.contains('@')
+            && email.split('@').count() == 2
             && email.split('@').all(|part| !part.is_empty())
     }
 }
@@ -68,7 +68,7 @@ impl Widget for &mut EmailPrompt {
             } else {
                 Style::default().yellow()
             });
-        
+
         Paragraph::new(self.input.value())
             .block(input_block)
             .render(input_area, buf);
@@ -144,7 +144,7 @@ impl Modal for EmailPrompt {
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
-        
+
         // Set cursor position in the input field
         if let Some(pos) = self.get_cursor_position(area) {
             f.set_cursor_position(pos);
@@ -164,7 +164,7 @@ impl Modal for EmailPrompt {
         // Input is on the second section (after info_area)
         let input_y = area.y + 3 + 1; // info area (3) + border (1)
         let input_x = area.x + 1 + self.input.visual_cursor() as u16; // border (1) + cursor pos
-        
+
         Some(Position {
             x: input_x,
             y: input_y,

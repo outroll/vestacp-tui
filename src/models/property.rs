@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::incus::InstanceOperationError;
 
-use crate::models::instance::Instance;
 use crate::models::SaveFile;
+use crate::models::instance::Instance;
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
@@ -111,7 +111,7 @@ impl Property {
     ///
     /// Returns a `PersistencyError` if the file cannot be read, parsed, or doesn't
     /// contain the expected structure.
-    pub async fn load_from_file() -> Result<SaveFile, PersistencyError> {
+    pub(crate) async fn load_from_file() -> Result<SaveFile, PersistencyError> {
         let file_content = tokio::fs::read_to_string(Self::SAVE_PATH).await?;
         let save_file: SaveFile = serde_json::from_str(&file_content)?;
         Ok(save_file)
@@ -148,10 +148,7 @@ impl Property {
             "properties".to_string(),
             serde_json::to_value(properties.into_iter().collect::<Vec<_>>())?,
         );
-        obj.insert(
-            "settings".to_string(),
-            serde_json::to_value(settings)?,
-        );
+        obj.insert("settings".to_string(), serde_json::to_value(settings)?);
         let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj))?;
 
         tokio::fs::write(Self::SAVE_PATH, json).await?;
@@ -248,15 +245,15 @@ impl Property {
     /// - The instance status cannot be retrieved
     /// - No suitable IPv4 address is found
     pub async fn get_origin_url(&self) -> Result<String, InstanceOperationError> {
-        let instance = self.instances.first()
-            .ok_or_else(|| {
-                InstanceOperationError::InstanceNotFound(
-                    format!("Property '{}' has no instances", self.name)
-                )
-            })?;
-        
+        let instance = self.instances.first().ok_or_else(|| {
+            InstanceOperationError::InstanceNotFound(format!(
+                "Property '{}' has no instances",
+                self.name
+            ))
+        })?;
+
         let status = instance.get_status().await?;
-        
+
         // Find first non-loopback IPv4 address
         let ip = status
             .network
@@ -265,11 +262,12 @@ impl Property {
             .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
             .map(|addr| &addr.address)
             .ok_or_else(|| {
-                InstanceOperationError::InstanceNotFound(
-                    format!("No suitable IPv4 address found for instance '{}'", instance.name)
-                )
+                InstanceOperationError::InstanceNotFound(format!(
+                    "No suitable IPv4 address found for instance '{}'",
+                    instance.name
+                ))
             })?;
-        
+
         Ok(format!("http://{ip}"))
     }
 
@@ -289,7 +287,7 @@ impl Property {
         email: &str,
     ) -> Result<(), crate::models::BelljarError> {
         use crate::models::{BelljarConfig, BelljarConfigAccess, BelljarProperty};
-        
+
         // Load or create config
         let mut config = match BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await {
             Ok(config) => config,
@@ -299,27 +297,26 @@ impl Property {
             }
             Err(e) => return Err(e),
         };
-        
+
         // Get origin IP from the first instance
-        let origin = self.get_origin_url().await
-            .map_err(|e| crate::models::BelljarError::IO(
-                std::io::Error::other(e.to_string())
-            ))?;
-        
+        let origin = self
+            .get_origin_url()
+            .await
+            .map_err(|e| crate::models::BelljarError::IO(std::io::Error::other(e.to_string())))?;
+
         // Create property config with aliases
         let mut belljar_property = BelljarProperty::new(origin);
         if !self.aliases.is_empty() {
-            belljar_property = belljar_property.with_aliases(
-                self.aliases.iter().cloned().collect()
-            );
+            belljar_property =
+                belljar_property.with_aliases(self.aliases.iter().cloned().collect());
         }
-        
+
         // Upsert the property
         config.upsert_property(self.domain.clone(), belljar_property);
-        
+
         // Save config
         config.save_to_file(BelljarConfig::CONFIG_PATH).await?;
-        
+
         Ok(())
     }
 
@@ -330,7 +327,7 @@ impl Property {
     /// Returns a `BelljarError` if the config cannot be loaded or saved.
     pub async fn remove_from_belljar_config(&self) -> Result<(), crate::models::BelljarError> {
         use crate::models::{BelljarConfig, BelljarConfigAccess};
-        
+
         // Try to load config
         let mut config = match BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await {
             Ok(config) => config,
@@ -340,13 +337,13 @@ impl Property {
             }
             Err(e) => return Err(e),
         };
-        
+
         // Remove the property
         config.remove_property(&self.domain);
-        
+
         // Save config
         config.save_to_file(BelljarConfig::CONFIG_PATH).await?;
-        
+
         Ok(())
     }
 

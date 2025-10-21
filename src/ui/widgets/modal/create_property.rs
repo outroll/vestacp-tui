@@ -348,14 +348,14 @@ impl Modal for CreateProperty {
                             use crate::models::{BelljarConfig, BelljarConfigAccess};
                             let email_result = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
                                 .map(|config| config.email)
-                                .or_else(|e| {
+                                .map_err(|e| {
                                     if matches!(e, crate::models::BelljarError::IO(ref io_e) if io_e.kind() == std::io::ErrorKind::NotFound) {
                                         // Config doesn't exist - we need email from user
                                         // For now, skip Belljar config creation
                                         tracing::warn!("Belljar config not found, skipping Belljar integration");
-                                        Err(e)
+                                        e
                                     } else {
-                                        Err(e)
+                                        e
                                     }
                                 });
 
@@ -375,10 +375,10 @@ impl Modal for CreateProperty {
                             }
 
                             // Update Belljar config if we have email
-                            if let Ok(email) = email_result {
-                                if let Err(e) = property.upsert_belljar_config(&email).await {
-                                    tracing::error!(?e, "Failed to update Belljar config");
-                                }
+                            if let Ok(email) = email_result
+                                && let Err(e) = property.upsert_belljar_config(&email).await
+                            {
+                                tracing::error!(?e, "Failed to update Belljar config");
                             }
 
                             tracing::info!("Property '{}' created successfully", property.name);
