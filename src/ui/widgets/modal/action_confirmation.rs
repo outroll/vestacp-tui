@@ -1,8 +1,10 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, Paragraph};
+use tracing::{debug, error, info};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
@@ -10,7 +12,7 @@ use crate::ui::widgets::modal::Modal;
 use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
 
 type ActionFn =
-    Box<dyn Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error>>>;
+    Box<dyn Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error + Send>> + Send>;
 
 pub struct ActionConfirmation {
     pub action_text: String,
@@ -37,7 +39,8 @@ impl ActionConfirmation {
         action_text: impl Into<String>,
         confirmation_text: impl Into<String>,
         title: impl Into<String>,
-        action: impl Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error>>
+        action: impl Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error + Send>>
+        + Send
         + 'static,
     ) -> Self {
         Self {
@@ -49,21 +52,58 @@ impl ActionConfirmation {
         }
     }
 
-    pub fn delete_property(name: impl Into<String>, domain: impl Into<String>) -> Self {
+    pub async fn delete_property(name: impl Into<String>, domain: impl Into<String>) -> Self {
+        let domain_str = domain.into();
         Self::new(
             format!("You are about to delete the property '{}'.", name.into()),
-            domain,
+            domain_str.clone(),
             "Delete Property",
             move |state| {
-                state.properties.remove_selected();
-                // Spawn async save operation without blocking
-                let props = state.properties.properties().cloned().collect::<Vec<_>>();
-            let settings = state.settings.clone();
-            tokio::spawn(async move {
-                if let Err(e) = crate::persistence::save(&props, &settings).await {
-                    tracing::error!("Failed to save property after restoring deployment: {}", e);
+                tracing::info!("Delete property action executing");
+
+                // Clone the property before removing it from state
+                let property_to_delete = state.properties.selected().cloned();
+
+                if let Some(ref property) = property_to_delete {
+                    info!(
+                        property_name = %property.name,
+                        property_domain = %property.domain,
+                        "Removing property from UI state"
+                    );
                 }
-            });
+
+                // Remove the property from UI state BEFORE saving
+                state.properties.remove_selected();
+
+                if let Some(property) = property_to_delete {
+                    // Spawn async task to delete instances and cleanup
+                    tokio::spawn(async move {
+                        // Step 1: Delete all instances
+                        if let Err(errs) = property.delete_instances().await {
+                            for (instance_name, err) in errs {
+                                error!("Failed to delete instance '{}': {}", instance_name, err);
+                            }
+                            // Continue with cleanup even if some instances failed
+                        }
+
+                        // Step 2: Remove from Belljar config
+                        if let Err(e) = property.remove_from_belljar_config().await {
+                            error!("Failed to remove property from Belljar config: {}", e);
+                        }
+
+                        info!("Property '{}' deleted successfully", property.domain);
+                    });
+
+                    // Save the updated properties list (without the deleted property)
+                    let props = state.properties.properties().cloned().collect::<Vec<_>>();
+                    let settings = state.settings.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = crate::persistence::save(&props, &settings).await {
+                            error!("Failed to save properties after deletion: {}", e);
+                        }
+                    });
+                }
+
                 Ok(ModalAction::Close)
             },
         )
@@ -218,21 +258,32 @@ impl Widget for &mut ActionConfirmation {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for ActionConfirmation {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
             }) => {
+                debug!(
+                    input_value = %self.input.value(),
+                    confirmation_text = %self.confirmation_text,
+                    matches = %(self.input.value() == self.confirmation_text),
+                    "Enter pressed in confirmation modal"
+                );
+                debug!(input = ?self.input.value(), "Current input value");
+                debug!(?self.confirmation_text, "Expected confirmation text");
                 if self.input.value() == self.confirmation_text {
+                    info!("Confirmation text matches, executing action");
                     (self.action)(state)?
                 } else {
+                    debug!("Confirmation text does not match, ignoring Enter");
                     ModalAction::None
                 }
             }

@@ -18,7 +18,8 @@ pub(crate) enum ClientError {
     Ipc(#[from] IpcError),
     #[error(transparent)]
     Nix(#[from] nix::errno::Errno),
-    #[error("Timeout waiting for scheduler daemon to start.\n\
+    #[error(
+        "Timeout waiting for scheduler daemon to start.\n\
              The daemon process was forked but did not become responsive within 5 seconds.\n\
              \n\
              Possible causes:\n\
@@ -29,7 +30,8 @@ pub(crate) enum ClientError {
              Troubleshooting:\n\
              - Check 'vestacp-lite.log' for error messages\n\
              - Try running with '--daemon' flag separately to see startup messages\n\
-             - Ensure no other instance is running on port 127.0.0.1:34567")]
+             - Ensure no other instance is running on port 127.0.0.1:34567"
+    )]
     Timeout,
 }
 

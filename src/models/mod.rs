@@ -13,6 +13,8 @@ mod settings;
 pub(crate) use settings::{AutoUpdateSetting, Settings};
 mod save_file;
 pub(crate) use save_file::SaveFile;
+pub(crate) mod belljar;
+pub(crate) use belljar::{BelljarConfig, BelljarConfigAccess, BelljarError, BelljarProperty};
 
 /// Error types for persistence operations.
 ///

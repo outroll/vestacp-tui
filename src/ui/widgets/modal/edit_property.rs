@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools as _;
 use ratatui::prelude::*;
@@ -121,12 +122,13 @@ impl Widget for &mut EditProperty {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for EditProperty {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
@@ -174,9 +176,21 @@ impl Modal for EditProperty {
                 // Spawn async save operation without blocking
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
+                let property = self.property.clone();
                 tokio::spawn(async move {
+                    // Save properties
                     if let Err(e) = crate::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save edited property: {}", e);
+                        return;
+                    }
+
+                    // Update Belljar config if it exists
+                    use crate::models::{BelljarConfig, BelljarConfigAccess};
+                    if let Ok(config) =
+                        BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
+                        && let Err(e) = property.upsert_belljar_config(&config.email).await
+                    {
+                        tracing::error!("Failed to update Belljar config: {}", e);
                     }
                 });
                 ModalAction::Close

@@ -1,0 +1,15 @@
+{
+  "email": "admin@example.com",
+  "properties": {
+    "myapp.outroll.net": {
+      "origin": "http://10.240.153.4", // Incus-provisioned instance IP
+      "aliases": [
+        "www.myapp.outroll.net",
+        "app.outroll.net"
+      ]
+    },
+    "api.outroll.net": {
+      "origin": "http://10.240.153.5" // Incus-provisioned instance IP
+    }
+  }
+}

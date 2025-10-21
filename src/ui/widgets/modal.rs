@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
@@ -38,6 +39,11 @@ pub(crate) use update_available::UpdateAvailable;
 mod settings_changed;
 pub(crate) use settings_changed::SettingsChanged;
 
+mod email_prompt;
+
+mod belljar_config_prompt;
+pub(crate) use belljar_config_prompt::BelljarConfigPrompt; 
+
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
@@ -63,32 +69,22 @@ pub(crate) struct ModalStateAccess<'a> {
     pub settings: &'a mut crate::models::Settings,
 }
 
-impl ModalStateAccess<'_> {
-    /// Save properties and settings to disk.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `PersistencyError` if the save operation fails.
-    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
-        crate::models::Property::save_properties(self.properties.properties(), self.settings).await
-    }
-}
-
 /// A special kind of widget that can be rendered on top of the main UI. It,
 /// however, does not implement [`Widget`] or [`StatefulWidget`], because
 /// it can't know which one to implement, as it depends on the Modal's state
 /// handling characteristic. Instead, a function is used to call the respective
 /// render methods.
+#[async_trait]
 pub(crate) trait Modal: std::fmt::Debug {
     /// Handles an event for the modal widget.
     /// The event may modify the modal state, the app state or trigger some
     ///other action. Returns an action to be handled by the caller.
     #[must_use = "The returned ModalAction must be handled by the caller"]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>>;
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>>;
     /// Renders the modal widget.
     ///
     /// This is not modeled as any kind of supertrait due to there being several

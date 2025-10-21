@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
@@ -6,7 +7,7 @@ use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 #[derive(Debug)]
-pub struct ErrorMessage(pub Box<dyn std::error::Error>);
+pub struct ErrorMessage(pub Box<dyn std::error::Error + Send>);
 
 impl ErrorMessage {
     fn formatted_message(&self) -> String {
@@ -36,12 +37,13 @@ impl Widget for &ErrorMessage {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for ErrorMessage {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         _: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,

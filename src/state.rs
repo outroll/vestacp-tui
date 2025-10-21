@@ -89,7 +89,7 @@ impl State {
 
             match event {
                 EventKind::Interaction(event) => {
-                    self.handle_event(&event);
+                    self.handle_event(&event).await;
                 }
                 EventKind::Tick => {}
                 EventKind::Error(err) => {

@@ -93,15 +93,16 @@ impl ServerConnection {
         // Load properties, or use empty vec if file doesn't exist (first run)
         let properties = match crate::persistence::load().await {
             Ok((properties, _settings)) => properties,
-            Err(crate::models::PersistencyError::IO(e)) 
-                if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(crate::models::PersistencyError::IO(e))
+                if e.kind() == std::io::ErrorKind::NotFound =>
+            {
                 tracing::debug!("No save file found, returning empty schedule count");
                 vec![]
             }
             Err(e) => {
                 return Err(SchedulerError::DaemonError(format!(
                     "Failed to load properties: {e}"
-                )))
+                )));
             }
         };
 
@@ -126,14 +127,15 @@ impl ServerConnection {
         let properties = match crate::persistence::load().await {
             Ok((properties, _settings)) => properties,
             Err(crate::models::PersistencyError::IO(e))
-                if e.kind() == std::io::ErrorKind::NotFound => {
+                if e.kind() == std::io::ErrorKind::NotFound =>
+            {
                 tracing::debug!("No save file found, no schedules to run");
                 return Ok(true);
             }
             Err(e) => {
                 return Err(SchedulerError::DaemonError(format!(
                     "Failed to load properties: {e}"
-                )))
+                )));
             }
         };
 

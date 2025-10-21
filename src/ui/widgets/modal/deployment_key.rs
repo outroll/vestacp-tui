@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use std::cell::LazyCell;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
@@ -111,13 +112,14 @@ impl Widget for &mut DeploymentKey {
     }
 }
 
+#[async_trait]
 impl Modal for DeploymentKey {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
@@ -135,12 +137,12 @@ impl Modal for DeploymentKey {
                 property.deployment_key = Some(self.key().clone());
                 // Spawn async save operation without blocking
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
-            let settings = state.settings.clone();
-            tokio::spawn(async move {
-                if let Err(e) = crate::persistence::save(&props, &settings).await {
-                    tracing::error!("Failed to save new property: {}", e);
-                }
-            });
+                let settings = state.settings.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = crate::persistence::save(&props, &settings).await {
+                        tracing::error!("Failed to save new property: {}", e);
+                    }
+                });
 
                 ModalAction::Close
             }

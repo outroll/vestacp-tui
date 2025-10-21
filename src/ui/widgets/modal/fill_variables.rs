@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use std::collections::HashMap;
 use std::iter::once;
 
@@ -11,9 +12,10 @@ use tui_input::{Input, backend::crossterm::EventHandler as _};
 
 use crate::incus::clean_identifier;
 use crate::models::Instance;
+use crate::state::Focus;
 use crate::{
     models::Property,
-    ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block},
+    ui::widgets::modal::{BelljarConfigPrompt, Modal, ModalAction, ModalStateAccess, modal_block},
     util::Cursor,
 };
 
@@ -177,13 +179,14 @@ impl Widget for &mut FillVariables {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for FillVariables {
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
@@ -220,11 +223,80 @@ impl Modal for FillVariables {
 
                 error!(?self.property.instances);
 
-                // Spawn async property finalization without blocking
+                // Check if Belljar config exists
+                use crate::models::BelljarConfig;
+                let needs_email = !self.property.domain.is_empty()
+                    && !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists();
+
+                if needs_email {
+                    // Need to prompt for Belljar config
+                    let property_for_prompt = self.property.clone();
+
+                    // Spawn async property creation
+                    let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
+                    let settings = state.settings.clone();
+                    let property = self.property.clone();
+
+                    tokio::spawn(async move {
+                        let mut property = property;
+
+                        // Create instances
+                        if let Err(e) = property.create_instances().await {
+                            tracing::error!(?e, "Failed to create instances for property");
+                            return;
+                        }
+
+                        // Add to list and save
+                        props.push(property.clone());
+                        if let Err(e) =
+                            crate::models::Property::save_properties(&props, &settings).await
+                        {
+                            tracing::error!(?e, "Failed to save properties");
+                            return;
+                        }
+
+                        tracing::info!("Property '{}' created successfully", property.name);
+                    });
+
+                    // Transition to Belljar config prompt
+                    return Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
+                        BelljarConfigPrompt::new(property_for_prompt),
+                    ))));
+                }
+                // No email needed, proceed normally
+                let mut props = state.properties.properties().cloned().collect::<Vec<_>>();
+                let settings = state.settings.clone();
                 let property = self.property.clone();
+
                 tokio::spawn(async move {
-                    println!("Property variables filled for: {}", property.name);
-                    // finish_create_property would need to be redesigned for async architecture
+                    use crate::models::{BelljarConfig, BelljarConfigAccess};
+                    let mut property = property;
+
+                    // Create instances
+                    if let Err(e) = property.create_instances().await {
+                        tracing::error!(?e, "Failed to create instances for property");
+                        return;
+                    }
+
+                    // Add to list and save
+                    props.push(property.clone());
+                    if let Err(e) =
+                        crate::models::Property::save_properties(&props, &settings).await
+                    {
+                        tracing::error!(?e, "Failed to save properties");
+                        return;
+                    }
+
+                    // Update Belljar config if it exists and property has a domain
+                    if !property.domain.is_empty()
+                        && let Ok(config) =
+                            BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
+                        && let Err(e) = property.upsert_belljar_config(&config.email).await
+                    {
+                        tracing::error!(?e, "Failed to update Belljar config");
+                    }
+
+                    tracing::info!("Property '{}' created successfully", property.name);
                 });
 
                 ModalAction::Close

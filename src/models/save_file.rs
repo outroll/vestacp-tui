@@ -10,10 +10,10 @@ pub(crate) struct SaveFile {
     /// Application version that saved this file
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    
+
     /// List of properties (containers) managed by the app
     pub properties: Vec<Property>,
-    
+
     /// Application settings
     #[serde(default)]
     pub settings: Settings,

@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
@@ -228,12 +229,13 @@ impl Widget for &mut SnapshotSelection {
     }
 }
 
+#[async_trait]
 impl Modal for SnapshotSelection {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
-        state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        _state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         // If still loading, only allow escape
         if self.loading {
             if let Event::Key(KeyEvent {
