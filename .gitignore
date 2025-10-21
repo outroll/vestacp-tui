@@ -12,7 +12,8 @@ target/
 # Project files
 vestacp_lite.json
 *.log
-.aider*
 
 # Belljar config (but keep example)
 belljar/config.json
+
+CLAUDE.md
