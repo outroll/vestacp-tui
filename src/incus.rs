@@ -99,6 +99,66 @@ pub(crate) fn clean_identifier(input_string: &str) -> String {
         .collect()
 }
 
+/// Deletes an instance and all its data.
+///
+/// This function forcefully stops and removes an instance using the Incus REST API.
+/// The instance is stopped before deletion if it's running, and the operation waits
+/// for completion.
+///
+/// # Errors
+///
+/// Returns an `IncusError` if the instance cannot be deleted.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use vestacp_lite::incus::delete_instance;
+/// delete_instance("my-instance").await?;
+/// # Ok::<(), vestacp_lite::incus::IncusError>(())
+/// ```
+#[tracing::instrument(err)]
+pub(crate) async fn delete_instance(instance_name: &str) -> Result<(), IncusError> {
+    // Step 1: Stop the instance forcefully if it's running
+    let mut stop_command = command();
+    stop_command
+        .args(["query", "--request", "PUT"])
+        .arg(format!("/1.0/instances/{instance_name}/state"))
+        .arg("--wait")
+        .arg("--data")
+        .arg(r#"{"action":"stop","force":true}"#);
+
+    debug!(?stop_command, "Stopping instance before deletion");
+
+    let stop_output = stop_command.output().await?;
+    if !stop_output.status.success() {
+        // Log the error but continue - instance might already be stopped
+        let stderr = String::from_utf8_lossy(&stop_output.stderr);
+        debug!(%instance_name, %stderr, "Failed to stop instance (might already be stopped)");
+    } else {
+        debug!(%instance_name, "Instance stopped successfully");
+    }
+
+    // Step 2: Delete the instance
+    let mut delete_command = command();
+    delete_command
+        .args(["query", "--request", "DELETE"])
+        .arg(format!("/1.0/instances/{instance_name}"))
+        .arg("--wait");
+
+    debug!(?delete_command, "Deleting instance via REST API");
+
+    let delete_output = delete_command.output().await?;
+    if delete_output.status.success() {
+        debug!(%instance_name, "Instance deleted successfully");
+        Ok(())
+    } else {
+        Err(IncusError::UnsuccessfulCommand {
+            command: command_to_vec(&delete_command),
+            output: delete_output,
+        })
+    }
+}
+
 /// Launches a new instance with the specified configuration.
 ///
 /// This function creates and starts a new instance using the Incus runtime.

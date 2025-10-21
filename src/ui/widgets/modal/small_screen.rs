@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::{ToLine, ToSpan};
@@ -27,7 +28,7 @@ impl SmallScreen {
     }
 
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub fn handle_event(event: &Event) {
+    pub async fn handle_event(event: &Event) {
         if let Event::Key(KeyEvent {
             code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,
             ..
@@ -60,12 +61,13 @@ impl Widget for &SmallScreen {
         .render(area, buf);
     }
 }
+#[async_trait]
 impl Modal for SmallScreen {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         _state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Self::handle_event(event);
         Ok(ModalAction::None)
     }

@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
@@ -149,12 +150,13 @@ impl Widget for &mut BelljarConfigPrompt {
     }
 }
 
+#[async_trait]
 impl Modal for BelljarConfigPrompt {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // Pass other events to the input
             self.input.handle_event(event);

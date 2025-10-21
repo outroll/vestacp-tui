@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use std::fmt;
 use std::str::FromStr as _;
 
@@ -223,8 +224,8 @@ impl SchedulerModal {
     /// Create a new schedule from the form data
     fn create_schedule(
         &mut self,
-        modal_state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let name = self.form_state.schedule_name.value().trim();
         if name.is_empty() {
             self.error_message = Some("Schedule name cannot be empty".to_string());
@@ -261,10 +262,10 @@ impl SchedulerModal {
                 };
 
                 let expire_days: u64 = expire_days_str.parse().map_err(|_| {
-                    std::io::Error::new(
+                    Box::new(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
                         "Invalid expire days value",
-                    )
+                    )) as Box<dyn std::error::Error + Send>
                 })?;
 
                 Schedule::custom(cron, expire_days)
@@ -287,7 +288,7 @@ impl SchedulerModal {
             period,
         );
 
-        if let Some(property) = modal_state.properties.selected_mut()
+        if let Some(property) = state.properties.selected_mut()
             && let Some(instance) = property
                 .instances
                 .iter_mut()
@@ -297,12 +298,12 @@ impl SchedulerModal {
         }
 
         // Save properties asynchronously without blocking
-        let props = modal_state
+        let props = state
             .properties
             .properties()
             .cloned()
             .collect::<Vec<_>>();
-        let settings = modal_state.settings.clone();
+        let settings = state.settings.clone();
         tokio::spawn(async move {
             if let Err(e) = crate::persistence::save(&props, &settings).await {
                 tracing::error!("Failed to save property after scheduler update: {}", e);
@@ -354,7 +355,7 @@ impl SchedulerModal {
     fn delete_schedule(
         &mut self,
         modal_state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         if let Some(selected_idx) = self.schedule_list_state.selected()
             && let Some(schedule) = self.schedules.get(selected_idx)
         {
@@ -634,12 +635,13 @@ impl SchedulerModal {
     }
 }
 
+#[async_trait]
 impl Modal for SchedulerModal {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         // Clear error message on any new input
         if matches!(event, Event::Key(_)) {
             self.error_message = None;

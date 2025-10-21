@@ -19,7 +19,7 @@ impl State {
     /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
     /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) fn handle_event(&mut self, event: &Event) {
+    pub(crate) async fn handle_event(&mut self, event: &Event) {
         if self.small_screen {
             SmallScreen::handle_event(event);
             return;
@@ -34,7 +34,7 @@ impl State {
 
             // An error message is basically the same as any other modal, but with higher priority.
             if let Some(modal) = &mut self.error_message {
-                let action = match modal.handle_event(event, &mut modal_state) {
+                let action = match modal.handle_event(event, &mut modal_state).await {
                     Ok(action) => action,
                     Err(err) => {
                         self.error_message = Some(ErrorMessage(err));
@@ -58,7 +58,7 @@ impl State {
 
             match &mut self.focus {
                 Focus::Modal(modal) => {
-                    let action = match modal.handle_event(event, &mut modal_state) {
+                    let action = match modal.handle_event(event, &mut modal_state).await {
                         Ok(action) => action,
                         Err(err) => {
                             self.error_message = Some(ErrorMessage(err));
@@ -93,7 +93,7 @@ impl State {
             self.handle_mouse_event(*mouse);
         }
 
-        self.handle_global_events(event);
+        self.handle_global_events(event).await;
     }
 
     fn handle_mouse_event(&mut self, mouse: MouseEvent) {
@@ -111,7 +111,7 @@ impl State {
         }
     }
 
-    fn handle_global_events(&mut self, event: &Event) {
+    async fn handle_global_events(&mut self, event: &Event) {
         let Event::Key(key) = event else { return };
 
         match key.code {
@@ -128,7 +128,7 @@ impl State {
                 self.handle_add_property();
             }
             KeyCode::Char('d') => {
-                self.handle_delete_property();
+                self.handle_delete_property().await;
             }
             KeyCode::Char('e') => {
                 self.handle_edit_property();
@@ -191,12 +191,11 @@ impl State {
         self.focus = Focus::Modal(Box::new(CreateProperty::new(templates)));
     }
 
-    fn handle_delete_property(&mut self) {
+    async fn handle_delete_property(&mut self) {
         if let Some(property) = self.properties.selected() {
-            self.focus = Focus::Modal(Box::new(ActionConfirmation::delete_property(
-                &property.name,
-                &property.domain,
-            )));
+            self.focus = Focus::Modal(Box::new(
+                ActionConfirmation::delete_property(&property.name, &property.domain).await,
+            ));
         }
     }
 

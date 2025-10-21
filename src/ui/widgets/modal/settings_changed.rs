@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
@@ -38,12 +39,13 @@ impl Widget for &SettingsChanged {
     }
 }
 
+#[async_trait]
 impl Modal for SettingsChanged {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
-        _: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+        _state: &mut ModalStateAccess,
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Ok(match event {
             Event::Key(_) => ModalAction::Close,
             _ => ModalAction::None,

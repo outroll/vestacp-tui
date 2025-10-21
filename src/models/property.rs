@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 
-use crate::incus::InstanceOperationError;
+use crate::incus::{delete_instance, InstanceOperationError};
 
 use crate::models::SaveFile;
 use crate::models::instance::Instance;
@@ -355,6 +355,28 @@ impl Property {
         for instance in &self.instances {
             if let Err(err) = instance.snapshot().await {
                 errs.insert(&instance.name, err);
+            }
+        }
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        Ok(())
+    }
+
+    /// Deletes all instances belonging to this property.
+    ///
+    /// This method forcefully stops and removes all Incus instances
+    /// associated with this property.
+    ///
+    /// # Errors
+    ///
+    /// Returns a map of instance names to errors for any instances that failed to delete.
+    /// If all instances delete successfully, returns Ok(()).
+    pub(crate) async fn delete_instances(&self) -> Result<(), HashMap<&str, InstanceOperationError>> {
+        let mut errs = HashMap::<&str, _>::new();
+        for instance in &self.instances {
+            if let Err(err) = delete_instance(&instance.name).await {
+                errs.insert(&instance.name, InstanceOperationError::Incus(err));
             }
         }
         if !errs.is_empty() {

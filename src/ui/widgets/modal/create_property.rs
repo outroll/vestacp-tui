@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -125,7 +126,7 @@ impl CreateProperty {
     }
 
     /// The fields are now completely edited, and the Property instance can begin building.
-    fn handle_create_property(&mut self) -> Result<PropertyCreationStatus, PropertyCreationError> {
+    async fn handle_create_property(&mut self) -> Result<PropertyCreationStatus, PropertyCreationError> {
         if let Err(err) = self.validate_inputs() {
             error!(?err, "Failed to create property due to validation error.");
             return Err(err);
@@ -139,16 +140,22 @@ impl CreateProperty {
         };
 
         // Check if any template defines any variables.
-        let mut template_read = template
-            .try_write()
-            .expect("Failed to acquire write lock on template");
+        // Clone the instances out of the lock first to avoid holding the lock across await
+        let instances_to_process = {
+            let template_read = template
+                .try_write()
+                .expect("Failed to acquire write lock on template");
+            template_read.instances.clone()
+        };
+
         let mut property_vars = HashMap::new();
         let mut instances = vec![];
-        for instance in &mut template_read.instances {
-            let instance_vars = instance.get_vars_blocking()?;
-            property_vars.insert(instance.name.as_str(), instance_vars);
+        for mut instance in instances_to_process {
+            let instance_vars = instance.get_vars().await?;
+            let instance_name = instance.name.clone();
+            property_vars.insert(instance_name.clone(), instance_vars);
             instances.push(Instance::new(
-                &instance.name,
+                &instance_name,
                 self.input_name.value(),
                 instance.clone(),
                 [], // no vars set yet
@@ -271,13 +278,14 @@ impl Widget for &mut CreateProperty {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for CreateProperty {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input
@@ -289,7 +297,7 @@ impl Modal for CreateProperty {
 
         let res = match (code, self.state.selected_cell()) {
             (KeyCode::Enter, Some(CREATE_BUTTON_CELL)) => {
-                let property_status = match self.handle_create_property() {
+                let property_status = match self.handle_create_property().await {
                     Ok(property) => property,
                     Err(err) => return Err(Box::new(err)),
                 };

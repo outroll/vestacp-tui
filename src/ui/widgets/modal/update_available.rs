@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Flex, Layout};
 use ratatui::prelude::*;
@@ -30,7 +31,7 @@ impl UpdateAvailable {
     fn handle_button_action(
         &mut self,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         match self.selected_button {
             0 => {
                 // Always - update setting and trigger update
@@ -42,11 +43,11 @@ impl UpdateAvailable {
                         tracing::error!("Failed to save settings after autoupdate change: {}", e);
                     }
                 });
-                self.trigger_update(state)
+                Ok(self.trigger_update(state))
             }
             1 => {
                 // Yes (once) - don't change setting, just trigger update
-                self.trigger_update(state)
+                Ok(self.trigger_update(state))
             }
             2 => {
                 // No (once) - just close
@@ -68,22 +69,20 @@ impl UpdateAvailable {
         }
     }
 
-    fn trigger_update(
-        &mut self,
-        _state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    fn trigger_update(&mut self, _state: &mut ModalStateAccess) -> ModalAction {
         self.is_updating = true;
         // Return action to signal the app should exit and apply update
-        Ok(ModalAction::ApplyUpdate(self.release.clone()))
+        ModalAction::ApplyUpdate(self.release.clone())
     }
 }
 
+#[async_trait]
 impl Modal for UpdateAvailable {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         // Don't allow interaction while updating
         if self.is_updating {
             return Ok(ModalAction::None);

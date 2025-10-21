@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools as _;
 use ratatui::prelude::*;
@@ -121,12 +122,13 @@ impl Widget for &mut EditProperty {
 }
 
 #[allow(clippy::cast_possible_truncation)]
+#[async_trait]
 impl Modal for EditProperty {
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code: key, .. }) = event else {
             // We only handle navigation with a keycode
             // Other codes will only be sent to the input

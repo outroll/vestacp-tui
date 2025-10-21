@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::Event;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
@@ -41,7 +42,7 @@ pub(crate) use settings_changed::SettingsChanged;
 mod email_prompt;
 
 mod belljar_config_prompt;
-pub(crate) use belljar_config_prompt::BelljarConfigPrompt;
+pub(crate) use belljar_config_prompt::BelljarConfigPrompt; 
 
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
@@ -73,16 +74,17 @@ pub(crate) struct ModalStateAccess<'a> {
 /// it can't know which one to implement, as it depends on the Modal's state
 /// handling characteristic. Instead, a function is used to call the respective
 /// render methods.
+#[async_trait]
 pub(crate) trait Modal: std::fmt::Debug {
     /// Handles an event for the modal widget.
     /// The event may modify the modal state, the app state or trigger some
     ///other action. Returns an action to be handled by the caller.
     #[must_use = "The returned ModalAction must be handled by the caller"]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>>;
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>>;
     /// Renders the modal widget.
     ///
     /// This is not modeled as any kind of supertrait due to there being several

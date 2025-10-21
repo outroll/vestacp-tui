@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan;
@@ -65,13 +66,14 @@ impl Widget for &Help {
     }
 }
 
+#[async_trait]
 impl Modal for Help {
     #[tracing::instrument(level = tracing::Level::TRACE)]
-    fn handle_event(
+    async fn handle_event(
         &mut self,
         event: &Event,
         state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error>> {
+    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         Ok(match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Char('q' | 'Q' | 'h') | KeyCode::Esc | KeyCode::Enter,
