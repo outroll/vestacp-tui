@@ -72,6 +72,9 @@ impl ActionConfirmation {
                     );
                 }
 
+                // Remove the property from UI state BEFORE saving
+                state.properties.remove_selected();
+
                 if let Some(property) = property_to_delete {
                     // Spawn async task to delete instances and cleanup
                     tokio::spawn(async move {
@@ -100,9 +103,6 @@ impl ActionConfirmation {
                         }
                     });
                 }
-
-                // Remove the property from UI state
-                state.properties.remove_selected();
 
                 Ok(ModalAction::Close)
             },
