@@ -88,13 +88,33 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
         .areas(area);
 
+    // Calculate inner area first to check scroll indicators
+    let temp_block = Block::new()
+        .borders(Borders::BOTTOM | Borders::LEFT | Borders::TOP);
+    let properties_inner_area = temp_block.inner(properties_area);
+
+    // Render block with title
     let properties_block = Block::new()
         .borders(Borders::BOTTOM | Borders::LEFT | Borders::TOP)
         .title("Properties");
     f.render_widget(&properties_block, properties_area);
-    let properties_area = properties_block.inner(properties_area);
 
-    f.render_widget(&mut state.properties, properties_area);
+    // Add scroll indicators to border corners
+    let buf = f.buffer_mut();
+    if state.properties.can_scroll_up(properties_inner_area.height) {
+        // Place ^ at top-right corner of the border
+        if let Some(cell) = buf.cell_mut((properties_area.right().saturating_sub(1), properties_area.top())) {
+            cell.set_symbol("^");
+        }
+    }
+    if state.properties.can_scroll_down(properties_inner_area.height) {
+        // Place v at bottom-right corner of the border
+        if let Some(cell) = buf.cell_mut((properties_area.right().saturating_sub(1), properties_area.bottom().saturating_sub(1))) {
+            cell.set_symbol("v");
+        }
+    }
+
+    f.render_widget(&mut state.properties, properties_inner_area);
 
     // Split right column into: details, containers, deployments, guide
     let [details_area, instances_area] = Layout::default()
@@ -124,12 +144,33 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         bottom_right: line::BOTTOM_RIGHT,
         ..Default::default()
     };
+    
+    // Calculate inner area first to check scroll indicators
+    let temp_block = Block::bordered().border_set(instances_set);
+    let instances_inner_area = temp_block.inner(instances_area);
+    
+    // Render block with title
     let instances_block = Block::bordered()
         .border_set(instances_set)
         .title("Instances");
     f.render_widget(&instances_block, instances_area);
-    let instances_area = instances_block.inner(instances_area);
-    f.render_widget(&mut state.instances, instances_area);
+    
+    // Add scroll indicators to border corners
+    let buf = f.buffer_mut();
+    if state.instances.can_scroll_up(instances_inner_area.height) {
+        // Place ^ at top-right corner of the border
+        if let Some(cell) = buf.cell_mut((instances_area.right().saturating_sub(1), instances_area.top())) {
+            cell.set_symbol("^");
+        }
+    }
+    if state.instances.can_scroll_down(instances_inner_area.height) {
+        // Place v at bottom-right corner of the border
+        if let Some(cell) = buf.cell_mut((instances_area.right().saturating_sub(1), instances_area.bottom().saturating_sub(1))) {
+            cell.set_symbol("v");
+        }
+    }
+    
+    f.render_widget(&mut state.instances, instances_inner_area);
 }
 
 fn render_footer(f: &mut Frame, state: &State, area: Rect) {

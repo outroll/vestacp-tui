@@ -99,6 +99,22 @@ impl PropertyList {
     pub fn properties(&self) -> impl Iterator<Item = &Property> {
         self.list.iter().map(|item| &item.item)
     }
+
+    /// Check if there are items above the currently visible area
+    pub fn can_scroll_up(&self, _visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        offset > 0
+    }
+
+    /// Check if there are items below the currently visible area
+    pub fn can_scroll_down(&self, visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        let total_items = self.list.len();
+        let visible_items = visible_height as usize;
+        
+        // Can scroll down if there are items beyond the visible area
+        offset + visible_items < total_items
+    }
 }
 
 impl Clickable for PropertyList {

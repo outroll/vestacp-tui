@@ -159,6 +159,22 @@ impl InstanceList {
         }
     }
 
+    /// Check if there are items above the currently visible area
+    pub fn can_scroll_up(&self, _visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        offset > 0
+    }
+
+    /// Check if there are items below the currently visible area
+    pub fn can_scroll_down(&self, visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        let total_items = self.instance_status.len();
+        let visible_items = visible_height as usize;
+        
+        // Can scroll down if there are items beyond the visible area
+        offset + visible_items < total_items
+    }
+
     // Precision is not needed since we are only human-friendly values.
     #[allow(clippy::cast_precision_loss)]
     fn display_parts<'a>(
