@@ -126,7 +126,9 @@ impl CreateProperty {
     }
 
     /// The fields are now completely edited, and the Property instance can begin building.
-    async fn handle_create_property(&mut self) -> Result<PropertyCreationStatus, PropertyCreationError> {
+    async fn handle_create_property(
+        &mut self,
+    ) -> Result<PropertyCreationStatus, PropertyCreationError> {
         if let Err(err) = self.validate_inputs() {
             error!(?err, "Failed to create property due to validation error.");
             return Err(err);

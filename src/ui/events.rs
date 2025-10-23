@@ -3,7 +3,6 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
-use tracing::warn;
 
 use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
@@ -159,6 +158,8 @@ impl State {
         match (&self.focus, self.properties.selected()) {
             (Focus::Properties, _property) => {
                 self.focus = Focus::Instances;
+                // Auto-select first instance if none is selected
+                self.instances.select_first_if_none();
             }
             (Focus::Instances, _) => {
                 self.focus = Focus::Properties;

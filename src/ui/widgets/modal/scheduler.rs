@@ -298,11 +298,7 @@ impl SchedulerModal {
         }
 
         // Save properties asynchronously without blocking
-        let props = state
-            .properties
-            .properties()
-            .cloned()
-            .collect::<Vec<_>>();
+        let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
         tokio::spawn(async move {
             if let Err(e) = crate::persistence::save(&props, &settings).await {

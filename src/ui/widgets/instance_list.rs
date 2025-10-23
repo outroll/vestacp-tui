@@ -66,6 +66,16 @@ impl InstanceList {
         self.state.selected()
     }
 
+    /// Select the first instance if none is currently selected and instances exist
+    pub fn select_first_if_none(&mut self) {
+        if self.state.selected().is_none()
+            && let Some(property) = &self.property
+                && !property.instances.is_empty() {
+                    self.state.select_first();
+                    trace!("Auto-selected first instance on focus");
+                }
+    }
+
     pub fn selected_instance(&self) -> Option<&Instance> {
         let (Some(property), Some(index)) = (&self.property, self.state.selected()) else {
             return None;

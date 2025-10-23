@@ -130,12 +130,12 @@ pub(crate) async fn delete_instance(instance_name: &str) -> Result<(), IncusErro
     debug!(?stop_command, "Stopping instance before deletion");
 
     let stop_output = stop_command.output().await?;
-    if !stop_output.status.success() {
+    if stop_output.status.success() {
+        debug!(%instance_name, "Instance stopped successfully");
+    } else {
         // Log the error but continue - instance might already be stopped
         let stderr = String::from_utf8_lossy(&stop_output.stderr);
         debug!(%instance_name, %stderr, "Failed to stop instance (might already be stopped)");
-    } else {
-        debug!(%instance_name, "Instance stopped successfully");
     }
 
     // Step 2: Delete the instance

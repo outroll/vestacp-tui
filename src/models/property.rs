@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 
-use crate::incus::{delete_instance, InstanceOperationError};
+use crate::incus::{InstanceOperationError, delete_instance};
 
 use crate::models::SaveFile;
 use crate::models::instance::Instance;
@@ -372,7 +372,9 @@ impl Property {
     ///
     /// Returns a map of instance names to errors for any instances that failed to delete.
     /// If all instances delete successfully, returns Ok(()).
-    pub(crate) async fn delete_instances(&self) -> Result<(), HashMap<&str, InstanceOperationError>> {
+    pub(crate) async fn delete_instances(
+        &self,
+    ) -> Result<(), HashMap<&str, InstanceOperationError>> {
         let mut errs = HashMap::<&str, _>::new();
         for instance in &self.instances {
             if let Err(err) = delete_instance(&instance.name).await {
