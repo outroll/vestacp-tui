@@ -19,17 +19,29 @@ impl State {
     /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     pub(crate) async fn handle_event(&mut self, event: &Event) {
-        if self.small_screen {
-            SmallScreen::handle_event(event);
-            return;
-        }
-
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
                 scheduler_client: &mut self.scheduler_client,
                 settings: &mut self.settings,
             };
+            if self.small_screen {
+                let mut small_screen_modal = SmallScreen;
+                let action = match small_screen_modal
+                    .handle_event(event, &mut modal_state)
+                    .await
+                {
+                    Ok(action) => action,
+                    Err(err) => {
+                        self.error_message = Some(ErrorMessage(err));
+                        return;
+                    }
+                };
+                if let ModalAction::Close = action {
+                    self.small_screen = false;
+                }
+                return;
+            }
 
             // An error message is basically the same as any other modal, but with higher priority.
             if let Some(modal) = &mut self.error_message {
