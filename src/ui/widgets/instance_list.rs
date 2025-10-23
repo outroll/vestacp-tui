@@ -70,10 +70,11 @@ impl InstanceList {
     pub fn select_first_if_none(&mut self) {
         if self.state.selected().is_none()
             && let Some(property) = &self.property
-                && !property.instances.is_empty() {
-                    self.state.select_first();
-                    trace!("Auto-selected first instance on focus");
-                }
+            && !property.instances.is_empty()
+        {
+            self.state.select_first();
+            trace!("Auto-selected first instance on focus");
+        }
     }
 
     pub fn selected_instance(&self) -> Option<&Instance> {
@@ -170,7 +171,7 @@ impl InstanceList {
         let offset = self.state.offset();
         let total_items = self.instance_status.len();
         let visible_items = visible_height as usize;
-        
+
         // Can scroll down if there are items beyond the visible area
         offset + visible_items < total_items
     }
@@ -182,12 +183,15 @@ impl InstanceList {
         instance_name: &str,
         info: &'a InstanceStatus,
     ) -> impl Iterator<Item = Span<'a>> {
-        let first_ipv4 = info
-            .network
-            .iter()
-            .flat_map(|(_name, iface)| &iface.addresses)
-            .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
-            .map(|addr| &addr.address);
+        let first_ipv4 = if let Some(network) = &info.network {
+            network
+                .iter()
+                .flat_map(|(_name, iface)| &iface.addresses)
+                .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
+                .map(|addr| &addr.address)
+        } else {
+            None
+        };
 
         let mut status = Span::raw(format!("[{}]", info.status));
         if info.status == "Running" {

@@ -15,7 +15,7 @@ pub struct InstanceStatus {
     /// Memory usage information
     pub memory: Memory,
     /// Network interface information
-    pub network: HashMap<String, Iface>,
+    pub network: Option<HashMap<String, Iface>>,
     /// Process ID of the instance's init process
     pub pid: u64,
     /// Number of processes running in the instance
@@ -202,6 +202,32 @@ mod tests {
 			"started_at": "2025-07-22T00:19:35.492180935-03:00",
 			"status": "Running",
 			"status_code": 103
+		}"#;
+        serde_json::from_str::<super::InstanceStatus>(json)
+            .expect("Could not parse a sampled json output");
+    }
+    #[test]
+    fn test_stopped_instance_status_deserialization() {
+        let json = r#"{
+			"cpu": {
+				"allocated_time": 0,
+				"usage": 0
+			},
+			"disk": {},
+			"memory": {
+				"swap_usage": 0,
+				"swap_usage_peak": 0,
+				"total": 0,
+				"usage": 0,
+				"usage_peak": 0
+			},
+			"network": null,
+			"os_info": null,
+			"pid": 0,
+			"processes": 0,
+			"started_at": "0001-01-01T00:00:00Z",
+			"status": "Stopped",
+			"status_code": 102
 		}"#;
         serde_json::from_str::<super::InstanceStatus>(json)
             .expect("Could not parse a sampled json output");

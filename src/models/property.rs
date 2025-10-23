@@ -255,8 +255,13 @@ impl Property {
         let status = instance.get_status().await?;
 
         // Find first non-loopback IPv4 address
-        let ip = status
-            .network
+        let Some(network) = status.network else {
+            return Err(InstanceOperationError::InstanceNotFound(format!(
+                "No network information available for instance '{}'",
+                instance.name
+            )));
+        };
+        let ip = network
             .values()
             .flat_map(|iface| &iface.addresses)
             .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
