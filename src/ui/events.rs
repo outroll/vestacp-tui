@@ -154,7 +154,7 @@ impl State {
                 self.handle_create_snapshot();
             }
             KeyCode::Char('R') => {
-                self.handle_restore_snapshot();
+                self.handle_restore_snapshot().await;
             }
             KeyCode::Char('S') => {
                 self.handle_schedule_snapshots();
@@ -260,7 +260,7 @@ impl State {
         }
     }
 
-    fn handle_restore_snapshot(&mut self) {
+    async fn handle_restore_snapshot(&mut self) {
         // Restore snapshot - only works when a container is selected
         if let Focus::Instances = &mut self.focus
             && let Some(instance) = self.instances.selected_instance()
@@ -271,10 +271,9 @@ impl State {
                 property_domain = %property.domain,
                 "Opening snapshot selection modal for restore"
             );
-            self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
-                instance.clone(),
-                property.domain.clone(),
-            )));
+            self.focus = Focus::Modal(Box::new(
+                SnapshotSelection::new(instance.clone(), property.domain.clone()).await,
+            ));
         }
     }
 

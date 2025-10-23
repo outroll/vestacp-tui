@@ -3,8 +3,9 @@ use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
-use tracing::error;
+use tracing::{error, info};
 
+use crate::incus::InstanceOperationError;
 use crate::models::Instance;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::ui::widgets::modal::Modal;
@@ -27,37 +28,30 @@ pub struct SnapshotSelection {
 }
 
 impl SnapshotSelection {
-    pub fn new(instance: Instance, property_domain: String) -> Self {
+    pub async fn new(instance: Instance, property_domain: String) -> Self {
         let mut list_state = ListState::default();
         list_state.select(Some(0)); // Select first item by default
+        let snapshots = InstanceSnapshot::list_snapshots(&instance.name).await;
+
+        let (snapshots, error) = match snapshots {
+            Ok(snapshots) => (snapshots, None),
+            Err(e) => {
+                error!(
+                    "Error loading snapshots for instance '{}': {}",
+                    instance.name, e
+                );
+                (Vec::new(), Some(e.to_string()))
+            }
+        };
 
         Self {
             instance,
             property_domain,
-            snapshots: Vec::new(),
+            snapshots,
             list_state,
-            loading: true,
-            error: None,
+            loading: false,
+            error,
         }
-    }
-
-    /// Load snapshots for the instance
-    pub fn load_snapshots(&mut self) {
-        // Spawn async loading without blocking
-        let instance_name = self.instance.name.clone();
-        tokio::spawn(async move {
-            match InstanceSnapshot::list_snapshots(&instance_name).await {
-                Ok(snapshots) => {
-                    println!("Loaded {} snapshots for {}", snapshots.len(), instance_name);
-                }
-                Err(e) => {
-                    eprintln!("Failed to load snapshots for {instance_name}: {e}");
-                }
-            }
-        });
-
-        // Mark as not loading to prevent infinite calls
-        self.loading = false;
     }
 
     fn move_up(&mut self) {
@@ -236,17 +230,6 @@ impl Modal for SnapshotSelection {
         event: &Event,
         _state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        // If still loading, only allow escape
-        if self.loading {
-            if let Event::Key(KeyEvent {
-                code: KeyCode::Esc, ..
-            }) = event
-            {
-                return Ok(ModalAction::Close);
-            }
-            return Ok(ModalAction::None);
-        }
-
         // If there's an error or no snapshots, only allow escape
         if self.error.is_some() || self.snapshots.is_empty() {
             if let Event::Key(KeyEvent {
@@ -295,11 +278,6 @@ impl Modal for SnapshotSelection {
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
-        // Load snapshots on first render
-        if self.loading && self.error.is_none() {
-            self.load_snapshots();
-        }
-
         let area = modal_block(
             self.popup_area(f.area()),
             Block::bordered().title("Restore from Snapshot"),
