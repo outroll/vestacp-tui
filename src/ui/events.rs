@@ -184,6 +184,8 @@ impl State {
         match &self.focus {
             Focus::Properties => {
                 self.focus = Focus::Instances;
+                // Auto-select first instance if none is selected
+                self.instances.select_first_if_none();
             }
             Focus::Instances | Focus::Modal(_) => {}
         }
