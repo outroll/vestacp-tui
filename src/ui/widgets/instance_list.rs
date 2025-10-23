@@ -82,24 +82,30 @@ impl InstanceList {
             return None;
         };
 
-        let instance = property.instances.get(index);
+        // Get the instance name from the instance_status BTreeMap at the selected index
+        // since that's what's being displayed (in sorted order)
+        let instance_name = self.instance_status.keys().nth(index)?;
+        
+        // Find the actual Instance object by name from the property
+        let instance = property.instances.iter().find(|i| &i.name == instance_name);
+        
         trace!(
             ?index,
+            instance_name = %instance_name,
             ?instance,
             property_name = %property.name,
-            "Instance selection"
+            "Instance selection from sorted display"
         );
         instance
     }
 
     pub fn handle_event(&mut self, event: &Event) {
-        if let Event::Key(key) = event
-            && let Some(ref property) = self.property
-        {
-            let instance_count = property.instances.len();
+        if let Event::Key(key) = event {
+            // Use instance_status length since that's what's displayed
+            let instance_count = self.instance_status.len();
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(_)) => self.state.select_previous(),
-                (KeyCode::Down, Some(current)) if current < instance_count - 1 => {
+                (KeyCode::Down, Some(current)) if current < instance_count.saturating_sub(1) => {
                     self.state.select_next();
                 }
                 _ => {}
@@ -158,6 +164,16 @@ impl InstanceList {
             self.instance_status
                 .insert(item.item.clone(), (status, snapshot));
         }
+        
+        // Update clickable_items to match BTreeMap order (alphabetically sorted)
+        // This ensures consistency between what's displayed and what's selected
+        self.clickable_items = self.instance_status
+            .keys()
+            .map(|name| ClickableItem {
+                item: name.clone(),
+                area: Rect::default(),
+            })
+            .collect();
     }
 
     /// Check if there are items above the currently visible area
