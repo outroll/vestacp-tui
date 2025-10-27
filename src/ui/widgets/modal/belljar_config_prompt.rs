@@ -1,3 +1,5 @@
+use std::arch::x86_64;
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;
@@ -70,6 +72,17 @@ impl BelljarConfigPrompt {
         tracing::info!("Created Belljar config with email: {}", self.email());
         Ok(())
     }
+
+    fn layout(area: Rect) -> [Rect; 4] {
+        Layout::vertical([
+            Constraint::Length(6), // Info area
+            Constraint::Length(3), // Input area
+            Constraint::Length(2), // Hint area
+            Constraint::Length(1), // Buttons area
+        ])
+        .flex(Flex::Center)
+        .areas(area)
+    }
 }
 
 impl Widget for &mut BelljarConfigPrompt {
@@ -77,14 +90,7 @@ impl Widget for &mut BelljarConfigPrompt {
     where
         Self: Sized,
     {
-        let [info_area, input_area, hint_area, buttons_area] = Layout::vertical([
-            Constraint::Length(6),
-            Constraint::Length(3),
-            Constraint::Length(2),
-            Constraint::Length(1),
-        ])
-        .flex(Flex::Center)
-        .areas(area);
+        let [info_area, input_area, hint_area, buttons_area] = BelljarConfigPrompt::layout(area);
 
         // Info section
         Paragraph::new(vec![
@@ -236,14 +242,16 @@ impl Modal for BelljarConfigPrompt {
     }
 
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
-        // Input is on the second section (after info_area)
-        let input_y = area.y + 6 + 1; // info area (6) + border (1)
+        let input = Self::layout(area)[1]; // Input area
         #[allow(clippy::cast_possible_truncation)]
-        let input_x = area.x + 1 + self.input.visual_cursor() as u16; // border (1) + cursor pos
+        let x = input.x
+            + 1
+            + self
+                .input
+                .visual_cursor()
+                .min(input.width.saturating_sub(2) as usize) as u16;
+        let y = input.y + 1;
 
-        Some(Position {
-            x: input_x,
-            y: input_y,
-        })
+        Some(Position { x, y })
     }
 }
