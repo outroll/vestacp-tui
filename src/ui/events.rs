@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
+use tracing::{debug, info};
 
 use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
@@ -234,7 +235,7 @@ impl State {
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening confirmation dialog for single instance snapshot"
@@ -252,7 +253,7 @@ impl State {
         if let Focus::Properties = &mut self.focus
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 property_domain = %property.domain,
                 "Opening confirmation dialog for all instance snapshot"
             );
@@ -268,7 +269,7 @@ impl State {
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening snapshot selection modal for restore"
@@ -285,7 +286,7 @@ impl State {
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            debug!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening scheduler modal for instance"
@@ -303,7 +304,7 @@ impl State {
         // Cycle to the next autoupdate setting
         self.settings.autoupdate = self.settings.autoupdate.cycle();
 
-        tracing::info!(
+        info!(
             new_setting = %self.settings.autoupdate,
             "Auto-update setting changed"
         );
