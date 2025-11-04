@@ -116,10 +116,7 @@ impl PropertyList {
 
         // Try to re-select the same property by domain
         if let Some(domain) = selected_domain {
-            let new_index = self
-                .list
-                .iter()
-                .position(|item| item.item.domain == domain);
+            let new_index = self.list.iter().position(|item| item.item.domain == domain);
             self.state.select(new_index);
         }
 
@@ -140,7 +137,7 @@ impl PropertyList {
         let offset = self.state.offset();
         let total_items = self.list.len();
         let visible_items = visible_height as usize;
-        
+
         // Can scroll down if there are items beyond the visible area
         offset + visible_items < total_items
     }

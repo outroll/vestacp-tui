@@ -85,10 +85,10 @@ impl InstanceList {
         // Get the instance name from the instance_status BTreeMap at the selected index
         // since that's what's being displayed (in sorted order)
         let instance_name = self.instance_status.keys().nth(index)?;
-        
+
         // Find the actual Instance object by name from the property
         let instance = property.instances.iter().find(|i| &i.name == instance_name);
-        
+
         trace!(
             ?index,
             instance_name = %instance_name,
@@ -164,10 +164,11 @@ impl InstanceList {
             self.instance_status
                 .insert(item.item.clone(), (status, snapshot));
         }
-        
+
         // Update clickable_items to match BTreeMap order (alphabetically sorted)
         // This ensures consistency between what's displayed and what's selected
-        self.clickable_items = self.instance_status
+        self.clickable_items = self
+            .instance_status
             .keys()
             .map(|name| ClickableItem {
                 item: name.clone(),

@@ -107,32 +107,28 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 
     // Add scroll indicators
     let buf = f.buffer_mut();
-    if state.properties.can_scroll_up(properties_inner_area.height) {
-        if let Some(cell) = buf.cell_mut((
+    if state.properties.can_scroll_up(properties_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
             properties_area.right().saturating_sub(1),
             properties_area.top(),
         )) {
             cell.set_symbol("^");
         }
-    }
     if state
         .properties
         .can_scroll_down(properties_inner_area.height)
-    {
-        if let Some(cell) = buf.cell_mut((
+        && let Some(cell) = buf.cell_mut((
             properties_area.right().saturating_sub(1),
             properties_area.bottom().saturating_sub(1),
         )) {
             cell.set_symbol("v");
         }
-    }
 
     f.render_widget(&mut state.properties, properties_inner_area);
 
     // Render property details with rounded borders (full height of upper area)
     let property_details_block = Block::bordered()
         .border_set(border::ROUNDED)
-        
         .title("Property Details");
     f.render_widget(&property_details_block, property_details_area);
     let property_details_inner = property_details_block.inner(property_details_area);
@@ -155,22 +151,20 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 
     // Add scroll indicators
     let buf = f.buffer_mut();
-    if state.instances.can_scroll_up(instances_inner_area.height) {
-        if let Some(cell) = buf.cell_mut((
+    if state.instances.can_scroll_up(instances_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
             instances_list_area.right().saturating_sub(1),
             instances_list_area.top(),
         )) {
             cell.set_symbol("^");
         }
-    }
-    if state.instances.can_scroll_down(instances_inner_area.height) {
-        if let Some(cell) = buf.cell_mut((
+    if state.instances.can_scroll_down(instances_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
             instances_list_area.right().saturating_sub(1),
             instances_list_area.bottom().saturating_sub(1),
         )) {
             cell.set_symbol("v");
         }
-    }
 
     f.render_widget(&mut state.instances, instances_inner_area);
 
@@ -209,7 +203,7 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 // Memory info
                 let mem_used_mb = status.memory.usage / 1024 / 1024;
                 let mem_total_mb = status.memory.total / 1024 / 1024;
-                lines.push(format!("Memory: {} MB / {} MB", mem_used_mb, mem_total_mb));
+                lines.push(format!("Memory: {mem_used_mb} MB / {mem_total_mb} MB"));
 
                 // CPU info
                 let cpu_percent = if status.cpu.allocated_time > 0 {
@@ -217,33 +211,31 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 } else {
                     0.0
                 };
-                lines.push(format!("CPU Usage: {:.2}%", cpu_percent));
+                lines.push(format!("CPU Usage: {cpu_percent:.2}%"));
 
                 // Disk info
                 if let Some((mount, disk)) = status.disk.iter().next() {
                     let disk_used_gb = disk.usage / 1024 / 1024 / 1024;
                     let disk_total_gb = disk.total / 1024 / 1024 / 1024;
                     lines.push(format!(
-                        "Disk ({}): {} GB / {} GB",
-                        mount, disk_used_gb, disk_total_gb
+                        "Disk ({mount}): {disk_used_gb} GB / {disk_total_gb} GB"
                     ));
                 }
 
                 // Network info
-                if let Some(network) = &status.network {
-                    if let Some((iface_name, iface)) =
+                if let Some(network) = &status.network
+                    && let Some((iface_name, iface)) =
                         network.iter().find(|(name, _)| *name != "lo")
                     {
-                        lines.push(format!("Interface: {}", iface_name));
+                        lines.push(format!("Interface: {iface_name}"));
                         if let Some(addr) = iface.addresses.iter().find(|a| a.family == "inet") {
                             lines.push(format!("IP: {}", addr.address));
                         }
                     }
-                }
 
                 lines.push(format!("Snapshots: {}", snapshots.len()));
             } else if let Some((Err(err), _)) = status_info {
-                lines.push(format!("Error: {}", err));
+                lines.push(format!("Error: {err}"));
             }
 
             // Variables
@@ -251,7 +243,7 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 lines.push(String::new());
                 lines.push("Variables:".to_string());
                 for (key, value) in &instance.variables {
-                    lines.push(format!("  {}: {}", key, value));
+                    lines.push(format!("  {key}: {value}"));
                 }
             }
 

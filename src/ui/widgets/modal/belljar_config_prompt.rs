@@ -159,7 +159,7 @@ impl Modal for BelljarConfigPrompt {
     async fn handle_event(
         &mut self,
         event: &Event,
-        state: &mut ModalStateAccess,
+        _state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // Pass other events to the input

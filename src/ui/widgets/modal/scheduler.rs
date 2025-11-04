@@ -442,7 +442,10 @@ impl SchedulerModal {
                         }
 
                         self.schedules = fresh_schedules;
-                        debug!("Refreshed schedules from file: {} schedules found", self.schedules.len());
+                        debug!(
+                            "Refreshed schedules from file: {} schedules found",
+                            self.schedules.len()
+                        );
                     } else {
                         error!(
                             "Instance '{}' not found in property '{}' during schedule refresh",

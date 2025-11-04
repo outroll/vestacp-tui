@@ -3,9 +3,8 @@ use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
-use tracing::{error, info};
+use tracing::error;
 
-use crate::incus::InstanceOperationError;
 use crate::models::Instance;
 use crate::models::snapshot::InstanceSnapshot;
 use crate::ui::widgets::modal::Modal;
