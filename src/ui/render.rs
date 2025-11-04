@@ -205,13 +205,9 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 let mem_total_mb = status.memory.total / 1024 / 1024;
                 lines.push(format!("Memory: {mem_used_mb} MB / {mem_total_mb} MB"));
 
-                // CPU info
-                let cpu_percent = if status.cpu.allocated_time > 0 {
-                    status.cpu.usage as f64 / status.cpu.allocated_time as f64 * 100.0
-                } else {
-                    0.0
-                };
-                lines.push(format!("CPU Usage: {cpu_percent:.2}%"));
+                // CPU info - display cumulative CPU time used (in seconds)
+                let cpu_time_seconds = status.cpu.usage as f64 / 1_000_000_000.0;
+                lines.push(format!("CPU Time: {cpu_time_seconds:.2}s"));
 
                 // Disk info
                 if let Some((mount, disk)) = status.disk.iter().next() {
