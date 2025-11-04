@@ -100,6 +100,35 @@ impl PropertyList {
         self.list.iter().map(|item| &item.item)
     }
 
+    /// Reload the property list with new properties while preserving selection.
+    ///
+    /// Attempts to maintain the currently selected property by matching domain.
+    /// If the previously selected property no longer exists, selects the first property.
+    pub fn reload(&mut self, properties: impl IntoIterator<Item = Property>) {
+        // Store the currently selected property's domain for re-selection
+        let selected_domain = self.selected().map(|p| p.domain.clone());
+
+        // Replace the list with new properties
+        self.list = properties
+            .into_iter()
+            .map(|prop| ClickableItem::new(prop, Rect::default()))
+            .collect();
+
+        // Try to re-select the same property by domain
+        if let Some(domain) = selected_domain {
+            let new_index = self
+                .list
+                .iter()
+                .position(|item| item.item.domain == domain);
+            self.state.select(new_index);
+        }
+
+        // If nothing is selected but we have properties, select the first one
+        if self.state.selected().is_none() && !self.list.is_empty() {
+            self.state.select_first();
+        }
+    }
+
     /// Check if there are items above the currently visible area
     pub fn can_scroll_up(&self, _visible_height: u16) -> bool {
         let offset = self.state.offset();

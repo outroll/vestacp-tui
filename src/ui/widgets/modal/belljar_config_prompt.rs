@@ -1,5 +1,3 @@
-use std::arch::x86_64;
-
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;
