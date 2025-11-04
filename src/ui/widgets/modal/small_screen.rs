@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
@@ -8,16 +10,14 @@ use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_bloc
 
 #[derive(Debug)]
 pub struct SmallScreen;
-/// Tracks if the small screen message has ever been shown
-static mut WAS_DISMISSED: bool = false;
+/// Tracks if the small screen message has ever been dismissed
+/// Using `AtomicBool` for thread-safe access across async tasks
+static WAS_DISMISSED: AtomicBool = AtomicBool::new(false);
 
 impl SmallScreen {
     #[must_use]
     pub fn dismissed() -> bool {
-        unsafe {
-            // Thread safety is not an issue here because this is a single-threaded application
-            WAS_DISMISSED
-        }
+        WAS_DISMISSED.load(Ordering::Relaxed)
     }
 
     pub fn should_render(f: &Frame) -> bool {
@@ -25,20 +25,6 @@ impl SmallScreen {
         const MIN_HEIGHT: u16 = 30;
         let area = f.area();
         (area.width < MIN_WIDTH || area.height < MIN_HEIGHT) && !SmallScreen::dismissed()
-    }
-
-    #[tracing::instrument(level = tracing::Level::TRACE)]
-    pub async fn handle_event(event: &Event) {
-        if let Event::Key(KeyEvent {
-            code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,
-            ..
-        }) = event
-        {
-            unsafe {
-                // Thread safety is not an issue here because this is a single-threaded application
-                WAS_DISMISSED = true;
-            }
-        }
     }
 }
 
@@ -68,8 +54,16 @@ impl Modal for SmallScreen {
         event: &Event,
         _state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        Self::handle_event(event);
-        Ok(ModalAction::None)
+        if let Event::Key(KeyEvent {
+            code: KeyCode::Char('q' | 'Q') | KeyCode::Esc | KeyCode::Enter,
+            ..
+        }) = event
+        {
+            WAS_DISMISSED.store(true, Ordering::Relaxed);
+            Ok(ModalAction::Close)
+        } else {
+            Ok(ModalAction::None)
+        }
     }
 
     fn render_modal(&mut self, f: &mut Frame) {

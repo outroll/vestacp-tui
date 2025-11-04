@@ -3,7 +3,7 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
-use tracing::warn;
+use tracing::{debug, info};
 
 use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
@@ -20,17 +20,29 @@ impl State {
     /// It is not meant to make render calls
     #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
     pub(crate) async fn handle_event(&mut self, event: &Event) {
-        if self.small_screen {
-            SmallScreen::handle_event(event);
-            return;
-        }
-
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
                 scheduler_client: &mut self.scheduler_client,
                 settings: &mut self.settings,
             };
+            if self.small_screen {
+                let mut small_screen_modal = SmallScreen;
+                let action = match small_screen_modal
+                    .handle_event(event, &mut modal_state)
+                    .await
+                {
+                    Ok(action) => action,
+                    Err(err) => {
+                        self.error_message = Some(ErrorMessage(err));
+                        return;
+                    }
+                };
+                if let ModalAction::Close = action {
+                    self.small_screen = false;
+                }
+                return;
+            }
 
             // An error message is basically the same as any other modal, but with higher priority.
             if let Some(modal) = &mut self.error_message {
@@ -143,7 +155,7 @@ impl State {
                 self.handle_create_snapshot();
             }
             KeyCode::Char('R') => {
-                self.handle_restore_snapshot();
+                self.handle_restore_snapshot().await;
             }
             KeyCode::Char('S') => {
                 self.handle_schedule_snapshots();
@@ -159,6 +171,8 @@ impl State {
         match (&self.focus, self.properties.selected()) {
             (Focus::Properties, _property) => {
                 self.focus = Focus::Instances;
+                // Auto-select first instance if none is selected
+                self.instances.select_first_if_none();
             }
             (Focus::Instances, _) => {
                 self.focus = Focus::Properties;
@@ -171,6 +185,8 @@ impl State {
         match &self.focus {
             Focus::Properties => {
                 self.focus = Focus::Instances;
+                // Auto-select first instance if none is selected
+                self.instances.select_first_if_none();
             }
             Focus::Instances | Focus::Modal(_) => {}
         }
@@ -219,7 +235,7 @@ impl State {
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening confirmation dialog for single instance snapshot"
@@ -237,7 +253,7 @@ impl State {
         if let Focus::Properties = &mut self.focus
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 property_domain = %property.domain,
                 "Opening confirmation dialog for all instance snapshot"
             );
@@ -247,21 +263,20 @@ impl State {
         }
     }
 
-    fn handle_restore_snapshot(&mut self) {
+    async fn handle_restore_snapshot(&mut self) {
         // Restore snapshot - only works when a container is selected
         if let Focus::Instances = &mut self.focus
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            info!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening snapshot selection modal for restore"
             );
-            self.focus = Focus::Modal(Box::new(SnapshotSelection::new(
-                instance.clone(),
-                property.domain.clone(),
-            )));
+            self.focus = Focus::Modal(Box::new(
+                SnapshotSelection::new(instance.clone(), property.domain.clone()).await,
+            ));
         }
     }
 
@@ -271,7 +286,7 @@ impl State {
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
-            tracing::info!(
+            debug!(
                 ?instance,
                 property_domain = %property.domain,
                 "Opening scheduler modal for instance"
@@ -289,7 +304,7 @@ impl State {
         // Cycle to the next autoupdate setting
         self.settings.autoupdate = self.settings.autoupdate.cycle();
 
-        tracing::info!(
+        info!(
             new_setting = %self.settings.autoupdate,
             "Auto-update setting changed"
         );

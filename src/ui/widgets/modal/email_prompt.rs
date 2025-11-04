@@ -164,7 +164,9 @@ impl Modal for EmailPrompt {
 
     fn get_cursor_position(&self, area: Rect) -> Option<Position> {
         // Input is on the second section (after info_area)
-        let input_y = area.y + 3 + 1; // info area (3) + border (1)
+        let input_y = area.y + 3 // info area
+        +1 // border
+        +1; // input border
         let input_x = area.x + 1 + self.input.visual_cursor() as u16; // border (1) + cursor pos
 
         Some(Position {

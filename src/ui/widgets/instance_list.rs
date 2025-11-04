@@ -66,29 +66,46 @@ impl InstanceList {
         self.state.selected()
     }
 
+    /// Select the first instance if none is currently selected and instances exist
+    pub fn select_first_if_none(&mut self) {
+        if self.state.selected().is_none()
+            && let Some(property) = &self.property
+            && !property.instances.is_empty()
+        {
+            self.state.select_first();
+            trace!("Auto-selected first instance on focus");
+        }
+    }
+
     pub fn selected_instance(&self) -> Option<&Instance> {
         let (Some(property), Some(index)) = (&self.property, self.state.selected()) else {
             return None;
         };
 
-        let instance = property.instances.get(index);
+        // Get the instance name from the instance_status BTreeMap at the selected index
+        // since that's what's being displayed (in sorted order)
+        let instance_name = self.instance_status.keys().nth(index)?;
+
+        // Find the actual Instance object by name from the property
+        let instance = property.instances.iter().find(|i| &i.name == instance_name);
+
         trace!(
             ?index,
+            instance_name = %instance_name,
             ?instance,
             property_name = %property.name,
-            "Instance selection"
+            "Instance selection from sorted display"
         );
         instance
     }
 
     pub fn handle_event(&mut self, event: &Event) {
-        if let Event::Key(key) = event
-            && let Some(ref property) = self.property
-        {
-            let instance_count = property.instances.len();
+        if let Event::Key(key) = event {
+            // Use instance_status length since that's what's displayed
+            let instance_count = self.instance_status.len();
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(_)) => self.state.select_previous(),
-                (KeyCode::Down, Some(current)) if current < instance_count - 1 => {
+                (KeyCode::Down, Some(current)) if current < instance_count.saturating_sub(1) => {
                     self.state.select_next();
                 }
                 _ => {}
@@ -147,6 +164,33 @@ impl InstanceList {
             self.instance_status
                 .insert(item.item.clone(), (status, snapshot));
         }
+
+        // Update clickable_items to match BTreeMap order (alphabetically sorted)
+        // This ensures consistency between what's displayed and what's selected
+        self.clickable_items = self
+            .instance_status
+            .keys()
+            .map(|name| ClickableItem {
+                item: name.clone(),
+                area: Rect::default(),
+            })
+            .collect();
+    }
+
+    /// Check if there are items above the currently visible area
+    pub fn can_scroll_up(&self, _visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        offset > 0
+    }
+
+    /// Check if there are items below the currently visible area
+    pub fn can_scroll_down(&self, visible_height: u16) -> bool {
+        let offset = self.state.offset();
+        let total_items = self.instance_status.len();
+        let visible_items = visible_height as usize;
+
+        // Can scroll down if there are items beyond the visible area
+        offset + visible_items < total_items
     }
 
     // Precision is not needed since we are only human-friendly values.
@@ -156,12 +200,15 @@ impl InstanceList {
         instance_name: &str,
         info: &'a InstanceStatus,
     ) -> impl Iterator<Item = Span<'a>> {
-        let first_ipv4 = info
-            .network
-            .iter()
-            .flat_map(|(_name, iface)| &iface.addresses)
-            .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
-            .map(|addr| &addr.address);
+        let first_ipv4 = if let Some(network) = &info.network {
+            network
+                .iter()
+                .flat_map(|(_name, iface)| &iface.addresses)
+                .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
+                .map(|addr| &addr.address)
+        } else {
+            None
+        };
 
         let mut status = Span::raw(format!("[{}]", info.status));
         if info.status == "Running" {

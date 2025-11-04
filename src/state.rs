@@ -91,7 +91,9 @@ impl State {
                 EventKind::Interaction(event) => {
                     self.handle_event(&event).await;
                 }
-                EventKind::Tick => {}
+                EventKind::Tick => {
+                    // Tick events trigger state updates (reload from disk, query Incus)
+                }
                 EventKind::Error(err) => {
                     self.error_message = Some(ErrorMessage(Box::new(std::io::Error::other(err))));
                     self.exit = true;
@@ -131,11 +133,26 @@ impl State {
     }
 
     /// Update the application state.
+    ///
+    /// Reloads properties and settings from disk, and updates instance status from Incus.
     async fn update(&mut self) {
+        // Reload properties and settings from disk
+        match crate::persistence::load().await {
+            Ok((properties, settings)) => {
+                self.properties.reload(properties);
+                self.settings = settings;
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "Failed to reload properties and settings");
+                self.error_message = Some(ErrorMessage(Box::new(err)));
+            }
+        }
+
+        // Update instance list if the selected property changed
         if self.instances.property.as_ref() != self.properties.selected() {
             self.instances = InstanceList::new(self.properties.selected().cloned());
         }
-        // Update the instance status cache
+        // Update the instance status cache from Incus
         self.instances.update().await;
     }
 

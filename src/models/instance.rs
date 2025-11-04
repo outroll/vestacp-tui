@@ -25,7 +25,7 @@ pub struct Instance {
 
 /// Sanitizes variables by replacing secret values with a placeholder for serialization.
 ///
-/// Variables whose names start with "secret_" (case-insensitive) will have their
+/// Variables whose names start with "secret_" or ends with "_password" (case-insensitive) will have their
 /// values replaced with "[private]" to prevent secrets from being exposed in saved configurations.
 pub(super) fn serialize_variables_with_secrets<S>(
     instance_variables: &HashMap<String, String>,
@@ -34,8 +34,9 @@ pub(super) fn serialize_variables_with_secrets<S>(
 where
     S: serde::Serializer,
 {
-    const PRIVATE_PLACEHOLDER: &str = "[private]";
+    const PRIVATE_PLACEHOLDER: &str = "[redacted]";
     const SECRET_PREFIX: &str = "secret_";
+    const PASSWORD_SUFFIX: &str = "_password";
     use serde::ser::SerializeMap;
     let mut map = ser.serialize_map(Some(instance_variables.len()))?;
 
@@ -43,6 +44,10 @@ where
         let is_secret = var_name
             .get(..SECRET_PREFIX.len()) // Check only the prefix "secret_"
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(SECRET_PREFIX));
+        let is_password = var_name
+            .get(var_name.len().saturating_sub(PASSWORD_SUFFIX.len())..) // Check only the suffix "_password"
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(PASSWORD_SUFFIX));
+        let is_secret = is_secret || is_password;
         let value = if is_secret {
             PRIVATE_PLACEHOLDER
         } else {

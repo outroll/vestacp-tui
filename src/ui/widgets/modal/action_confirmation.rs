@@ -11,8 +11,9 @@ use tui_input::backend::crossterm::EventHandler;
 use crate::ui::widgets::modal::Modal;
 use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};
 
-type ActionFn =
-    Box<dyn Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error + Send>> + Send>;
+type ActionFn = Box<
+    dyn Fn(&mut ModalStateAccess) -> Result<ModalAction, Box<dyn std::error::Error + Send>> + Send,
+>;
 
 pub struct ActionConfirmation {
     pub action_text: String,

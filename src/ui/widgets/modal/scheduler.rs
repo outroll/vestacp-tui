@@ -1,16 +1,17 @@
-use async_trait::async_trait;
 use std::fmt;
 use std::str::FromStr as _;
 
+use async_trait::async_trait;
 use chrono::Utc;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs};
+use tracing::{debug, error};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::Property;
+use crate::models::{Property, SaveFile};
 use crate::scheduler::InstanceSchedule;
 use crate::scheduler::schedule::Schedule;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
@@ -222,9 +223,9 @@ impl SchedulerModal {
     }
 
     /// Create a new schedule from the form data
-    fn create_schedule(
+    async fn create_schedule<'a, 'b>(
         &mut self,
-        state: &mut ModalStateAccess,
+        state: &'a mut ModalStateAccess<'b>,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let name = self.form_state.schedule_name.value().trim();
         if name.is_empty() {
@@ -242,6 +243,7 @@ impl SchedulerModal {
             Some(Schedule {
                 is_custom: true, ..
             }) => {
+                debug!("Creating schedule with custom period");
                 // Custom period
                 let cron = self.form_state.custom_cron.value().trim();
                 let expire_days_str = self.form_state.custom_expire_days.value().trim();
@@ -262,9 +264,13 @@ impl SchedulerModal {
                 };
 
                 let expire_days: u64 = expire_days_str.parse().map_err(|_| {
+                    let error_msg = format!(
+                        "Invalid expire days value: '{expire_days_str}'. Must be a positive integer."
+                    );
+                    self.error_message = Some(error_msg.clone());
                     Box::new(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        "Invalid expire days value",
+                        error_msg,
                     )) as Box<dyn std::error::Error + Send>
                 })?;
 
@@ -274,8 +280,12 @@ impl SchedulerModal {
                 period @ Schedule {
                     is_custom: false, ..
                 },
-            ) => period.clone(),
+            ) => {
+                debug!("Creating schedule with predefined period");
+                period.clone()
+            }
             None => {
+                debug!("Selected index {selected_idx} is out of bounds for periods");
                 self.error_message = Some("Invalid period selection".to_string());
                 return Ok(ModalAction::None);
             }
@@ -298,29 +308,29 @@ impl SchedulerModal {
         }
 
         // Save properties asynchronously without blocking
-        let props = state
-            .properties
-            .properties()
-            .cloned()
-            .collect::<Vec<_>>();
+        let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
         tokio::spawn(async move {
             if let Err(e) = crate::persistence::save(&props, &settings).await {
-                tracing::error!("Failed to save property after scheduler update: {}", e);
+                error!("Failed to save property after scheduler update: {}", e);
             }
         });
 
+        self.clear_form();
+
+        // Switch to manage tab to show the new schedule
+        self.current_tab = SchedulerTab::ManageSchedules;
+
+        Ok(ModalAction::None)
+    }
+
+    fn clear_form(&mut self) {
         // Clear form
         self.form_state.schedule_name = Input::default();
         self.form_state.custom_cron = Input::default();
         self.form_state.custom_expire_days = Input::default().with_value("7".to_string());
         self.form_state.period_selection.select(Some(0));
         self.form_state.focused_field = CreateFormField::Name;
-
-        // Switch to manage tab to show the new schedule
-        self.current_tab = SchedulerTab::ManageSchedules;
-
-        Ok(ModalAction::None)
     }
 
     /// Toggle the enabled state of the selected schedule
@@ -387,6 +397,73 @@ impl SchedulerModal {
         }
 
         Ok(ModalAction::None)
+    }
+
+    /// Refresh schedules from the save file to reflect external changes
+    async fn refresh_schedules_from_file(&mut self) {
+        match SaveFile::load().await {
+            Ok(save_file) => {
+                // Find the property matching our domain
+                if let Some(property) = save_file
+                    .properties
+                    .iter()
+                    .find(|p| p.domain == self.property_domain)
+                {
+                    // Find the instance matching our instance_id
+                    if let Some(instance) = property
+                        .instances
+                        .iter()
+                        .find(|i| i.name == self.instance_id)
+                    {
+                        // Extract and sort schedules
+                        let fresh_schedules: Vec<InstanceSchedule> = instance
+                            .schedules
+                            .iter()
+                            .sorted_by_key(|s| s.created_at)
+                            .cloned()
+                            .collect();
+
+                        // Preserve selection intelligently
+                        let old_count = self.schedules.len();
+                        let new_count = fresh_schedules.len();
+
+                        if let Some(selected_idx) = self.schedule_list_state.selected() {
+                            if new_count == 0 {
+                                // No schedules left, deselect
+                                self.schedule_list_state.select(None);
+                            } else if selected_idx >= new_count {
+                                // Selection out of bounds, select last item
+                                self.schedule_list_state.select(Some(new_count - 1));
+                            }
+                            // Otherwise keep the same index
+                        } else if new_count > 0 && old_count == 0 {
+                            // New schedules appeared, select first one
+                            self.schedule_list_state.select(Some(0));
+                        }
+
+                        self.schedules = fresh_schedules;
+                        debug!(
+                            "Refreshed schedules from file: {} schedules found",
+                            self.schedules.len()
+                        );
+                    } else {
+                        error!(
+                            "Instance '{}' not found in property '{}' during schedule refresh",
+                            self.instance_id, self.property_domain
+                        );
+                    }
+                } else {
+                    error!(
+                        "Property '{}' not found in save file during schedule refresh",
+                        self.property_domain
+                    );
+                }
+            }
+            Err(e) => {
+                error!("Failed to refresh schedules from file: {}", e);
+                // Keep existing schedules on error - don't disrupt the user experience
+            }
+        }
     }
 
     /// Render the tab selector
@@ -647,6 +724,11 @@ impl Modal for SchedulerModal {
             self.error_message = None;
         }
 
+        // Refresh schedules from file when viewing the Manage Schedules tab
+        if self.current_tab == SchedulerTab::ManageSchedules {
+            self.refresh_schedules_from_file().await;
+        }
+
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Esc, ..
@@ -666,7 +748,7 @@ impl Modal for SchedulerModal {
                 ..
             }) => match self.current_tab {
                 SchedulerTab::CreateSchedule => {
-                    return self.create_schedule(state);
+                    return self.create_schedule(state).await;
                 }
                 SchedulerTab::ManageSchedules => {
                     return Ok(self.toggle_schedule(state));

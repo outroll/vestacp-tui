@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 
-use crate::incus::{delete_instance, InstanceOperationError};
+use crate::incus::{InstanceOperationError, delete_instance};
 
 use crate::models::SaveFile;
 use crate::models::instance::Instance;
@@ -255,8 +255,13 @@ impl Property {
         let status = instance.get_status().await?;
 
         // Find first non-loopback IPv4 address
-        let ip = status
-            .network
+        let Some(network) = status.network else {
+            return Err(InstanceOperationError::InstanceNotFound(format!(
+                "No network information available for instance '{}'",
+                instance.name
+            )));
+        };
+        let ip = network
             .values()
             .flat_map(|iface| &iface.addresses)
             .find(|addr| addr.family == "inet" && addr.address != "127.0.0.1")
@@ -372,7 +377,9 @@ impl Property {
     ///
     /// Returns a map of instance names to errors for any instances that failed to delete.
     /// If all instances delete successfully, returns Ok(()).
-    pub(crate) async fn delete_instances(&self) -> Result<(), HashMap<&str, InstanceOperationError>> {
+    pub(crate) async fn delete_instances(
+        &self,
+    ) -> Result<(), HashMap<&str, InstanceOperationError>> {
         let mut errs = HashMap::<&str, _>::new();
         for instance in &self.instances {
             if let Err(err) = delete_instance(&instance.name).await {

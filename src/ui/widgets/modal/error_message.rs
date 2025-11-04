@@ -3,15 +3,16 @@ use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
+use thiserror::Error;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
-#[derive(Debug)]
+#[derive(Error, Debug)]
 pub struct ErrorMessage(pub Box<dyn std::error::Error + Send>);
 
-impl ErrorMessage {
-    fn formatted_message(&self) -> String {
-        format!("{}", self.0)
+impl std::fmt::Display for ErrorMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
@@ -22,7 +23,7 @@ impl Widget for &ErrorMessage {
     {
         let [paragraph_area, buttons_area] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-        Paragraph::new(self.formatted_message())
+        Paragraph::new(self.to_string())
             // To make sure we don't miss a stray line of text in the error message
             .wrap(Wrap { trim: false })
             .render(paragraph_area, buf);
@@ -74,7 +75,7 @@ impl Modal for ErrorMessage {
             y: area.height / (2 * WIDTH_RATIO),
             width,
             height: (
-                self.formatted_message().len() as u16 /
+                self.to_string().len() as u16 /
                              (width - 2 /*borders*/)
                           + 1 // Minimum
                           + 2 // Vertical Borders

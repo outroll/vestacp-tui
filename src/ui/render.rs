@@ -1,6 +1,6 @@
 use crossterm::event::KeyCode;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders};
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
@@ -80,59 +80,177 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
 }
 
 fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
-    use ratatui::symbols::{border, line};
+    use ratatui::symbols::border;
 
-    // Main content (properties/containers/details)
-    let [properties_area, details_area] = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
-        .areas(area);
+    // Split vertically into upper section (properties + property details) and instances section
+    let [upper_area, instances_row_area] = Layout::vertical([
+        Constraint::Min(0),  // Upper section with properties + details
+        Constraint::Min(10), // Instances row (list + details)
+    ])
+    .areas(area);
 
-    let properties_block = Block::new()
-        .borders(Borders::BOTTOM | Borders::LEFT | Borders::TOP)
+    // Split upper area into properties list and property details
+    let [properties_area, property_details_area] =
+        Layout::horizontal([Constraint::Percentage(60), Constraint::Fill(1)]).areas(upper_area);
+
+    // Split instances row into instance list and instance details
+    let [instances_list_area, instance_details_area] =
+        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)])
+            .areas(instances_row_area);
+
+    // Render properties list with rounded borders
+    let properties_block = Block::bordered()
+        .border_set(border::ROUNDED)
         .title("Properties");
+    let properties_inner_area = properties_block.inner(properties_area);
     f.render_widget(&properties_block, properties_area);
-    let properties_area = properties_block.inner(properties_area);
 
-    f.render_widget(&mut state.properties, properties_area);
+    // Add scroll indicators
+    let buf = f.buffer_mut();
+    if state.properties.can_scroll_up(properties_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
+            properties_area.right().saturating_sub(1),
+            properties_area.top(),
+        )) {
+            cell.set_symbol("^");
+        }
+    if state
+        .properties
+        .can_scroll_down(properties_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
+            properties_area.right().saturating_sub(1),
+            properties_area.bottom().saturating_sub(1),
+        )) {
+            cell.set_symbol("v");
+        }
 
-    // Split right column into: details, containers, deployments, guide
-    let [details_area, instances_area] = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(6), // Property details
-            Constraint::Min(7),    // Containers list
-        ])
-        .areas(details_area);
+    f.render_widget(&mut state.properties, properties_inner_area);
 
-    let details_set = border::Set {
-        top_left: line::HORIZONTAL_DOWN,
-        ..Default::default()
-    };
-    let details_block = Block::new()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
-        .border_set(details_set)
+    // Render property details with rounded borders (full height of upper area)
+    let property_details_block = Block::bordered()
+        .border_set(border::ROUNDED)
         .title("Property Details");
-    f.render_widget(&details_block, details_area);
-    let details_area = details_block.inner(details_area);
-    f.render_widget(&PropertyDetails(state.properties.selected()), details_area);
+    f.render_widget(&property_details_block, property_details_area);
+    let property_details_inner = property_details_block.inner(property_details_area);
+    f.render_widget(
+        &PropertyDetails(state.properties.selected()),
+        property_details_inner,
+    );
 
-    let instances_set = border::Set {
-        top_left: line::VERTICAL_RIGHT,
-        top_right: line::VERTICAL_LEFT,
-        bottom_left: line::HORIZONTAL_UP,
-        bottom_right: line::BOTTOM_RIGHT,
-        ..Default::default()
-    };
-    let instances_block = Block::bordered()
-        .border_set(instances_set)
+    // Render instances list with rounded borders
+    let temp_block = Block::new()
+        .borders(Borders::ALL)
+        .border_set(border::ROUNDED);
+    let instances_inner_area = temp_block.inner(instances_list_area);
+
+    let instances_block = Block::new()
+        .borders(Borders::ALL)
+        .border_set(border::ROUNDED)
         .title("Instances");
-    f.render_widget(&instances_block, instances_area);
-    let instances_area = instances_block.inner(instances_area);
-    f.render_widget(&mut state.instances, instances_area);
+    f.render_widget(&instances_block, instances_list_area);
+
+    // Add scroll indicators
+    let buf = f.buffer_mut();
+    if state.instances.can_scroll_up(instances_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
+            instances_list_area.right().saturating_sub(1),
+            instances_list_area.top(),
+        )) {
+            cell.set_symbol("^");
+        }
+    if state.instances.can_scroll_down(instances_inner_area.height)
+        && let Some(cell) = buf.cell_mut((
+            instances_list_area.right().saturating_sub(1),
+            instances_list_area.bottom().saturating_sub(1),
+        )) {
+            cell.set_symbol("v");
+        }
+
+    f.render_widget(&mut state.instances, instances_inner_area);
+
+    // Render instance details with rounded borders
+    let instance_details_block = Block::new()
+        .borders(Borders::ALL)
+        .border_set(border::ROUNDED)
+        .title("Instance Details");
+    f.render_widget(&instance_details_block, instance_details_area);
+    let instance_details_inner = instance_details_block.inner(instance_details_area);
+
+    // Render selected instance details
+    render_instance_details(f, state, instance_details_inner);
 }
 
-fn render_footer(f: &mut Frame, state: &State, area: Rect) {
+fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
+    let text = match state.instances.selected_instance() {
+        None => Text::raw("Select an instance to view details.").dim(),
+        Some(instance) => {
+            let instance_name = &instance.name;
+
+            // Get cached status and snapshots
+            let status_info = state.instances.instance_status.get(instance_name);
+
+            let mut lines = vec![
+                format!("Name: {}", instance.name),
+                format!("Template: {}", instance.template.name),
+            ];
+
+            if let Some((Ok(status), Ok(snapshots))) = status_info {
+                lines.push(format!("Status: {}", status.status));
+                lines.push(format!("PID: {}", status.pid));
+                lines.push(format!("Processes: {}", status.processes));
+                lines.push(format!("Started: {}", status.started_at));
+
+                // Memory info
+                let mem_used_mb = status.memory.usage / 1024 / 1024;
+                let mem_total_mb = status.memory.total / 1024 / 1024;
+                lines.push(format!("Memory: {mem_used_mb} MB / {mem_total_mb} MB"));
+
+                // CPU info - display cumulative CPU time used (in seconds)
+                let cpu_time_seconds = status.cpu.usage as f64 / 1_000_000_000.0;
+                lines.push(format!("CPU Time: {cpu_time_seconds:.2}s"));
+
+                // Disk info
+                if let Some((mount, disk)) = status.disk.iter().next() {
+                    let disk_used_gb = disk.usage / 1024 / 1024 / 1024;
+                    let disk_total_gb = disk.total / 1024 / 1024 / 1024;
+                    lines.push(format!(
+                        "Disk ({mount}): {disk_used_gb} GB / {disk_total_gb} GB"
+                    ));
+                }
+
+                // Network info
+                if let Some(network) = &status.network
+                    && let Some((iface_name, iface)) =
+                        network.iter().find(|(name, _)| *name != "lo")
+                    {
+                        lines.push(format!("Interface: {iface_name}"));
+                        if let Some(addr) = iface.addresses.iter().find(|a| a.family == "inet") {
+                            lines.push(format!("IP: {}", addr.address));
+                        }
+                    }
+
+                lines.push(format!("Snapshots: {}", snapshots.len()));
+            } else if let Some((Err(err), _)) = status_info {
+                lines.push(format!("Error: {err}"));
+            }
+
+            // Variables
+            if !instance.variables.is_empty() {
+                lines.push(String::new());
+                lines.push("Variables:".to_string());
+                for (key, value) in &instance.variables {
+                    lines.push(format!("  {key}: {value}"));
+                }
+            }
+
+            Text::raw(lines.join("\n"))
+        }
+    };
+
+    f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
+}
+
+fn render_footer(f: &mut Frame, _state: &State, area: Rect) {
     let guide = Menu {
         title: "Guide",
         content: &[
