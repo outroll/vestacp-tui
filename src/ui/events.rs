@@ -1,6 +1,6 @@
 use std::sync::{Arc, RwLock};
 
-use crossterm::event::{Event, KeyCode, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
 use tracing::{debug, info};
@@ -125,6 +125,13 @@ impl State {
 
     async fn handle_global_events(&mut self, event: &Event) {
         let Event::Key(key) = event else { return };
+
+        // Handle CTRL+C to exit
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            tracing::info!("CTRL+C pressed, exiting gracefully");
+            self.exit = true;
+            return;
+        }
 
         match key.code {
             KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
