@@ -78,7 +78,7 @@ impl ActionConfirmation {
 
                 if let Some(property) = property_to_delete {
                     // Spawn async task to delete instances and cleanup
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         // Step 1: Delete all instances
                         if let Err(errs) = property.delete_instances().await {
                             for (instance_name, err) in errs {
@@ -98,7 +98,7 @@ impl ActionConfirmation {
                     // Save the updated properties list (without the deleted property)
                     let props = state.properties.properties().cloned().collect::<Vec<_>>();
                     let settings = state.settings.clone();
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         if let Err(e) = crate::persistence::save(&props, &settings).await {
                             error!("Failed to save properties after deletion: {}", e);
                         }
@@ -132,7 +132,7 @@ impl ActionConfirmation {
                     // Spawn async restore operation without blocking
                     let instance = instance.clone();
                     let snapshot_name = snapshot_name.clone();
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         match instance.restore(&snapshot_name).await {
                             Ok(()) => println!("Restore operation started successfully"),
                             Err(e) => eprintln!("Failed to start restore: {e}"),
@@ -163,7 +163,7 @@ impl ActionConfirmation {
                 {
                     // Spawn async snapshot operation without blocking
                     let instance = instance.clone();
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         match instance.snapshot().await {
                             Ok(_) => println!("Snapshot operation started successfully"),
                             Err(e) => eprintln!("Failed to create snapshot: {e}"),
@@ -187,7 +187,7 @@ impl ActionConfirmation {
                 if let Some(property) = state.properties.selected_mut() {
                     // Spawn async snapshot operation without blocking
                     let property = property.clone();
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         match property.snapshot_all_instances().await {
                             Ok(()) => println!("Snapshot operations started successfully"),
                             Err(e) => eprintln!("Failed to start snapshots: {e:?}"),

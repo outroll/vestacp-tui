@@ -38,7 +38,7 @@ impl UpdateAvailable {
                 state.settings.autoupdate = AutoUpdateSetting::Always;
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
-                tokio::spawn(async move {
+                state.background_task_tracker.spawn(async move {
                     if let Err(e) = crate::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save settings after autoupdate change: {}", e);
                     }
@@ -58,7 +58,7 @@ impl UpdateAvailable {
                 state.settings.autoupdate = AutoUpdateSetting::Never;
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
-                tokio::spawn(async move {
+                state.background_task_tracker.spawn(async move {
                     if let Err(e) = crate::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save settings after autoupdate change: {}", e);
                     }

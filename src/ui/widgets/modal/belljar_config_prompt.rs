@@ -159,7 +159,7 @@ impl Modal for BelljarConfigPrompt {
     async fn handle_event(
         &mut self,
         event: &Event,
-        _state: &mut ModalStateAccess,
+        state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(KeyEvent { code, .. }) = event else {
             // Pass other events to the input
@@ -175,7 +175,7 @@ impl Modal for BelljarConfigPrompt {
                     let property = self.property.clone();
 
                     // Spawn async task to save config and update property
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         // Save the Belljar config
                         let config = BelljarConfig::new(&email);
                         if let Err(e) = config.save_to_file(BelljarConfig::CONFIG_PATH).await {

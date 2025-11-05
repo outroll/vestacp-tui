@@ -1,12 +1,14 @@
+use std::future::Future;
 use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 
+use crate::background_task_tracker::BackgroundTaskTracker;
 use crate::event_handler::{EventHandler, EventKind};
 use crate::models::{AutoUpdateSetting, Property, Settings};
 use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
-use crate::ui::widgets::{InstanceList, Logo, PaginatedMenu, PropertyList};
+use crate::ui::widgets::{InstanceList, Logo, PaginatedMenu, PropertyList, Throbber};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
@@ -38,6 +40,9 @@ pub(crate) struct State {
     /// It has state to indicate internal status to the user
     pub logo: Logo,
 
+    /// Throbber widget to indicate background task activity
+    pub(crate) throbber: Throbber,
+
     /// Paginated menu widget displayed in the header
     pub(crate) menu: Option<PaginatedMenu<'static>>,
 
@@ -49,6 +54,9 @@ pub(crate) struct State {
 
     /// Pending update to apply (will exit and update if Some)
     pub(crate) pending_update: Option<crate::self_update::CustomRelease>,
+
+    /// Tracks active background tasks for UI feedback
+    pub(crate) background_task_tracker: BackgroundTaskTracker,
 }
 
 impl State {
@@ -58,6 +66,7 @@ impl State {
         client: SchedulerClient,
     ) -> Self {
         let properties = PropertyList::new(properties);
+        let background_task_tracker = BackgroundTaskTracker::new();
         Self {
             instances: InstanceList::new(properties.selected().cloned()),
             properties,
@@ -67,10 +76,24 @@ impl State {
             error_message: None,
             small_screen: false,
             logo: Logo::default(),
+            throbber: Throbber::new(background_task_tracker.clone()),
             menu: None,
             exit: false,
             pending_update: None,
+            background_task_tracker,
         }
+    }
+
+    /// Spawns a tracked background task that automatically updates the throbber.
+    ///
+    /// The task will be tracked until the returned future completes, providing
+    /// visual feedback to the user via the throbber widget.
+    pub(crate) fn spawn_tracked<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.background_task_tracker.spawn(future)
     }
 
     pub(crate) async fn run(&mut self, terminal: &mut DefaultTerminal) -> std::io::Result<()> {
@@ -81,7 +104,7 @@ impl State {
         // Check for updates in the background based on settings
         if self.settings.autoupdate != AutoUpdateSetting::Never {
             let sender = event_handler.sender();
-            tokio::spawn(async move {
+            self.spawn_tracked(async move {
                 if let Ok(Some(release)) = crate::self_update::check_for_update().await {
                     let _ = sender.send(crate::event_handler::EventKind::UpdateAvailable(release));
                 }

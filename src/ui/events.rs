@@ -25,6 +25,7 @@ impl State {
                 properties: &mut self.properties,
                 scheduler_client: &mut self.scheduler_client,
                 settings: &mut self.settings,
+                background_task_tracker: &self.background_task_tracker,
             };
             if self.small_screen {
                 let mut small_screen_modal = SmallScreen;
@@ -328,7 +329,7 @@ impl State {
         // Save settings to disk
         let properties: Vec<_> = self.properties.properties().cloned().collect();
         let settings = self.settings.clone();
-        tokio::spawn(async move {
+        self.spawn_tracked(async move {
             if let Err(e) = crate::models::Property::save_properties(&properties, &settings).await {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }

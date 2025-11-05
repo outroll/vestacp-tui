@@ -16,6 +16,7 @@ use crate::scheduler::ipc::DAEMON_ADDRESS;
 use crate::state::State;
 mod self_update;
 
+mod background_task_tracker;
 mod event_handler;
 mod incus;
 mod models;
