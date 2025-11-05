@@ -66,11 +66,8 @@ impl State {
 
 fn render_main_layout(f: &mut Frame, state: &mut State) {
     // Top menu bar and logo
-    let [header_area, content_area] = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Min(0),
-    ])
-    .areas(f.area());
+    let [header_area, content_area] =
+        Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(f.area());
 
     render_header(f, state, header_area);
     render_content(f, state, content_area);
@@ -84,10 +81,12 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     let (title, content): (&str, &[(KeyEvent, &str)]) = match &state.focus {
         Focus::Instances => ("Actions", INSTANCES_ACTIONS),
         Focus::Modal(_) => ("Actions", MODAL_ACTIONS),
-        _ => ("Actions", PROPERTIES_ACTIONS),
+        Focus::Properties => ("Actions", PROPERTIES_ACTIONS),
     };
 
-    let menu = state.menu.get_or_insert_with(|| PaginatedMenu::new(content, title));
+    let menu = state
+        .menu
+        .get_or_insert_with(|| PaginatedMenu::new(content, title));
 
     // Update menu content if focus changed
     menu.content = content;
@@ -135,18 +134,20 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         && let Some(cell) = buf.cell_mut((
             properties_area.right().saturating_sub(1),
             properties_area.top(),
-        )) {
-            cell.set_symbol("^");
-        }
+        ))
+    {
+        cell.set_symbol("↑");
+    }
     if state
         .properties
         .can_scroll_down(properties_inner_area.height)
         && let Some(cell) = buf.cell_mut((
             properties_area.right().saturating_sub(1),
             properties_area.bottom().saturating_sub(1),
-        )) {
-            cell.set_symbol("v");
-        }
+        ))
+    {
+        cell.set_symbol("↓");
+    }
 
     f.render_widget(&mut state.properties, properties_inner_area);
 
@@ -179,16 +180,18 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         && let Some(cell) = buf.cell_mut((
             instances_list_area.right().saturating_sub(1),
             instances_list_area.top(),
-        )) {
-            cell.set_symbol("^");
-        }
+        ))
+    {
+        cell.set_symbol("↑");
+    }
     if state.instances.can_scroll_down(instances_inner_area.height)
         && let Some(cell) = buf.cell_mut((
             instances_list_area.right().saturating_sub(1),
             instances_list_area.bottom().saturating_sub(1),
-        )) {
-            cell.set_symbol("v");
-        }
+        ))
+    {
+        cell.set_symbol("↓");
+    }
 
     f.render_widget(&mut state.instances, instances_inner_area);
 
@@ -246,12 +249,12 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 if let Some(network) = &status.network
                     && let Some((iface_name, iface)) =
                         network.iter().find(|(name, _)| *name != "lo")
-                    {
-                        lines.push(format!("Interface: {iface_name}"));
-                        if let Some(addr) = iface.addresses.iter().find(|a| a.family == "inet") {
-                            lines.push(format!("IP: {}", addr.address));
-                        }
+                {
+                    lines.push(format!("Interface: {iface_name}"));
+                    if let Some(addr) = iface.addresses.iter().find(|a| a.family == "inet") {
+                        lines.push(format!("IP: {}", addr.address));
                     }
+                }
 
                 lines.push(format!("Snapshots: {}", snapshots.len()));
             } else if let Some((Err(err), _)) = status_info {
@@ -273,4 +276,3 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
 
     f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
 }
-

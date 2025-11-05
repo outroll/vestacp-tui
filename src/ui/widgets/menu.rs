@@ -41,7 +41,10 @@ impl<'a> PaginatedMenu<'a> {
     }
 
     /// Get an iterator for the current page's items
-    fn current_page_items(&self, items_per_page: usize) -> impl Iterator<Item = &(KeyEvent, &'a str)> {
+    fn current_page_items(
+        &self,
+        items_per_page: usize,
+    ) -> impl Iterator<Item = &(KeyEvent, &'a str)> {
         let start = self.page * items_per_page;
         self.content.iter().skip(start).take(items_per_page)
     }
@@ -153,13 +156,8 @@ impl Widget for &mut PaginatedMenu<'_> {
     where
         Self: Sized,
     {
-        // First, render the block with the title
-        let block = Block::bordered().title_top(self.title);
-        let inner_area = block.inner(area);
-        block.render(area, buf);
-
         // Get pagination info
-        let info = self.calculate_pagination(inner_area.width);
+        let info = self.calculate_pagination(area.width);
 
         if info.total_items == 0 {
             return;
@@ -189,12 +187,12 @@ impl Widget for &mut PaginatedMenu<'_> {
             // Calculate positions
             let left_width = left_line.width();
             let right_width = right_line.width();
-            let available_width = inner_area.width as usize;
+            let available_width = area.width as usize;
 
             // Render left-aligned content
             let left_area = Rect {
-                x: inner_area.x,
-                y: inner_area.y,
+                x: area.x,
+                y: area.y,
                 width: left_width.min(available_width.saturating_sub(right_width + 1)) as u16,
                 height: 1,
             };
@@ -203,8 +201,8 @@ impl Widget for &mut PaginatedMenu<'_> {
             // Render right-aligned pagination indicator
             if available_width > right_width {
                 let right_area = Rect {
-                    x: inner_area.x + (available_width - right_width) as u16,
-                    y: inner_area.y,
+                    x: area.x + (available_width - right_width) as u16,
+                    y: area.y,
                     width: right_width as u16,
                     height: 1,
                 };
@@ -212,7 +210,7 @@ impl Widget for &mut PaginatedMenu<'_> {
             }
         } else {
             // No pagination, just render the left content
-            left_line.render(inner_area, buf);
+            left_line.render(area, buf);
         }
     }
 }
