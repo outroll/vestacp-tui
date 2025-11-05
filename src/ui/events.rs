@@ -143,6 +143,12 @@ impl State {
             KeyCode::Enter => {
                 self.handle_enter_key();
             }
+            KeyCode::Char('.') => {
+                // Cycle to next menu page
+                if let Some(menu) = &mut self.menu {
+                    menu.cycle_page();
+                }
+            }
             KeyCode::Char('a') => {
                 self.handle_add_property();
             }
@@ -161,13 +167,13 @@ impl State {
             KeyCode::Char('b') => {
                 self.handle_create_snapshot();
             }
-            KeyCode::Char('R') => {
+            KeyCode::Char('r' | 'R') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_restore_snapshot().await;
             }
-            KeyCode::Char('S') => {
+            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_schedule_snapshots();
             }
-            KeyCode::Char('U') => {
+            KeyCode::Char('u' | 'U') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_toggle_autoupdate();
             }
             _ => {}

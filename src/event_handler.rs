@@ -33,6 +33,7 @@ impl EventHandler {
                 let crossterm_event = reader.next().fuse();
                 tokio::select! {
                   maybe_event = crossterm_event => {
+                    tracing::trace!(?maybe_event);
                     match maybe_event {
                       Some(Ok(event)) => {
                         match event {

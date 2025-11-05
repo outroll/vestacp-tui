@@ -6,7 +6,7 @@ use crate::event_handler::{EventHandler, EventKind};
 use crate::models::{AutoUpdateSetting, Property, Settings};
 use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
-use crate::ui::widgets::{InstanceList, Logo, PropertyList};
+use crate::ui::widgets::{InstanceList, Logo, PaginatedMenu, PropertyList};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
@@ -38,6 +38,9 @@ pub(crate) struct State {
     /// It has state to indicate internal status to the user
     pub logo: Logo,
 
+    /// Paginated menu widget displayed in the header
+    pub(crate) menu: Option<PaginatedMenu<'static>>,
+
     /// Client to communicate with the scheduler daemon
     pub scheduler_client: SchedulerClient,
 
@@ -64,6 +67,7 @@ impl State {
             error_message: None,
             small_screen: false,
             logo: Logo::default(),
+            menu: None,
             exit: false,
             pending_update: None,
         }
