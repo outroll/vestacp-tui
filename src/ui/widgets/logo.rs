@@ -5,7 +5,7 @@ use ratatui::{
 
 #[derive(Debug, Default)]
 pub struct Logo {
-    status: u8,
+    debug_status: u8,
 }
 
 impl Widget for &mut Logo {
@@ -14,7 +14,9 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        let update_indicator = match self.status {
+        use crate::ui::widgets::logomark::Logomark;
+
+        let update_indicator = match self.debug_status {
             0 => '⠈',
             1 => '⠐',
             2 => '⠠',
@@ -23,17 +25,17 @@ impl Widget for &mut Logo {
             5 => '⠄',
             6 => '⠂',
             7 => '⠁',
-
-            _ => unreachable!(),
+            _ => '',
         };
-        self.status = (self.status + 1) % 8;
+        self.debug_status = (self.debug_status + 1) % 8;
+
         Paragraph::new(
             Span::raw(format!("VestaCP Debug{update_indicator}"))
                 .bold()
                 .magenta(),
         )
         .centered()
-        .block(Block::bordered())
+        // .block(Block::bordered())
         .render(area, buf);
     }
 
@@ -44,7 +46,7 @@ impl Widget for &mut Logo {
     {
         Paragraph::new(Span::raw(format!("VestaCP Lite")).bold().magenta())
             .centered()
-            .block(Block::bordered())
+            // .block(Block::bordered())
             .render(area, buf);
     }
 }
