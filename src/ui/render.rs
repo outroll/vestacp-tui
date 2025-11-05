@@ -1,10 +1,50 @@
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
-use crate::ui::widgets::{Menu, PropertyDetails};
+use crate::ui::widgets::{PaginatedMenu, PropertyDetails};
+
+/// Helper to create a `KeyEvent` with no modifiers
+const fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+/// Helper to create a `KeyEvent` with Shift modifier
+const fn shift_key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::SHIFT)
+}
+
+/// Menu actions for instances view
+static INSTANCES_ACTIONS: &[(KeyEvent, &str)] = &[
+    (key(KeyCode::Tab), "Back"),
+    (key(KeyCode::Up), "Navigate"),
+    (key(KeyCode::Char('b')), "Snapshot"),
+    (shift_key(KeyCode::Char('s')), "Schedules"),
+    (shift_key(KeyCode::Char('r')), "Restore"),
+    (shift_key(KeyCode::Char('u')), "Auto-Update"),
+    (key(KeyCode::Char('q')), "Quit"),
+];
+
+/// Menu actions for modal view
+static MODAL_ACTIONS: &[(KeyEvent, &str)] = &[
+    (key(KeyCode::Esc), "Close"),
+    (key(KeyCode::Enter), "Confirm"),
+];
+
+/// Menu actions for properties view
+static PROPERTIES_ACTIONS: &[(KeyEvent, &str)] = &[
+    (key(KeyCode::Up), "Navigate"),
+    (key(KeyCode::Char('h')), "Help"),
+    (key(KeyCode::Char('a')), "Add"),
+    (key(KeyCode::Char('d')), "Delete"),
+    (key(KeyCode::Char('e')), "Edit"),
+    (key(KeyCode::Enter), "Select"),
+    (key(KeyCode::Char('b')), "Snapshot"),
+    (shift_key(KeyCode::Char('u')), "Auto-Update"),
+    (key(KeyCode::Char('q')), "Quit"),
+];
 
 impl State {
     pub(crate) fn draw(&mut self, f: &mut Frame) {
@@ -26,48 +66,32 @@ impl State {
 
 fn render_main_layout(f: &mut Frame, state: &mut State) {
     // Top menu bar and logo
-    let [header_area, content_area, footer_area] = Layout::vertical([
+    let [header_area, content_area] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(0),
-        Constraint::Length(3),
     ])
     .areas(f.area());
 
     render_header(f, state, header_area);
     render_content(f, state, content_area);
-    render_footer(f, state, footer_area);
 }
 
 fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     // Place the logo on the left in its own box, and the menu to the right
     // spanning the rest of the width
 
-    let menu = match &state.focus {
-        Focus::Instances => Menu {
-            title: "Instance Menu",
-            content: &[
-                (&[KeyCode::Tab], "Back to Properties"),
-                (&[KeyCode::Char('b')], "Create Snapshot"),
-                (&[KeyCode::Char('S')], "Manage Schedules"),
-                (&[KeyCode::Char('R')], "Restore Snapshot"),
-                (&[KeyCode::Char('U')], "Toggle Auto-Update"),
-                (&[KeyCode::Char('q')], "Quit"),
-            ],
-        },
-        _ => Menu {
-            title: "Menu",
-            content: &[
-                (&[KeyCode::Char('h')], "Help"),
-                (&[KeyCode::Char('a')], "Add Property"),
-                (&[KeyCode::Char('d')], "Delete Property"),
-                (&[KeyCode::Char('e')], "Edit Property"),
-                (&[KeyCode::Enter], "Focus Instances"),
-                (&[KeyCode::Char('b')], "Create Snapshot"),
-                (&[KeyCode::Char('U')], "Toggle Auto-Update"),
-                (&[KeyCode::Char('q')], "Quit"),
-            ],
-        },
+    // Define context-aware actions based on current focus
+    let (title, content): (&str, &[(KeyEvent, &str)]) = match &state.focus {
+        Focus::Instances => ("Actions", INSTANCES_ACTIONS),
+        Focus::Modal(_) => ("Actions", MODAL_ACTIONS),
+        _ => ("Actions", PROPERTIES_ACTIONS),
     };
+
+    let menu = state.menu.get_or_insert_with(|| PaginatedMenu::new(content, title));
+
+    // Update menu content if focus changed
+    menu.content = content;
+    menu.title = title;
 
     let [logo_area, menu_area] = Layout::horizontal([
         Constraint::Length(20), // Logo box width
@@ -76,7 +100,7 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     .areas(area);
 
     f.render_widget(&mut state.logo, logo_area);
-    f.render_widget(&menu, menu_area);
+    f.render_widget(menu, menu_area);
 }
 
 fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
@@ -250,13 +274,3 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
     f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
 }
 
-fn render_footer(f: &mut Frame, _state: &State, area: Rect) {
-    let guide = Menu {
-        title: "Guide",
-        content: &[
-            (&[KeyCode::Up, KeyCode::Down], "Navigate"),
-            (&[KeyCode::Enter], "Select Property"),
-        ],
-    };
-    f.render_widget(&guide, area);
-}
