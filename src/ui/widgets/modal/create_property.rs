@@ -320,7 +320,7 @@ impl Modal for CreateProperty {
                         let property_for_prompt = property.clone();
 
                         // Spawn async property creation
-                        tokio::spawn(async move {
+                        state.background_task_tracker.spawn(async move {
                             let mut property = property;
 
                             // Create instances
@@ -353,7 +353,7 @@ impl Modal for CreateProperty {
                         let mut property = property;
 
                         // Spawn async property finalization
-                        tokio::spawn(async move {
+                        state.background_task_tracker.spawn(async move {
                             // Check if Belljar config exists to get email
                             use crate::models::{BelljarConfig, BelljarConfigAccess};
                             let email_result = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await

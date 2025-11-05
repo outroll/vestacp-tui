@@ -74,8 +74,8 @@ fn render_main_layout(f: &mut Frame, state: &mut State) {
 }
 
 fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
-    // Place the logo on the left in its own box, and the menu to the right
-    // spanning the rest of the width
+    // Place the throbber, logo, and menu in the header
+    // Throbber (2 chars) | Logo (18 chars) | Menu (rest)
 
     // Define context-aware actions based on current focus
     let (title, content): (&str, &[(KeyEvent, &str)]) = match &state.focus {
@@ -92,12 +92,14 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     menu.content = content;
     menu.title = title;
 
-    let [logo_area, menu_area] = Layout::horizontal([
-        Constraint::Length(20), // Logo box width
+    let [throbber_area, logo_area, menu_area] = Layout::horizontal([
+        Constraint::Length(2),  // Throbber width
+        Constraint::Length(18), // Logo box width (reduced from 20)
         Constraint::Fill(1),    // Menu takes the rest
     ])
     .areas(area);
 
+    f.render_widget(&mut state.throbber, throbber_area);
     f.render_widget(&mut state.logo, logo_area);
     f.render_widget(menu, menu_area);
 }

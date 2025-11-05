@@ -44,6 +44,7 @@ mod email_prompt;
 mod belljar_config_prompt;
 pub(crate) use belljar_config_prompt::BelljarConfigPrompt;
 
+use crate::background_task_tracker::BackgroundTaskTracker;
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
@@ -67,6 +68,7 @@ pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
     pub scheduler_client: &'a mut SchedulerClient,
     pub settings: &'a mut crate::models::Settings,
+    pub background_task_tracker: &'a BackgroundTaskTracker,
 }
 
 /// A special kind of widget that can be rendered on top of the main UI. It,

@@ -310,7 +310,7 @@ impl SchedulerModal {
         // Save properties asynchronously without blocking
         let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
-        tokio::spawn(async move {
+        state.background_task_tracker.spawn(async move {
             if let Err(e) = crate::persistence::save(&props, &settings).await {
                 error!("Failed to save property after scheduler update: {}", e);
             }
@@ -349,7 +349,7 @@ impl SchedulerModal {
                 // Spawn async save operation without blocking
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
                 let settings = modal_state.settings.clone();
-                tokio::spawn(async move {
+                modal_state.background_task_tracker.spawn(async move {
                     if let Err(err) = Property::save_properties(properties.iter(), &settings).await
                     {
                         eprintln!("Failed to save properties: {err}");
@@ -379,7 +379,7 @@ impl SchedulerModal {
                 // Spawn async save operation without blocking
                 let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
                 let settings = modal_state.settings.clone();
-                tokio::spawn(async move {
+                modal_state.background_task_tracker.spawn(async move {
                     if let Err(err) = Property::save_properties(properties.iter(), &settings).await
                     {
                         eprintln!("Failed to save properties: {err}");

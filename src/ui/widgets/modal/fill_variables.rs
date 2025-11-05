@@ -237,7 +237,7 @@ impl Modal for FillVariables {
                     let settings = state.settings.clone();
                     let property = self.property.clone();
 
-                    tokio::spawn(async move {
+                    state.background_task_tracker.spawn(async move {
                         let mut property = property;
 
                         // Create instances
@@ -268,7 +268,7 @@ impl Modal for FillVariables {
                 let settings = state.settings.clone();
                 let property = self.property.clone();
 
-                tokio::spawn(async move {
+                state.background_task_tracker.spawn(async move {
                     use crate::models::{BelljarConfig, BelljarConfigAccess};
                     let mut property = property;
 

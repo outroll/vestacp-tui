@@ -177,7 +177,7 @@ impl Modal for EditProperty {
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
                 let property = self.property.clone();
-                tokio::spawn(async move {
+                state.background_task_tracker.spawn(async move {
                     // Save properties
                     if let Err(e) = crate::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save edited property: {}", e);
