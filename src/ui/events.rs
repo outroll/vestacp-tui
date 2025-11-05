@@ -134,7 +134,7 @@ impl State {
         }
 
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => {
+            KeyCode::Char('q' | 'Q') | KeyCode::Esc => {
                 self.exit = true;
             }
             KeyCode::Tab | KeyCode::BackTab => {
@@ -167,13 +167,13 @@ impl State {
             KeyCode::Char('b') => {
                 self.handle_create_snapshot();
             }
-            KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('r' | 'R') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_restore_snapshot().await;
             }
-            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_schedule_snapshots();
             }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('u' | 'U') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_toggle_autoupdate();
             }
             _ => {}
