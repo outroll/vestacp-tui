@@ -44,6 +44,7 @@ impl BackgroundTaskTracker {
         let _tracker = Arc::clone(&self.0);
         tokio::spawn(async move {
             // Keep tracker alive until task completes
+            #[allow(clippy::used_underscore_binding, clippy::no_effect_underscore_binding)]
             let _guard = _tracker;
             future.await
         })

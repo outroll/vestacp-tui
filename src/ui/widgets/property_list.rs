@@ -84,14 +84,23 @@ impl PropertyList {
     /// Update clickable areas for all items based on the current layout
     pub fn update_areas(&mut self, area: Rect) {
         self.panel_area = area;
+        let offset = self.state.offset();
+
         #[allow(clippy::cast_possible_truncation)]
         for (idx, item) in self.list.iter_mut().enumerate() {
-            let item_area = Rect::new(
-                area.x,
-                area.y + idx as u16,
-                area.width,
-                1, // height of one list item
-            );
+            // Calculate position relative to the visible area, accounting for scroll offset
+            let visible_idx = idx.saturating_sub(offset);
+            let item_y = area.y.saturating_add(visible_idx as u16);
+
+            // Only set area if the item is within the visible bounds
+            let item_area = if item_y < area.y + area.height {
+                Rect::new(
+                    area.x, item_y, area.width, 1, // height of one list item
+                )
+            } else {
+                // Item is outside visible area
+                Rect::default()
+            };
             item.set_area(item_area);
         }
     }
@@ -105,41 +114,41 @@ impl PropertyList {
     /// Attempts to maintain the currently selected property by matching domain.
     /// If the previously selected property no longer exists, selects the first property.
     pub fn reload(&mut self, properties: impl IntoIterator<Item = Property>) {
-        // Store the currently selected property's domain for re-selection
-        let selected_domain = self.selected().map(|p| p.domain.clone());
-
         // Replace the list with new properties
         self.list = properties
             .into_iter()
             .map(|prop| ClickableItem::new(prop, Rect::default()))
             .collect();
 
-        // Try to re-select the same property by domain
-        if let Some(domain) = selected_domain {
-            let new_index = self.list.iter().position(|item| item.item.domain == domain);
-            self.state.select(new_index);
-        }
+        // Reset the state to ensure it's aware of the new list size
+        // This is crucial for navigation to work correctly with the new list
 
-        // If nothing is selected but we have properties, select the first one
-        if self.state.selected().is_none() && !self.list.is_empty() {
+        let new_selection = self.selected().and_then(|p| {
+            let name = &p.name;
+            // Try to find the same property by name
+            self.list.iter().position(|item| item.item.name == *name)
+        });
+
+        // Always reset and reselect to ensure ListState internal state is correct
+        if let Some(index) = new_selection
+            && !self.list.is_empty()
+        {
+            self.state = ListState::default().with_selected(Some(index));
+        } else {
+            // No previous selection or not found, select first
+            self.state = ListState::default();
             self.state.select_first();
         }
     }
 
     /// Check if there are items above the currently visible area
     pub fn can_scroll_up(&self, _visible_height: u16) -> bool {
-        let offset = self.state.offset();
-        offset > 0
+        self.state.offset() > 0
     }
 
     /// Check if there are items below the currently visible area
     pub fn can_scroll_down(&self, visible_height: u16) -> bool {
-        let offset = self.state.offset();
-        let total_items = self.list.len();
-        let visible_items = visible_height as usize;
-
-        // Can scroll down if there are items beyond the visible area
-        offset + visible_items < total_items
+        self.state.offset() + (visible_height as usize) < self.list.len()
     }
 }
 
