@@ -80,9 +80,32 @@ fn init_logging() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Version information from Cargo.toml
+const VERSION: &str = env!("BUILD_VERSION");
+
+/// Git commit hash (if available at build time)
+const COMMIT_HASH: &str = env!("BUILD_COMMIT");
+
+/// Whether the working tree was dirty at build time
+const BUILD_DIRTY: &str = env!("BUILD_DIRTY");
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     init_logging()?;
+
+    // Parse command line arguments
+    let args: Vec<String> = std::env::args().collect();
+    debug!(?args);
+
+    // Check for --version flag first
+    if args.contains(&"--version".to_string()) {
+        println!("Version: {VERSION}");
+        if !COMMIT_HASH.is_empty() {
+            let dirty_marker = if BUILD_DIRTY == "true" { "-dirty" } else { "" };
+            println!("Commit: {COMMIT_HASH}{dirty_marker}");
+        }
+        return Ok(());
+    }
 
     // Initialize templates
     if let Err(err) = crate::models::Template::initialize_templates().await {
@@ -91,10 +114,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Failed to initialize templates, continuing with empty collection"
         );
     }
-
-    // Parse command line arguments
-    let args: Vec<String> = std::env::args().collect();
-    debug!(?args);
 
     // Check for flags
     let daemon_mode = args.contains(&"--daemon".to_string());
