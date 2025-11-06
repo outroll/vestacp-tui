@@ -37,13 +37,8 @@ Closes #<!-- issue number -->
 ## Pre-submission Checklist
 
 - [ ] Code follows project style guidelines (see [CONTRIBUTING.md](../CONTRIBUTING.md))
-- [ ] Ran `cargo fmt` (mandatory)
-- [ ] Ran `cargo clippy --all-targets` and addressed all warnings (mandatory)
 - [ ] Added/updated documentation for public APIs
 - [ ] Added/updated tests for new functionality
-- [ ] No `.unwrap()` or `.expect()` in production code
-- [ ] Commit messages follow Conventional Commits format
-- [ ] PR references the related issue
 
 ## Breaking Changes
 
