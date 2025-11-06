@@ -1,41 +1,111 @@
 # vestacp-lite
 
-A terminal-based tool to manage LXC/Incus containers with a modern TUI (Terminal User Interface).
+A modern terminal user interface (TUI) for managing Incus containers. Built with Rust for speed and minimal system dependencies, vestacp-lite provides an intuitive interface for container lifecycle management, project organization, and configuration.
 
 ## Features
-- Create, list, and manage containers using Incus or LXC
-- Pass YAML configuration for container creation
-- Organize containers by project
-- Interactive terminal UI: projects on the left, containers/details on the right
 
-## Requirements
-- Rust (for building)
-- `incus` and/or `lxc` installed and available in your PATH
+- **Interactive TUI**: Navigate projects and containers with an intuitive split-pane interface
+- **Project Organization**: Group and manage containers by project
+- **Container Management**: Create, start, stop, and configure Incus containers
+- **YAML Configuration**: Pass custom YAML configs for advanced container setup
+- **Minimal Dependencies**: Requires only Rust and Incus runtime
+- **Fast & Lightweight**: Built in Rust with performance in mind
 
-## Installation
-Clone the repository and build with Cargo:
+## Quick Start
 
-```sh
-git clone <repo-url>
+### Prerequisites
+
+**Runtime requirements** (minimal by design):
+- [Incus](https://linuxcontainers.org/incus/) runtime
+- Linux system with terminal
+
+**Development requirements**:
+- Rust (stable) - managed via `rust-toolchain.toml`
+- Incus runtime for testing
+- Optional: Nix with flakes (for reproducible dev environment)
+
+### Installation
+
+```bash
+git clone https://github.com/outroll/vestacp-lite.git
 cd vestacp-lite
 cargo build --release
 ```
 
-## Usage
+### Running
 
-### Terminal UI
-Just run:
-```sh
+```bash
 ./target/release/vestacp-lite
 ```
-- Use the left column to view projects
-- Use the right column to view project details, containers, and deployments
-- Navigate with arrow keys
-- Press `q` to quit
+
+**Navigation**:
+- Arrow keys: Navigate interface
+- `q`: Quit application
+- See in-app help for additional keybindings
 
 All container and project management is performed via the interactive UI. There are no command-line parameters.
 
+## Contributing
 
+We welcome contributions! Whether you're fixing bugs, adding features, improving documentation, or enhancing the UI/UX, your help is appreciated.
+
+**Before contributing**:
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) for workflow and standards
+2. Open an issue to discuss your proposed changes
+3. Wait for maintainer feedback before starting implementation
+
+**Key requirements**:
+- Run `cargo fmt` and `cargo clippy --all-targets` before submitting
+- Follow our code quality standards (no `.unwrap()`, comprehensive docs)
+- Add tests for new functionality
+- Follow Conventional Commits for messages
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for complete guidelines.
+
+## Architecture
+
+vestacp-lite is structured as a TUI application built on:
+- **ratatui**: Terminal UI framework
+- **tokio**: Async runtime for non-blocking operations
+- **reqwest**: HTTP client for Incus REST API communication
+- **serde**: Configuration and state serialization
+
+The application maintains a clean separation between UI components, business logic, and Incus API integration.
+
+## Development
+
+### Standard Setup
+```bash
+# rust-toolchain.toml configures the correct Rust version automatically
+cargo build
+cargo test
+cargo run
+```
+
+### With Nix (optional)
+```bash
+nix develop  # Enter devshell with pinned dependencies
+cargo build
+```
+
+### Code Quality
+```bash
+cargo fmt                        # Format code (mandatory)
+cargo clippy --all-targets       # Lint (mandatory)
+cargo clippy --fix --all-targets # Auto-fix lints
+cargo test                       # Run tests
+```
 
 ## License
-Business Source License 1.1 (BSL-1.1). See the [LICENSE](LICENSE) file for details.
+
+**Business Source License 1.1 (BSL-1.1)**
+
+This project uses the Business Source License 1.1. See [LICENSE](LICENSE) for full terms.
+
+In summary: The source code is available for review, modification, and non-production use. Production use requires a commercial license or is permitted after the Change Date specified in the license.
+
+## Support
+
+- **Issues**: [GitHub Issues](https://github.com/outroll/vestacp-lite/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/outroll/vestacp-lite/discussions) (if enabled)
+- **Documentation**: See [CONTRIBUTING.md](CONTRIBUTING.md) and inline code documentation
