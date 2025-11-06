@@ -31,11 +31,11 @@ assignees: ''
 - **Terminal size**: <!-- e.g., 80x24, run `tput cols; tput lines` -->
 - **vestacp-lite version**: <!-- run `git describe --tags` or commit hash -->
 - **Incus version**: <!-- run `incus --version` -->
-- **Rust version**: <!-- run `rustc --version` -->
+- **Rust version**: <!-- if applicable. run `rustc --version` -->
 
 ## Logs/Output
 
-<!-- Include relevant logs, error messages, or screenshots -->
+<!-- Include relevant logs, error messages, or screenshots. Run with `RUST_LOG=DEBUG vestacp-lite` to enable logging -->
 
 ```
 <!-- Paste terminal output or error messages here -->
