@@ -70,7 +70,7 @@ vestacp-lite is designed with minimal system dependencies:
 
 ## Contribution Workflow
 
-We follow an **issue-first approach** to ensure alignment before implementation work begins.
+To avoid duplicate work, we follow an **issue-first approach** to ensure alignment before implementation work begins.
 
 ### Before You Start Coding
 
@@ -126,11 +126,9 @@ We maintain high code quality standards. Key requirements:
 
 #### Best Practices
 - Avoid boolean parameters; use enums for clarity
-- Minimize `clone()` usage; prefer references or `Cow`
+- Minimize `clone()` usage when reasonable; prefer references or `Cow`
 - Use iterators over manual loops when maintainable
 - Run tests before submitting
-
-For complete style guidelines, see [CLAUDE.md](CLAUDE.md).
 
 ### Linting Configuration
 
@@ -158,11 +156,11 @@ cargo test unit_test_name     # Specific test
 - Mock Incus API calls when appropriate (see existing tests)
 
 ### Manual Testing
-Since this is a TUI application, manual testing is important:
+Since this is a TUI application that integrates with LXC/Incus, manual testing is important:
 1. Run `cargo run` and test your changes interactively
 2. Test with real Incus containers when relevant
 3. Verify UI behavior across different terminal sizes
-4. Include screenshots/recordings in PRs for UI changes
+4. Consider including screenshots/recordings in PRs for UI changes
 
 ## Submitting Changes
 
@@ -193,7 +191,7 @@ feat(ui): add pagination to container list
 - Closes #42
 ```
 
-Keep first line under 72 characters. Focus on "why" not "what".
+Keep first line under 72 characters, and imperative.
 
 ### Pull Request Process
 
