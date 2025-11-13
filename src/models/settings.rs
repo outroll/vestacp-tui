@@ -43,7 +43,7 @@ impl AutoUpdateSetting {
 }
 
 /// Application settings.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     /// Auto-update behavior
     #[serde(default)]

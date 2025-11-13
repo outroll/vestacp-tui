@@ -55,6 +55,23 @@
                 # doCheck = false;
               };
 
+          # Fully static binary for all Linux distributions
+          # Using pkgs.pkgsStatic provides musl libc and statically links everything
+          rustPackageStatic =
+            features:
+            (pkgs.pkgsStatic.makeRustPlatform {
+              cargo = pkgs.pkgsStatic.rust-bin.stable.latest.default;
+              rustc = pkgs.pkgsStatic.rust-bin.stable.latest.default;
+            }).buildRustPackage
+              {
+                inherit (cargoToml.package) name version;
+                src = ./.;
+                cargoLock.lockFile = ./Cargo.lock;
+                buildFeatures = features;
+                nativeBuildInputs = with pkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
+                doCheck = false;
+              };
+
           mkDevShell =
             rustc:
             pkgs.mkShell {
@@ -76,6 +93,8 @@
 
           # No features used so far
           packages.vestacp-lite = (rustPackage "");
+          # Fully static binary for universal Linux distribution support
+          packages.vestacp-lite-static = (rustPackageStatic "");
 
           devShells.nightly = (
             mkDevShell (pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.default))

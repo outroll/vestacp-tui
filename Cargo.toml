@@ -45,6 +45,9 @@ futures = "0.3"
 self-replace = "1.5.0"
 async-trait = "0.1"
 
+[dev-dependencies]
+tempfile = "3.8"
+
 [lints.rust]
 unreachable_pub = "warn"
 missing_docs = "warn"

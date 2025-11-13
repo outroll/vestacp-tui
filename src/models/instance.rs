@@ -161,9 +161,9 @@ mod tests {
         let output: serde_json::Value = serde_json::from_str(&serialized).unwrap();
 
         let vars = output.get("variables").unwrap();
-        assert_eq!(vars.get("secret_password").unwrap(), "[private]");
-        assert_eq!(vars.get("SECRET_API_KEY").unwrap(), "[private]");
-        assert_eq!(vars.get("SECret_API_KEY").unwrap(), "[private]");
+        assert_eq!(vars.get("secret_password").unwrap(), "[redacted]");
+        assert_eq!(vars.get("SECRET_API_KEY").unwrap(), "[redacted]");
+        assert_eq!(vars.get("SECret_API_KEY").unwrap(), "[redacted]");
         assert_eq!(vars.get("username").unwrap(), "myuser");
         assert_eq!(vars.get("another_secret_var").unwrap(), "shouldnotbehidden");
     }
