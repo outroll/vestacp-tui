@@ -156,6 +156,7 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     // Render property details with rounded borders (full height of upper area)
     let property_details_block = Block::bordered()
         .border_set(border::ROUNDED)
+        .border_style(Style::default().dim())
         .title("Property Details");
     f.render_widget(&property_details_block, property_details_area);
     let property_details_inner = property_details_block.inner(property_details_area);
@@ -201,6 +202,7 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let instance_details_block = Block::new()
         .borders(Borders::ALL)
         .border_set(border::ROUNDED)
+        .border_style(Style::default().dim())
         .title("Instance Details");
     f.render_widget(&instance_details_block, instance_details_area);
     let instance_details_inner = instance_details_block.inner(instance_details_area);
