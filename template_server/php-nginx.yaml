@@ -1,0 +1,128 @@
+config:
+  limits.cpu: "{{cpu| default('2')}}"
+  limits.memory: "{{memory| default('4GB')}}"
+  cloud-init.user-data: |
+    #cloud-config
+    package_upgrade: true
+    packages:
+      - ca-certificates
+      - php
+      - php-fpm
+      - php-soap
+      - php-openssl
+      - php-gmp
+      - php-json
+      - php-dom
+      - php-pdo
+      - php-zip
+      - php-mysqli
+      - php-sqlite3
+      - php-pdo_pgsql
+      - php-bcmath
+      - php-gd
+      - php-odbc
+      - php-pdo_mysql
+      - php-pdo_sqlite
+      - php-gettext
+      - php-xml
+      - php-xmlreader
+      - php-xmlwriter
+      - php-simplexml
+      - php-bz2
+      - php-iconv
+      - php-pdo_dblib
+      - php-curl
+      - php-ctype
+      - php-fileinfo
+      - php-session
+      - php-mbstring
+      - php-phar
+      - php-opcache
+      - php-tokenizer
+      - nginx
+      - openssl
+    timezone: "Australia/Sydney"
+    write_files:
+    - content: |
+        [www]
+        user = www
+        group = www
+        listen = /var/run/php-fpm83/php-fpm.sock
+        listen.owner = www
+        listen.group = www
+        listen.mode = 0660
+        pm = dynamic
+        pm.max_children = 50
+        pm.start_servers = 5
+        pm.min_spare_servers = 4
+        pm.max_spare_servers = 20
+        pm.process_idle_timeout = 10s;
+        pm.max_requests = 50
+      path: /etc/php83/php-fpm.d/www.conf
+    - content: |
+        user                            www;
+        worker_processes                auto;
+        error_log                       /var/log/nginx/error.log warn;
+        pid                             /var/run/nginx/nginx.pid;
+        events {
+            worker_connections          1024;
+        }
+        http {
+            include                     /etc/nginx/mime.types;
+            default_type                application/octet-stream;
+            sendfile                    on;
+            access_log                  /var/log/nginx/access.log;
+            keepalive_timeout           3000;
+            fastcgi_buffers 16 16k; 
+            fastcgi_buffer_size 32k;
+          server {
+              listen 80;
+              server_name 127.0.0.1; # Replace with your domain or IP
+
+              root /www; # Replace with the root directory of your PHP application
+              index index.php index.html index.htm;
+
+              location / {
+                  try_files $uri $uri/ /index.php?$query_string;
+              }
+
+              location ~ \.php$ {
+                  include fastcgi_params;
+                  fastcgi_pass unix:var/run/php-fpm83/php-fpm.sock;
+                  fastcgi_index index.php;
+                  fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+              }
+
+                  location ~ /\.ht {
+                  deny all;
+                  }
+
+                  location ~ \.db$ {
+                  deny all;
+                  }
+
+              # Optional: configure error logging
+              error_log /var/log/nginx/error.log;
+              access_log /var/log/nginx/access.log;
+          }
+        }
+      path: /etc/nginx/nginx.conf
+    - content: |
+        <?php phpinfo(); ?>
+      path: /www/index.php
+    runcmd:
+      - adduser -D -g 'www' www
+      - mkdir /www
+      - chown -R www:www /www
+      - rc-service php-fpm83 start
+      - rc-update add php-fpm83 default
+      - rc-service nginx start
+      - rc-update add nginx default
+      - wget https://getcomposer.org/download/latest-stable/composer.phar -O /usr/local/bin/composer
+      - chmod +x /usr/local/bin/composer
+
+devices:
+  webport:
+    type: proxy
+    listen: tcp:0.0.0.0:{{listen_port| default('80')}} # Use the default port 80 or a custom port if specified
+    connect: tcp:127.0.0.1:80

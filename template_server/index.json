@@ -1,0 +1,36 @@
+[
+  {
+    "name": "php8.3-nginx",
+    "description": "PHP 8.3 with Nginx web server.",
+    "containers": [
+      {
+        "name": "php8.3-nginx",
+        "url": "./php-nginx.yaml",
+        "image": "alpine/3.20/cloud"
+      },
+      {
+        "name": "mariadb",
+        "url": "./mariadb.yaml",
+        "image": "alpine/3.20/cloud"
+      }
+    ],
+    "ports": [
+      80,
+      3306
+    ]
+  },
+  {
+    "name": "nodejs",
+    "description": "Node.js runtime environment.",
+    "containers": [
+      {
+        "name": "nodejs",
+        "url": "./nodejs.yaml",
+        "image": "alpine/3.20/cloud"
+      }
+    ],
+    "ports": [
+      3000
+    ]
+  }
+]

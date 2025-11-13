@@ -1,0 +1,38 @@
+config:
+  limits.cpu: "{{cpu| default('2')}}"
+  limits.memory: "{{memory| default('4GB')}}"
+  cloud-init.user-data: |
+    #cloud-config
+    package_upgrade: true
+    packages:
+      - mysql
+      - nano
+      - mysql-client
+    write_files:
+    - content: |
+        #This configuration disables skip-networking
+        [server]
+        [mysqld]
+        #skip-networking
+        #skip-grant-tables
+        [galera]
+        bind-address=0.0.0.0
+        [embedded]
+        [mariadb]
+        [mariadb-10.5]
+      path: /etc/my.cnf.d/mariadb-server.cnf
+    runcmd:
+      - /etc/init.d/mariadb setup
+      - rc-service mariadb start
+      - rc-update add mariadb default
+      - rc-service mariadb restart
+      - mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -u root -p mysql
+      - mysql -e "create database {{db_name | default('prod_db')}}; create user {{db_user | default('prod_user')}}@'localhost' identified by '{{db_password}}'; grant all privileges on {{db_name | default('prod_db')}} . * to '{{db_user | default('prod_user')}}'@'localhost'; flush privileges;"
+      - mysql -e "drop database if exists test; drop user if exists 'test'@'localhost'; DELETE FROM mysql.user WHERE User=''; DELETE FROM mysql.user WHERE User='PUBLIC'; flush privileges;"
+      - mysqladmin -u root password '{{db_root_password}}'
+
+devices:
+  sqlport:
+    type: proxy
+    listen: tcp:0.0.0.0:{{db_port | default('3306')}}
+    connect: tcp:127.0.0.1:3306
