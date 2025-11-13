@@ -25,7 +25,7 @@ class UpdateServerHandler(BaseHTTPRequestHandler):
             # Serve release information as JSON
             release_info = {
                 "version": NEW_VERSION,
-                "download_url": f"http://localhost:{PORT}/download/binary"
+                "download_url": f"http://0.0.0.0:{PORT}/download/binary"
             }
             
             self.send_response(200)
@@ -66,11 +66,11 @@ class UpdateServerHandler(BaseHTTPRequestHandler):
         pass
 
 def run_server():
-    server = HTTPServer(("localhost", PORT), UpdateServerHandler)
-    print(f"🚀 Update test server running on http://localhost:{PORT}")
+    server = HTTPServer(("0.0.0.0", PORT), UpdateServerHandler)
+    print(f"🚀 Update test server running on http://0.0.0.0:{PORT}")
     print(f"📦 Serving binary: {BINARY_FILE} as version {NEW_VERSION}")
-    print(f"📍 Release endpoint: http://localhost:{PORT}/releases/latest")
-    print(f"📍 Binary endpoint: http://localhost:{PORT}/download/binary")
+    print(f"📍 Release endpoint: http://0.0.0.0:{PORT}/releases/latest")
+    print(f"📍 Binary endpoint: http://0.0.0.0:{PORT}/download/binary")
     print("\nPress Ctrl+C to stop\n")
     
     try:
