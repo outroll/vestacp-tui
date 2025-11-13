@@ -200,7 +200,10 @@ main() {
 
     # Download and extract
     print_info "Downloading binary..."
-    ARCHIVE_PATH="$WORK_DIR/binary.tar.gz"
+
+    # Extract filename from download URL
+    ARCHIVE_FILENAME=$(basename "$DOWNLOAD_URL")
+    ARCHIVE_PATH="$WORK_DIR/$ARCHIVE_FILENAME"
 
     if ! download "$DOWNLOAD_URL" "$ARCHIVE_PATH"; then
         print_error "Failed to download from $DOWNLOAD_URL"

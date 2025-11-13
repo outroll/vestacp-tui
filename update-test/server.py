@@ -23,9 +23,11 @@ class UpdateServerHandler(BaseHTTPRequestHandler):
         
         if self.path == "/releases/latest":
             # Serve release information as JSON
+            # Use the Host header to construct download_url so it works with any address
+            host = self.headers.get('Host', f'0.0.0.0:{PORT}')
             release_info = {
                 "version": NEW_VERSION,
-                "download_url": f"http://0.0.0.0:{PORT}/download/binary"
+                "download_url": f"http://{host}/download/binary.tar.gz"
             }
             
             self.send_response(200)
@@ -34,7 +36,7 @@ class UpdateServerHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(release_info).encode())
             print(f"✓ Served release info: version {NEW_VERSION}")
             
-        elif self.path == "/download/binary":
+        elif self.path == "/download/binary.tar.gz":
             # Serve the binary file
             if not os.path.exists(BINARY_FILE):
                 self.send_response(404)
