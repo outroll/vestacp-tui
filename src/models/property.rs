@@ -542,12 +542,12 @@ mod tests {
         // Serialize the property
         let serialized = serde_json::to_string(&property).expect("Failed to serialize property");
 
-        // Check that secret variables are replaced with [private]
+        // Check that secret variables are replaced with [redacted]
         assert!(serialized.contains("\"regular_var\":\"regular_value\""));
         assert!(serialized.contains("\"not_secret_port\":\"8080\""));
-        assert!(serialized.contains("\"secret_password\":\"[private]\""));
-        assert!(serialized.contains("\"SECRET_TOKEN\":\"[private]\""));
-        assert!(serialized.contains("\"Secret_Key\":\"[private]\""));
+        assert!(serialized.contains("\"secret_password\":\"[redacted]\""));
+        assert!(serialized.contains("\"SECRET_TOKEN\":\"[redacted]\""));
+        assert!(serialized.contains("\"Secret_Key\":\"[redacted]\""));
 
         // Ensure actual secret values are not in the serialized output
         assert!(!serialized.contains("very_secret"));
