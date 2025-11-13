@@ -1,7 +1,7 @@
 pub(crate) mod modal;
 
 mod instance_list;
-pub(crate) use instance_list::InstanceList;
+pub(crate) use instance_list::InstanceTable;
 
 mod deployments;
 

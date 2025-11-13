@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Represents a snapshot operation for an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-pub(crate) struct InstanceSnapshot {
+pub struct InstanceSnapshot {
     /// When the snapshot was created
     pub created_at: String,
     /// When the snapshot expires (gets auto-deleted)

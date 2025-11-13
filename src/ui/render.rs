@@ -109,8 +109,8 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 
     // Split vertically into upper section (properties + property details) and instances section
     let [upper_area, instances_row_area] = Layout::vertical([
-        Constraint::Min(0),  // Upper section with properties + details
-        Constraint::Min(10), // Instances row (list + details)
+        Constraint::Fill(1), // Properties section
+        Constraint::Fill(1), // Instances section (table + details)
     ])
     .areas(area);
 
@@ -120,7 +120,7 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
 
     // Split instances row into instance list and instance details
     let [instances_list_area, instance_details_area] =
-        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)])
+        Layout::horizontal([Constraint::Percentage(70), Constraint::Fill(1)])
             .areas(instances_row_area);
 
     // Render properties list with rounded borders
@@ -238,29 +238,81 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
                 let cpu_time_seconds = status.cpu.usage as f64 / 1_000_000_000.0;
                 lines.push(format!("CPU Time: {cpu_time_seconds:.2}s"));
 
-                // Disk info
-                if let Some((mount, disk)) = status.disk.iter().next() {
-                    let disk_used_gb = disk.usage / 1024 / 1024 / 1024;
-                    let disk_total_gb = disk.total / 1024 / 1024 / 1024;
-                    lines.push(format!(
-                        "Disk ({mount}): {disk_used_gb} GB / {disk_total_gb} GB"
-                    ));
-                }
-
-                // Network info
-                if let Some(network) = &status.network
-                    && let Some((iface_name, iface)) =
-                        network.iter().find(|(name, _)| *name != "lo")
-                {
-                    lines.push(format!("Interface: {iface_name}"));
-                    if let Some(addr) = iface.addresses.iter().find(|a| a.family == "inet") {
-                        lines.push(format!("IP: {}", addr.address));
+                // All disk mounts
+                if !status.disk.is_empty() {
+                    lines.push(String::new());
+                    lines.push("Disk Mounts:".to_string());
+                    for (mount, disk) in &status.disk {
+                        let disk_used_gb = disk.usage / 1024 / 1024 / 1024;
+                        let disk_total_gb = disk.total / 1024 / 1024 / 1024;
+                        let percent = (disk.usage as f64 / disk.total as f64) * 100.0;
+                        lines.push(format!(
+                            "  {mount}: {disk_used_gb} GB / {disk_total_gb} GB ({percent:.1}%)"
+                        ));
                     }
                 }
 
-                lines.push(format!("Snapshots: {}", snapshots.len()));
+                // Network interfaces table
+                if let Some(network) = &status.network {
+                    let non_loopback: Vec<_> =
+                        network.iter().filter(|(name, _)| *name != "lo").collect();
+                    if !non_loopback.is_empty() {
+                        lines.push(String::new());
+                        lines.push("Network Interfaces:".to_string());
+                        for (iface_name, iface) in non_loopback {
+                            let ip = iface
+                                .addresses
+                                .iter()
+                                .find(|a| a.family == "inet")
+                                .map(|a| a.address.as_str())
+                                .unwrap_or("N/A");
+                            let state = &iface.state;
+                            let rx_mb = iface.counters.bytes_received / 1024 / 1024;
+                            let tx_mb = iface.counters.bytes_sent / 1024 / 1024;
+                            let rx_errors = iface.counters.errors_received;
+                            let tx_errors = iface.counters.errors_sent;
+                            lines.push(format!("  {iface_name}: {state} | IP: {ip}"));
+                            lines.push(format!(
+                                "    RX: {rx_mb}MB ({rx_errors} errs) TX: {tx_mb}MB ({tx_errors} errs)"
+                            ));
+                        }
+                    }
+                }
+
+                // Snapshots list with metadata
+                if !snapshots.is_empty() {
+                    lines.push(String::new());
+                    lines.push(format!("Snapshots ({}):", snapshots.len()));
+                    for snapshot in snapshots {
+                        let size_mb = snapshot.size / 1024 / 1024;
+                        lines.push(format!(
+                            "  - {}: {} | {} MB",
+                            snapshot.name, snapshot.created_at, size_mb
+                        ));
+                        if let Some(expires) = &snapshot.expires_at {
+                            lines.push(format!("    Expires: {expires}"));
+                        }
+                    }
+                }
             } else if let Some((Err(err), _)) = status_info {
                 lines.push(format!("Error: {err}"));
+            }
+
+            // Schedules
+            if !instance.schedules.is_empty() {
+                lines.push(String::new());
+                lines.push(format!("Schedules ({}):", instance.schedules.len()));
+                for schedule in &instance.schedules {
+                    let status = if schedule.enabled { "✓" } else { "✗" };
+                    lines.push(format!(
+                        "  [{status}] {}: {}",
+                        schedule.name, schedule.schedule.description
+                    ));
+                    lines.push(format!(
+                        "      Created: {}",
+                        schedule.created_at.format("%Y-%m-%d %H:%M")
+                    ));
+                }
             }
 
             // Variables
