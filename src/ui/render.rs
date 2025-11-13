@@ -126,7 +126,14 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     // Render properties list with rounded borders
     let properties_block = Block::bordered()
         .border_set(border::ROUNDED)
-        .title("Properties");
+        .title("Properties")
+        .border_style(
+            if matches!(state.focus, Focus::Properties) {
+                Style::default().yellow()
+            } else {
+                Style::default()
+            },
+        );
     let properties_inner_area = properties_block.inner(properties_area);
     f.render_widget(&properties_block, properties_area);
 
@@ -174,7 +181,14 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let instances_block = Block::new()
         .borders(Borders::ALL)
         .border_set(border::ROUNDED)
-        .title("Instances");
+        .title("Instances")
+        .border_style(
+            if matches!(state.focus, Focus::Instances) {
+                Style::default().yellow()
+            } else {
+                Style::default()
+            },
+        );
     f.render_widget(&instances_block, instances_list_area);
 
     // Add scroll indicators
