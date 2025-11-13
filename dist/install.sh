@@ -135,6 +135,8 @@ main() {
     ARCH=$(detect_arch)
     print_info "Architecture: $ARCH"
 
+    print_info "Release URL: $RELEASE_URL"
+
     # Ask user what they want to do
     printf "\nWhat would you like to do?\n"
     printf "  1) Install to %s (default)\n" "$INSTALL_DIR"
