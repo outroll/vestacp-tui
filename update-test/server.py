@@ -10,7 +10,7 @@ import os
 
 # Configuration
 PORT = 3000
-BINARY_FILE = "../result-musl/bin/vestacp-lite"  # Path to the binary to serve
+BINARY_FILE = "../vestacp-lite.tar.gz"  # Path to the binary to serve
 NEW_VERSION = "999.0.0"
 
 
