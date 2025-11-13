@@ -10,7 +10,7 @@ import os
 
 # Configuration
 PORT = 3000
-BINARY_FILE = "bat"  # Path to the binary file to serve
+BINARY_FILE = "../target/release/vestacp-lite-0.1.0-x86_64-unknown-linux-gnu.tar.gz"  # Path to the binary to serve
 NEW_VERSION = "999.0.0"
 
 class UpdateServerHandler(BaseHTTPRequestHandler):
