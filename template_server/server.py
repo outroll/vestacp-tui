@@ -53,7 +53,7 @@ class TemplateHandler(BaseHTTPRequestHandler):
             if full_path.name == "index.json":
                 try:
                     # Get the Host header for constructing absolute URLs
-                    host = self.headers.get("Host", f"0.0.0.0:8000")
+                    host = self.headers.get("Host", "0.0.0.0:8000")
 
                     # Parse the JSON
                     index_data = json.loads(content.decode("utf-8"))
@@ -62,7 +62,9 @@ class TemplateHandler(BaseHTTPRequestHandler):
                     for template in index_data:
                         if "containers" in template:
                             for container in template["containers"]:
-                                if "url" in container and container["url"].startswith("./"):
+                                if "url" in container and container["url"].startswith(
+                                    "./"
+                                ):
                                     # Replace ./ with http://host/
                                     relative_path = container["url"][2:]  # Remove ./
                                     container["url"] = f"http://{host}/{relative_path}"
@@ -78,7 +80,11 @@ class TemplateHandler(BaseHTTPRequestHandler):
             if content_type is None:
                 # Default to text for YAML and JSON
                 if full_path.suffix in [".json", ".yaml", ".yml"]:
-                    content_type = "application/json" if full_path.suffix == ".json" else "text/yaml"
+                    content_type = (
+                        "application/json"
+                        if full_path.suffix == ".json"
+                        else "text/yaml"
+                    )
                 else:
                     content_type = "application/octet-stream"
 
@@ -122,11 +128,13 @@ def run_server(host: str = "127.0.0.1", port: int = 8000) -> None:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Template server for serving configuration templates")
+    parser = argparse.ArgumentParser(
+        description="Template server for serving configuration templates"
+    )
     parser.add_argument(
         "--host",
-        default="127.0.0.1",
-        help="Host to bind to (default: 127.0.0.1)",
+        default="0.0.0.0",
+        help="Host to bind to (default: 0.0.0.0)",
     )
     parser.add_argument(
         "--port",
