@@ -1,6 +1,6 @@
 use ratatui::{
     prelude::*,
-    widgets::{Block, Paragraph},
+    widgets::Paragraph,
 };
 
 #[derive(Debug, Default)]
@@ -14,7 +14,7 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        use crate::ui::widgets::logomark::Logomark;
+        
 
         let update_indicator = match self.debug_status {
             0 => '⠈',

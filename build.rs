@@ -38,8 +38,7 @@ fn main() {
                 None
             }
         })
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false);
+        .is_some_and(|s| !s.trim().is_empty());
 
     println!("cargo:rustc-env=BUILD_DIRTY={is_dirty}");
 

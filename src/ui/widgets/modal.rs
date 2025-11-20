@@ -44,6 +44,15 @@ mod email_prompt;
 mod belljar_config_prompt;
 pub(crate) use belljar_config_prompt::BelljarConfigPrompt;
 
+mod s3_destinations;
+pub(crate) use s3_destinations::S3DestinationsModal;
+
+mod backup_manual;
+pub(crate) use backup_manual::BackupManualModal;
+
+mod backup_choice;
+pub(crate) use backup_choice::BackupChoiceModal;
+
 use crate::background_task_tracker::BackgroundTaskTracker;
 use crate::scheduler::SchedulerClient;
 use crate::state::Focus;

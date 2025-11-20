@@ -9,8 +9,9 @@ use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
-    ActionConfirmation, CreateProperty, DeploymentKey, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, SchedulerModal, SmallScreen, SnapshotSelection,
+    ActionConfirmation, BackupChoiceModal, CreateProperty, DeploymentKey, EditProperty,
+    ErrorMessage, Help, Modal, ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal,
+    SmallScreen, SnapshotSelection,
 };
 
 impl State {
@@ -199,6 +200,10 @@ impl State {
             KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_schedule_snapshots();
             }
+            KeyCode::Char('3') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                // Shift+3 = '#' key for S3 destinations management
+                self.handle_manage_s3_destinations();
+            }
             KeyCode::Char('u' | 'U') if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.handle_toggle_autoupdate();
             }
@@ -269,22 +274,19 @@ impl State {
     }
 
     fn handle_create_snapshot(&mut self) {
-        // Create snapshot for single container when a container is selected
+        // Open choice modal when an instance is selected
         if let Focus::Instances = &mut self.focus
             && let Some(instance) = self.instances.selected_instance()
             && let Some(property) = self.properties.selected()
         {
             info!(
                 ?instance,
-                property_domain = %property.domain,
-                "Opening confirmation dialog for single instance snapshot"
+                "Opening snapshot/backup choice modal for instance"
             );
-            self.focus = Focus::Modal(Box::new(
-                ActionConfirmation::create_snapshot_single_instance(
-                    &instance.name,
-                    property.domain.clone(),
-                ),
-            ));
+            self.focus = Focus::Modal(Box::new(BackupChoiceModal::new(
+                instance.name.clone(),
+                property.domain.clone(),
+            )));
             return;
         }
 
@@ -335,6 +337,12 @@ impl State {
                 instance.name.clone(),
             )));
         }
+    }
+
+    fn handle_manage_s3_destinations(&mut self) {
+        // Open S3 destinations management modal
+        info!("Opening S3 destinations management modal");
+        self.focus = Focus::Modal(Box::new(S3DestinationsModal::new(&self.settings)));
     }
 
     fn handle_toggle_autoupdate(&mut self) {

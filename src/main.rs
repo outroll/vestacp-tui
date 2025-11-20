@@ -21,6 +21,7 @@ mod event_handler;
 mod incus;
 mod models;
 mod persistence;
+mod s3;
 mod scheduler;
 mod state;
 mod ui;

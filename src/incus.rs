@@ -6,13 +6,14 @@ use tokio::process::Command;
 use tracing::{debug, error, trace};
 
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
-use crate::models::{InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
+use crate::models::{BackupMetadata, InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
 use crate::scheduler::InstanceSchedule;
 use crate::util::command_to_vec;
 
 #[derive(Debug, Clone)]
 pub enum InstanceOperation {
     Snapshot { id: String },
+    Backup { id: String, name: String },
 }
 
 /// Errors that can occur during container operations.
@@ -434,7 +435,284 @@ impl InstanceSnapshot {
     }
 }
 
+/// Backup-related operations for instances.
+impl BackupMetadata {
+    /// Creates a new backup for the specified instance.
+    ///
+    /// This creates an Incus backup (exportable tarball) that can be uploaded to S3
+    /// or stored locally. Unlike snapshots, backups are portable and can be restored
+    /// on different Incus hosts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    /// - The JSON response cannot be parsed
+    #[tracing::instrument(err)]
+    pub(crate) async fn create_backup(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        backup_name: impl std::fmt::Display + std::fmt::Debug,
+    ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
+        let mut command = command();
+        command
+            .args(["query", "--request", "POST"])
+            .arg(format!("/1.0/instances/{instance_name}/backups"))
+            .arg("--data")
+            .arg(format!(
+                r#"{{"name": "{backup_name}", "compression_algorithm": "gzip", "instance_only": true}}"#
+            ));
+
+        debug!(?command, "Creating instance backup");
+
+        let output = command
+            .output()
+            .await
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ));
+        }
+
+        let response = serde_json::from_slice(&output.stdout)?;
+        debug!(%instance_name, %backup_name, "Backup creation started");
+        Ok(response)
+    }
+
+    /// Exports a backup and saves it to a local file.
+    ///
+    /// This downloads the backup tarball from Incus and saves it to the specified path.
+    /// The backup must already exist (created via `create_backup`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The backup doesn't exist
+    /// - Incus command execution fails
+    /// - File I/O fails
+    #[tracing::instrument(err)]
+    pub(crate) async fn export_backup(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        backup_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        output_path: impl AsRef<std::path::Path> + std::fmt::Debug,
+    ) -> Result<(), InstanceOperationError> {
+        let mut command = command();
+        command
+            .arg("query")
+            .arg(format!(
+                "/1.0/instances/{instance_name}/backups/{backup_name}/export"
+            ))
+            .arg("--raw");
+
+        debug!(?command, "Exporting instance backup");
+
+        let output = command
+            .output()
+            .await
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ));
+        }
+
+        // Write the backup data to file
+        tokio::fs::write(&output_path, &output.stdout)
+            .await
+            .map_err(|e| InstanceOperationError::PersistencyError(PersistencyError::IO(e)))?;
+
+        debug!(
+            %instance_name,
+            %backup_name,
+            path = ?output_path,
+            "Backup exported successfully"
+        );
+        Ok(())
+    }
+
+    /// Lists all backups for a specific instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The instance doesn't exist
+    /// - Incus command execution fails
+    /// - The JSON response cannot be parsed
+    #[tracing::instrument(err)]
+    pub(crate) async fn list_backups(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+    ) -> Result<Vec<BackupMetadata>, InstanceOperationError> {
+        let mut command = command();
+        command.arg("query").arg(format!(
+            "/1.0/instances/{instance_name}/backups?recursion=1"
+        ));
+
+        let output = command
+            .output()
+            .await
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+        trace!(?output);
+
+        if !output.status.success() {
+            return Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ));
+        }
+
+        let response: Vec<BackupMetadata> = serde_json::from_slice(&output.stdout)
+            .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))?;
+
+        Ok(response)
+    }
+
+    /// Deletes a backup from Incus.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if:
+    /// - The backup doesn't exist
+    /// - Incus command execution fails
+    #[tracing::instrument(err)]
+    pub(crate) async fn delete_backup(
+        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
+        backup_name: impl std::fmt::Display + std::fmt::Debug,
+    ) -> Result<(), InstanceOperationError> {
+        let mut command = command();
+        command
+            .args(["query", "--request", "DELETE"])
+            .arg(format!(
+                "/1.0/instances/{instance_name}/backups/{backup_name}"
+            ))
+            .arg("--wait");
+
+        debug!(?command, "Deleting instance backup");
+
+        let output = command
+            .output()
+            .await
+            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
+
+        if output.status.success() {
+            debug!(%instance_name, %backup_name, "Backup deleted successfully");
+            Ok(())
+        } else {
+            Err(InstanceOperationError::Incus(
+                IncusError::UnsuccessfulCommand {
+                    command: command_to_vec(&command),
+                    output,
+                },
+            ))
+        }
+    }
+}
+
 impl InstanceSchedule {
+    /// Runs the scheduled backup/snapshot based on the destination configuration.
+    ///
+    /// This method checks the destination type and either creates a local snapshot
+    /// or creates a backup and uploads it to S3.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstanceOperationError` if the operation fails.
+    #[tracing::instrument(err)]
+    pub(crate) async fn run_scheduled_backup(
+        &self,
+        settings: &crate::models::Settings,
+    ) -> Result<(), InstanceOperationError> {
+        use crate::models::BackupDestination;
+
+        match &self.destination {
+            BackupDestination::LocalSnapshot => {
+                // Create local snapshot
+                self.run_scheduled_snapshot().await
+            }
+            BackupDestination::S3 { destination_id } => {
+                // Create backup and upload to S3
+                self.run_scheduled_s3_backup(destination_id, settings).await
+            }
+        }
+    }
+
+    /// Creates a scheduled S3 backup and uploads it.
+    async fn run_scheduled_s3_backup(
+        &self,
+        destination_id: &str,
+        settings: &crate::models::Settings,
+    ) -> Result<(), InstanceOperationError> {
+        use crate::models::BackupMetadata;
+        use crate::s3;
+
+        // Find S3 destination
+        let s3_dest = settings
+            .s3_destinations
+            .iter()
+            .find(|d| d.id == destination_id)
+            .ok_or_else(|| {
+                InstanceOperationError::Incus(IncusError::CloudInit(format!(
+                    "S3 destination not found: {destination_id}"
+                )))
+            })?;
+
+        // Generate backup name
+        let timestamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let backup_name = format!("scheduled-{}-{}", self.id, timestamp);
+
+        debug!(
+            instance_name = %self.instance_name,
+            %backup_name,
+            destination_id = %destination_id,
+            "Creating scheduled S3 backup"
+        );
+
+        // Create backup via Incus API
+        BackupMetadata::create_backup(&self.instance_name, &backup_name).await?;
+
+        // Export backup to temporary file
+        let temp_path = std::env::temp_dir().join(format!("{backup_name}.tar"));
+        BackupMetadata::export_backup(&self.instance_name, &backup_name, &temp_path).await?;
+
+        // Upload to S3 with compression
+        let s3_key = format!("backups/{}/{}.tar.gz", self.instance_name, backup_name);
+        s3::compress_and_upload(&temp_path, s3_dest, &s3_key)
+            .await
+            .map_err(|e| {
+                InstanceOperationError::Incus(IncusError::CloudInit(format!(
+                    "Failed to upload to S3: {e}"
+                )))
+            })?;
+
+        // Clean up temporary file
+        if let Err(e) = tokio::fs::remove_file(&temp_path).await {
+            error!("Failed to remove temporary backup file: {}", e);
+        }
+
+        // Delete backup from Incus (we have it in S3 now)
+        if let Err(e) = BackupMetadata::delete_backup(&self.instance_name, &backup_name).await {
+            error!("Failed to delete local backup after S3 upload: {}", e);
+        }
+
+        debug!(
+            instance_name = %self.instance_name,
+            %backup_name,
+            "Scheduled S3 backup completed successfully"
+        );
+
+        Ok(())
+    }
+
     /// Creates a scheduled snapshot for the specified instance.
     ///
     /// This method runs a snapshot operation based on the provided schedule.
@@ -447,7 +725,7 @@ impl InstanceSchedule {
     /// - The instance doesn't exist
     /// - Incus command execution fails
     #[tracing::instrument(err)]
-    pub(crate) async fn run_scheduled_snapshot(&self) -> Result<(), InstanceOperationError> {
+    async fn run_scheduled_snapshot(&self) -> Result<(), InstanceOperationError> {
         let instance_name = &self.instance_name;
         let mut command = command();
         command.args([
