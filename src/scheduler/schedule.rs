@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::models::BackupDestination;
+
 /// Schedule period configuration
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Schedule {
@@ -94,6 +96,9 @@ pub struct InstanceSchedule {
     pub enabled: bool,
     /// When this schedule was created
     pub created_at: DateTime<Utc>,
+    /// Where to store the backup/snapshot (defaults to `LocalSnapshot` for backwards compatibility)
+    #[serde(default)]
+    pub destination: BackupDestination,
 }
 
 impl PartialEq for InstanceSchedule {
@@ -114,6 +119,7 @@ impl InstanceSchedule {
         name: String,
         instance_name: String,
         period: Schedule,
+        destination: BackupDestination,
         id: String,
     ) -> Self {
         Self {
@@ -123,6 +129,7 @@ impl InstanceSchedule {
             schedule: period,
             enabled: true,
             created_at: SystemTime::now().into(),
+            destination,
         }
     }
 
@@ -132,6 +139,7 @@ impl InstanceSchedule {
         property_domain: &str,
         instance_name: String,
         period: Schedule,
+        destination: BackupDestination,
     ) -> Self {
         let timestamp = Utc::now().timestamp();
         let id = format!(
@@ -141,7 +149,7 @@ impl InstanceSchedule {
             period.description.replace(' ', "_").to_lowercase(),
             timestamp
         );
-        Self::new_with_id(name, instance_name, period, id)
+        Self::new_with_id(name, instance_name, period, destination, id)
     }
 
     pub(crate) fn next_upcoming_time(&self, time: &DateTime<Utc>) -> Option<DateTime<Utc>> {

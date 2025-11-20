@@ -1,7 +1,12 @@
 use thiserror::Error;
 
+pub(crate) mod backup;
+pub(crate) mod s3_destination;
 pub(crate) mod snapshot;
 pub(crate) mod status;
+
+pub(crate) use backup::{BackupDestination, BackupMetadata, BackupType};
+pub(crate) use s3_destination::{S3Authentication, S3Destination};
 
 mod template;
 pub(crate) use template::{InstanceTemplateError, TEMPLATES, Template};

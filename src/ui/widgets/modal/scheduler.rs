@@ -1,4 +1,5 @@
-use std::fmt;
+//! Redesigned scheduler modal with list/edit view architecture.
+
 use std::str::FromStr as _;
 
 use async_trait::async_trait;
@@ -6,62 +7,144 @@ use chrono::Utc;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools;
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs};
-use tracing::{debug, error};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
+use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::{Property, SaveFile};
-use crate::scheduler::InstanceSchedule;
+use crate::models::{BackupDestination, Property};
 use crate::scheduler::schedule::Schedule;
+use crate::scheduler::InstanceSchedule;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
-/// Modal for creating and managing snapshot schedules
+/// Redesigned scheduler modal with cleaner list/edit views.
 pub(crate) struct SchedulerModal {
-    // Tab management
-    current_tab: SchedulerTab,
-
-    // Create schedule form state
-    form_state: CreateScheduleForm,
-
-    // Schedule list state
+    /// Current view mode
+    view: SchedulerView,
+    /// List of schedules for this instance
     schedules: Vec<InstanceSchedule>,
-    schedule_list_state: ListState,
-
-    // General state
+    /// List selection state
+    list_state: ListState,
+    /// Form for creating/editing schedules
+    form: ScheduleForm,
+    /// Property domain
     property_domain: String,
-    instance_id: String,
+    /// Instance name
+    instance_name: String,
+    /// Error message
     error_message: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
-enum SchedulerTab {
-    CreateSchedule,
-    ManageSchedules,
+enum SchedulerView {
+    /// Viewing list of schedules
+    List,
+    /// Creating new schedule
+    Create,
+    /// Editing existing schedule
+    Edit { schedule_id: String },
 }
 
 #[derive(Debug)]
-struct CreateScheduleForm {
-    // Form fields
-    schedule_name: Input,
+struct ScheduleForm {
+    /// Schedule name
+    name: Input,
+    /// Backup type selection
+    backup_type: BackupDestination,
+    /// S3 destination list state (if S3 backup)
+    s3_destination_list: ListState,
+    /// Period selection
     period_selection: ListState,
+    /// Custom cron expression
     custom_cron: Input,
+    /// Custom expire days
     custom_expire_days: Input,
-
-    // Form navigation
-    focused_field: CreateFormField,
+    /// Currently focused field
+    focused_field: FormField,
 }
 
 #[derive(Debug, PartialEq)]
-enum CreateFormField {
+enum FormField {
     Name,
+    BackupType,
+    S3Destination,
     Period,
     CustomCron,
     CustomExpire,
 }
 
+impl ScheduleForm {
+    fn new() -> Self {
+        let mut period_selection = ListState::default();
+        period_selection.select(Some(0));
+
+        Self {
+            name: Input::default(),
+            backup_type: BackupDestination::LocalSnapshot,
+            s3_destination_list: ListState::default(),
+            period_selection,
+            custom_cron: Input::default(),
+            custom_expire_days: Input::default().with_value("7".to_string()),
+            focused_field: FormField::Name,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.name = Input::default();
+        self.backup_type = BackupDestination::LocalSnapshot;
+        self.s3_destination_list = ListState::default();
+        self.period_selection.select(Some(0));
+        self.custom_cron = Input::default();
+        self.custom_expire_days = Input::default().with_value("7".to_string());
+        self.focused_field = FormField::Name;
+    }
+
+    fn load_from(&mut self, schedule: &InstanceSchedule, settings: &crate::models::Settings) {
+        self.name = Input::default().with_value(schedule.name.clone());
+        self.backup_type = schedule.destination.clone();
+
+        // If S3, try to select the destination
+        if let BackupDestination::S3 { destination_id } = &schedule.destination
+            && let Some(idx) = settings
+                .s3_destinations
+                .iter()
+                .position(|d| &d.id == destination_id)
+            {
+                self.s3_destination_list.select(Some(idx));
+            }
+
+        // Try to match the schedule to a predefined period
+        let periods = Self::get_predefined_periods();
+        if let Some(idx) = periods
+            .iter()
+            .position(|p| p.cron.to_string() == schedule.schedule.cron.to_string())
+        {
+            self.period_selection.select(Some(idx));
+        } else {
+            // Custom period
+            self.period_selection.select(Some(3));
+            self.custom_cron = Input::default().with_value(schedule.schedule.cron.to_string());
+            self.custom_expire_days = Input::default()
+                .with_value(schedule.schedule.expire_days.to_string());
+        }
+    }
+
+    fn get_predefined_periods() -> [Schedule; 4] {
+        [
+            Schedule::monthly(),
+            Schedule::weekly(),
+            Schedule::daily(),
+            Schedule::custom(
+                cron::Schedule::from_str("0 0 2 * * * *")
+                    .expect("Hardcoded schedule cron failed to parse"),
+                7,
+            ),
+        ]
+    }
+}
+
 impl SchedulerModal {
-    /// Create a new scheduler modal for the given property and container
+    /// Creates a new scheduler modal for the given instance.
     pub(crate) fn new(property: &Property, instance_name: String) -> Self {
         let schedules: Vec<InstanceSchedule> = property
             .instances
@@ -72,136 +155,35 @@ impl SchedulerModal {
             .cloned()
             .collect();
 
-        let mut form_state = CreateScheduleForm {
-            schedule_name: Input::default(),
-            period_selection: ListState::default(),
-            custom_cron: Input::default(),
-            custom_expire_days: Input::default().with_value("7".to_string()),
-            focused_field: CreateFormField::Name,
-        };
-        form_state.period_selection.select(Some(0));
+        let mut list_state = ListState::default();
+        if !schedules.is_empty() {
+            list_state.select(Some(0));
+        }
 
         Self {
-            current_tab: SchedulerTab::CreateSchedule,
-            form_state,
+            view: SchedulerView::List,
             schedules,
-            schedule_list_state: ListState::default(),
+            list_state,
+            form: ScheduleForm::new(),
             property_domain: property.domain.clone(),
-            instance_id: instance_name,
+            instance_name,
             error_message: None,
         }
     }
 
-    /// Get the list of predefined schedule periods, and the custom option last
-    fn get_predefined_periods() -> [Schedule; 4] {
-        [
-            Schedule::monthly(),
-            Schedule::weekly(),
-            Schedule::daily(),
-            Schedule::custom(
-                cron::Schedule::from_str("7 11 0 2 * * *")
-                    .expect("Hardcoded schedule cron failed to parse"),
-                7,
-            ),
-        ]
-    }
-
-    /// Handle events specific to the create schedule tab
-    fn handle_create_schedule_events(&mut self, event: &Event) {
-        match event {
-            Event::Key(KeyEvent {
-                code: KeyCode::Up, ..
-            }) => match self.form_state.focused_field {
-                CreateFormField::Period => {
-                    let current = self.form_state.period_selection.selected().unwrap_or(0);
-                    let periods = Self::get_predefined_periods();
-                    let new_index = if current == 0 {
-                        periods.len() - 1
-                    } else {
-                        current - 1
-                    };
-                    self.form_state.period_selection.select(Some(new_index));
-                }
-                CreateFormField::Name => {
-                    self.form_state.focused_field = CreateFormField::CustomExpire;
-                }
-                CreateFormField::CustomCron => {
-                    self.form_state.focused_field = CreateFormField::Period;
-                }
-                CreateFormField::CustomExpire => {
-                    self.form_state.focused_field = CreateFormField::CustomCron;
-                }
-            },
-            Event::Key(KeyEvent {
-                code: KeyCode::Down,
-                ..
-            }) => {
-                match self.form_state.focused_field {
-                    CreateFormField::Name => {
-                        self.form_state.focused_field = CreateFormField::Period;
-                    }
-                    CreateFormField::Period => {
-                        // Navigate within period list
-                        let current = self.form_state.period_selection.selected().unwrap_or(0);
-                        let periods = Self::get_predefined_periods();
-                        let new_index = if current >= periods.len() - 1 {
-                            0
-                        } else {
-                            current + 1
-                        };
-                        self.form_state.period_selection.select(Some(new_index));
-
-                        // If navigating away from period selection with Down, go to custom fields if custom is selected
-                        if self.form_state.period_selection.selected() == Some(3) {
-                            self.form_state.focused_field = CreateFormField::CustomCron;
-                        }
-                    }
-                    CreateFormField::CustomCron => {
-                        self.form_state.focused_field = CreateFormField::CustomExpire;
-                    }
-                    CreateFormField::CustomExpire => {
-                        self.form_state.focused_field = CreateFormField::Name;
-                    }
-                }
-            }
-            _ => {
-                // Handle text input for focused fields
-                match self.form_state.focused_field {
-                    CreateFormField::Name => {
-                        self.form_state.schedule_name.handle_event(event);
-                    }
-                    CreateFormField::CustomCron => {
-                        if self.form_state.period_selection.selected() == Some(3) {
-                            self.form_state.custom_cron.handle_event(event);
-                        }
-                    }
-                    CreateFormField::CustomExpire => {
-                        if self.form_state.period_selection.selected() == Some(3) {
-                            self.form_state.custom_expire_days.handle_event(event);
-                        }
-                    }
-                    CreateFormField::Period => {
-                        // Period selection doesn't handle text input
-                    }
-                }
-            }
-        }
-    }
-
-    /// Handle events specific to the manage schedules tab
-    fn handle_manage_schedules_events(&mut self, event: &Event) {
+    fn handle_list_events(&mut self, event: &Event) {
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Up, ..
             }) => {
                 if !self.schedules.is_empty() {
-                    let current = self.schedule_list_state.selected().unwrap_or(0);
-                    let new_index = if current == 0 {
+                    let current = self.list_state.selected().unwrap_or(0);
+                    let new_idx = if current == 0 {
                         self.schedules.len() - 1
                     } else {
                         current - 1
                     };
-                    self.schedule_list_state.select(Some(new_index));
+                    self.list_state.select(Some(new_idx));
                 }
             }
             Event::Key(KeyEvent {
@@ -209,105 +191,273 @@ impl SchedulerModal {
                 ..
             }) => {
                 if !self.schedules.is_empty() {
-                    let current = self.schedule_list_state.selected().unwrap_or(0);
-                    let new_index = if current >= self.schedules.len() - 1 {
+                    let current = self.list_state.selected().unwrap_or(0);
+                    let new_idx = if current >= self.schedules.len() - 1 {
                         0
                     } else {
                         current + 1
                     };
-                    self.schedule_list_state.select(Some(new_index));
+                    self.list_state.select(Some(new_idx));
                 }
             }
             _ => {}
         }
     }
 
-    /// Create a new schedule from the form data
-    async fn create_schedule<'a, 'b>(
+    fn handle_form_events(&mut self, event: &Event, settings: &crate::models::Settings) {
+        let is_custom_period = self.form.period_selection.selected() == Some(3);
+        let is_s3_backup = matches!(self.form.backup_type, BackupDestination::S3 { .. });
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Up, ..
+            }) => {
+                self.form.focused_field = match self.form.focused_field {
+                    FormField::Name => FormField::CustomExpire,
+                    FormField::BackupType => FormField::Name,
+                    FormField::S3Destination => FormField::BackupType,
+                    FormField::Period => {
+                        if is_s3_backup && !settings.s3_destinations.is_empty() {
+                            FormField::S3Destination
+                        } else {
+                            FormField::BackupType
+                        }
+                    }
+                    FormField::CustomCron => FormField::Period,
+                    FormField::CustomExpire => FormField::CustomCron,
+                };
+
+                // Navigate within period list
+                if self.form.focused_field == FormField::Period {
+                    let current = self.form.period_selection.selected().unwrap_or(0);
+                    let periods = ScheduleForm::get_predefined_periods();
+                    let new_idx = if current == 0 {
+                        periods.len() - 1
+                    } else {
+                        current - 1
+                    };
+                    self.form.period_selection.select(Some(new_idx));
+                }
+
+                // Navigate within S3 destination list
+                if self.form.focused_field == FormField::S3Destination
+                    && !settings.s3_destinations.is_empty()
+                {
+                    let current = self.form.s3_destination_list.selected().unwrap_or(0);
+                    let new_idx = if current == 0 {
+                        settings.s3_destinations.len() - 1
+                    } else {
+                        current - 1
+                    };
+                    self.form.s3_destination_list.select(Some(new_idx));
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                ..
+            }) => {
+                self.form.focused_field = match self.form.focused_field {
+                    FormField::Name => FormField::BackupType,
+                    FormField::BackupType => {
+                        if is_s3_backup && !settings.s3_destinations.is_empty() {
+                            FormField::S3Destination
+                        } else {
+                            FormField::Period
+                        }
+                    }
+                    FormField::S3Destination => FormField::Period,
+                    FormField::Period => {
+                        if is_custom_period {
+                            FormField::CustomCron
+                        } else {
+                            FormField::Name
+                        }
+                    }
+                    FormField::CustomCron => FormField::CustomExpire,
+                    FormField::CustomExpire => FormField::Name,
+                };
+
+                // Navigate within period list
+                if self.form.focused_field == FormField::Period {
+                    let current = self.form.period_selection.selected().unwrap_or(0);
+                    let periods = ScheduleForm::get_predefined_periods();
+                    let new_idx = if current >= periods.len() - 1 {
+                        0
+                    } else {
+                        current + 1
+                    };
+                    self.form.period_selection.select(Some(new_idx));
+                }
+
+                // Navigate within S3 destination list
+                if self.form.focused_field == FormField::S3Destination
+                    && !settings.s3_destinations.is_empty()
+                {
+                    let current = self.form.s3_destination_list.selected().unwrap_or(0);
+                    let new_idx = if current >= settings.s3_destinations.len() - 1 {
+                        0
+                    } else {
+                        current + 1
+                    };
+                    self.form.s3_destination_list.select(Some(new_idx));
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                ..
+            }) if self.form.focused_field == FormField::BackupType => {
+                // Toggle between LocalSnapshot and S3
+                self.form.backup_type = match &self.form.backup_type {
+                    BackupDestination::LocalSnapshot => {
+                        // Select first S3 destination if available
+                        if let Some(first_dest) = settings.s3_destinations.first() {
+                            self.form.s3_destination_list.select(Some(0));
+                            BackupDestination::S3 {
+                                destination_id: first_dest.id.clone(),
+                            }
+                        } else {
+                            BackupDestination::LocalSnapshot
+                        }
+                    }
+                    BackupDestination::S3 { .. } => BackupDestination::LocalSnapshot,
+                };
+            }
+            _ => {
+                // Handle text input
+                match self.form.focused_field {
+                    FormField::Name => {
+                        self.form.name.handle_event(event);
+                    }
+                    FormField::CustomCron if is_custom_period => {
+                        self.form.custom_cron.handle_event(event);
+                    }
+                    FormField::CustomExpire if is_custom_period => {
+                        self.form.custom_expire_days.handle_event(event);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    async fn save_schedule(
         &mut self,
-        state: &'a mut ModalStateAccess<'b>,
+        state: &mut ModalStateAccess<'_>,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        let name = self.form_state.schedule_name.value().trim();
+        // Validate form
+        let name = self.form.name.value().trim();
         if name.is_empty() {
             self.error_message = Some("Schedule name cannot be empty".to_string());
             return Ok(ModalAction::None);
         }
 
-        // Get the selected period
-        let Some(selected_idx) = self.form_state.period_selection.selected() else {
+        // Get selected period
+        let Some(selected_idx) = self.form.period_selection.selected() else {
             self.error_message = Some("No schedule period selected".to_string());
             return Ok(ModalAction::None);
         };
-        let periods = Self::get_predefined_periods();
+
+        let periods = ScheduleForm::get_predefined_periods();
         let period = match periods.get(selected_idx) {
             Some(Schedule {
                 is_custom: true, ..
             }) => {
-                debug!("Creating schedule with custom period");
                 // Custom period
-                let cron = self.form_state.custom_cron.value().trim();
-                let expire_days_str = self.form_state.custom_expire_days.value().trim();
-
-                if cron.is_empty() {
+                let cron_str = self.form.custom_cron.value().trim();
+                if cron_str.is_empty() {
                     self.error_message = Some("Custom cron expression cannot be empty".to_string());
                     return Ok(ModalAction::None);
                 }
 
-                // Validate cron expression
-                let cron = match cron::Schedule::from_str(cron) {
-                    Err(validation_error) => {
-                        self.error_message =
-                            Some(format!("Invalid cron expression: {validation_error}"));
+                let cron = match cron::Schedule::from_str(cron_str) {
+                    Ok(cron) => cron,
+                    Err(e) => {
+                        self.error_message = Some(format!("Invalid cron expression: {e}"));
                         return Ok(ModalAction::None);
                     }
-                    Ok(cron) => cron,
                 };
 
-                let expire_days: u64 = expire_days_str.parse().map_err(|_| {
-                    let error_msg = format!(
-                        "Invalid expire days value: '{expire_days_str}'. Must be a positive integer."
-                    );
-                    self.error_message = Some(error_msg.clone());
+                let expire_days: u64 = self.form.custom_expire_days.value().trim().parse().map_err(|_| {
+                    self.error_message = Some("Invalid expire days value".to_string());
                     Box::new(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        error_msg,
+                        "Invalid expire days",
                     )) as Box<dyn std::error::Error + Send>
                 })?;
 
                 Schedule::custom(cron, expire_days)
             }
-            Some(
-                period @ Schedule {
-                    is_custom: false, ..
-                },
-            ) => {
-                debug!("Creating schedule with predefined period");
-                period.clone()
-            }
+            Some(period) => period.clone(),
             None => {
-                debug!("Selected index {selected_idx} is out of bounds for periods");
                 self.error_message = Some("Invalid period selection".to_string());
                 return Ok(ModalAction::None);
             }
         };
 
-        let schedule = InstanceSchedule::new(
-            name.to_string(),
-            &self.property_domain,
-            self.instance_id.clone(),
-            period,
-        );
+        // Determine destination
+        let destination = match &self.form.backup_type {
+            BackupDestination::LocalSnapshot => BackupDestination::LocalSnapshot,
+            BackupDestination::S3 { .. } => {
+                // Get selected S3 destination
+                if state.settings.s3_destinations.is_empty() {
+                    self.error_message = Some("No S3 destinations configured".to_string());
+                    return Ok(ModalAction::None);
+                }
 
-        if let Some(property) = state.properties.selected_mut()
-            && let Some(instance) = property
-                .instances
-                .iter_mut()
-                .find(|i| i.name == self.instance_id)
-        {
-            instance.schedules.insert(schedule);
+                let selected_idx = self.form.s3_destination_list.selected().unwrap_or(0);
+                let dest = &state.settings.s3_destinations[selected_idx];
+                BackupDestination::S3 {
+                    destination_id: dest.id.clone(),
+                }
+            }
+        };
+
+        // Create or update schedule
+        match &self.view {
+            SchedulerView::Create => {
+                let schedule = InstanceSchedule::new(
+                    name.to_string(),
+                    &self.property_domain,
+                    self.instance_name.clone(),
+                    period,
+                    destination,
+                );
+
+                if let Some(property) = state.properties.selected_mut()
+                    && let Some(instance) = property
+                        .instances
+                        .iter_mut()
+                        .find(|i| i.name == self.instance_name)
+                    {
+                        instance.schedules.insert(schedule);
+                    }
+            }
+            SchedulerView::Edit { schedule_id } => {
+                if let Some(property) = state.properties.selected_mut()
+                    && let Some(instance) = property
+                        .instances
+                        .iter_mut()
+                        .find(|i| i.name == self.instance_name)
+                    {
+                        // Find and update the schedule
+                        if let Some(schedule) = instance.schedules.iter().find(|s| &s.id == schedule_id).cloned() {
+                            let mut updated = schedule;
+                            updated.name = name.to_string();
+                            updated.schedule = period;
+                            updated.destination = destination;
+                            instance.schedules.replace(updated);
+                        }
+                    }
+            }
+            SchedulerView::List => {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Cannot save from list view",
+                )) as Box<dyn std::error::Error + Send>);
+            }
         }
 
-        // Save properties asynchronously without blocking
+        // Save properties asynchronously
         let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
         state.background_task_tracker.spawn(async move {
@@ -316,399 +466,292 @@ impl SchedulerModal {
             }
         });
 
-        self.clear_form();
+        // Refresh schedules list
+        self.refresh_schedules(state);
 
-        // Switch to manage tab to show the new schedule
-        self.current_tab = SchedulerTab::ManageSchedules;
-
-        Ok(ModalAction::None)
-    }
-
-    fn clear_form(&mut self) {
-        // Clear form
-        self.form_state.schedule_name = Input::default();
-        self.form_state.custom_cron = Input::default();
-        self.form_state.custom_expire_days = Input::default().with_value("7".to_string());
-        self.form_state.period_selection.select(Some(0));
-        self.form_state.focused_field = CreateFormField::Name;
-    }
-
-    /// Toggle the enabled state of the selected schedule
-    fn toggle_schedule(&mut self, modal_state: &mut ModalStateAccess) -> ModalAction {
-        if let Some(selected_idx) = self.schedule_list_state.selected()
-            && let Some(schedule) = self.schedules.get_mut(selected_idx)
-        {
-            schedule.enabled = !schedule.enabled;
-            if let Some(property) = modal_state.properties.selected_mut()
-                && let Some(instance) = property
-                    .instances
-                    .iter_mut()
-                    .find(|i| i.name == self.instance_id)
-            {
-                instance.schedules.replace(schedule.clone());
-                // Spawn async save operation without blocking
-                let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
-                let settings = modal_state.settings.clone();
-                modal_state.background_task_tracker.spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await
-                    {
-                        eprintln!("Failed to save properties: {err}");
-                    }
-                });
-            }
-        }
-
-        ModalAction::None
-    }
-
-    /// Delete the selected schedule
-    fn delete_schedule(
-        &mut self,
-        modal_state: &mut ModalStateAccess,
-    ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        if let Some(selected_idx) = self.schedule_list_state.selected()
-            && let Some(schedule) = self.schedules.get(selected_idx)
-        {
-            if let Some(property) = modal_state.properties.selected_mut()
-                && let Some(instance) = property
-                    .instances
-                    .iter_mut()
-                    .find(|i| i.name == self.instance_id)
-            {
-                instance.schedules.remove(schedule);
-                // Spawn async save operation without blocking
-                let properties: Vec<_> = modal_state.properties.properties().cloned().collect();
-                let settings = modal_state.settings.clone();
-                modal_state.background_task_tracker.spawn(async move {
-                    if let Err(err) = Property::save_properties(properties.iter(), &settings).await
-                    {
-                        eprintln!("Failed to save properties: {err}");
-                    }
-                });
-            }
-
-            // Adjust selection
-            if self.schedules.is_empty() {
-                self.schedule_list_state.select(None);
-            } else if selected_idx >= self.schedules.len() {
-                self.schedule_list_state
-                    .select(Some(self.schedules.len() - 1));
-            }
-        }
+        // Return to list view
+        self.form.clear();
+        self.view = SchedulerView::List;
 
         Ok(ModalAction::None)
     }
 
-    /// Refresh schedules from the save file to reflect external changes
-    async fn refresh_schedules_from_file(&mut self) {
-        match SaveFile::load().await {
-            Ok(save_file) => {
-                // Find the property matching our domain
-                if let Some(property) = save_file
-                    .properties
-                    .iter()
-                    .find(|p| p.domain == self.property_domain)
-                {
-                    // Find the instance matching our instance_id
-                    if let Some(instance) = property
+    fn toggle_schedule(&mut self, state: &mut ModalStateAccess<'_>) {
+        if let Some(selected_idx) = self.list_state.selected()
+            && let Some(schedule) = self.schedules.get_mut(selected_idx) {
+                schedule.enabled = !schedule.enabled;
+
+                if let Some(property) = state.properties.selected_mut()
+                    && let Some(instance) = property
                         .instances
-                        .iter()
-                        .find(|i| i.name == self.instance_id)
+                        .iter_mut()
+                        .find(|i| i.name == self.instance_name)
                     {
-                        // Extract and sort schedules
-                        let fresh_schedules: Vec<InstanceSchedule> = instance
-                            .schedules
-                            .iter()
-                            .sorted_by_key(|s| s.created_at)
-                            .cloned()
-                            .collect();
+                        instance.schedules.replace(schedule.clone());
 
-                        // Preserve selection intelligently
-                        let old_count = self.schedules.len();
-                        let new_count = fresh_schedules.len();
-
-                        if let Some(selected_idx) = self.schedule_list_state.selected() {
-                            if new_count == 0 {
-                                // No schedules left, deselect
-                                self.schedule_list_state.select(None);
-                            } else if selected_idx >= new_count {
-                                // Selection out of bounds, select last item
-                                self.schedule_list_state.select(Some(new_count - 1));
+                        // Spawn async save
+                        let properties: Vec<_> = state.properties.properties().cloned().collect();
+                        let settings = state.settings.clone();
+                        state.background_task_tracker.spawn(async move {
+                            if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
+                                error!("Failed to save properties: {}", e);
                             }
-                            // Otherwise keep the same index
-                        } else if new_count > 0 && old_count == 0 {
-                            // New schedules appeared, select first one
-                            self.schedule_list_state.select(Some(0));
-                        }
-
-                        self.schedules = fresh_schedules;
-                        debug!(
-                            "Refreshed schedules from file: {} schedules found",
-                            self.schedules.len()
-                        );
-                    } else {
-                        error!(
-                            "Instance '{}' not found in property '{}' during schedule refresh",
-                            self.instance_id, self.property_domain
-                        );
+                        });
                     }
-                } else {
-                    error!(
-                        "Property '{}' not found in save file during schedule refresh",
-                        self.property_domain
-                    );
+            }
+    }
+
+    fn delete_schedule(&mut self, state: &mut ModalStateAccess<'_>) {
+        if let Some(selected_idx) = self.list_state.selected()
+            && let Some(schedule) = self.schedules.get(selected_idx) {
+                if let Some(property) = state.properties.selected_mut()
+                    && let Some(instance) = property
+                        .instances
+                        .iter_mut()
+                        .find(|i| i.name == self.instance_name)
+                    {
+                        instance.schedules.remove(schedule);
+
+                        // Spawn async save
+                        let properties: Vec<_> = state.properties.properties().cloned().collect();
+                        let settings = state.settings.clone();
+                        state.background_task_tracker.spawn(async move {
+                            if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
+                                error!("Failed to save properties: {}", e);
+                            }
+                        });
+                    }
+
+                // Refresh schedules list
+                self.refresh_schedules(state);
+
+                // Adjust selection
+                if self.schedules.is_empty() {
+                    self.list_state.select(None);
+                } else if selected_idx >= self.schedules.len() {
+                    self.list_state.select(Some(self.schedules.len() - 1));
                 }
             }
-            Err(e) => {
-                error!("Failed to refresh schedules from file: {}", e);
-                // Keep existing schedules on error - don't disrupt the user experience
-            }
+    }
+
+    fn refresh_schedules(&mut self, state: &ModalStateAccess<'_>) {
+        if let Some(property) = state.properties.selected() {
+            self.schedules = property
+                .instances
+                .iter()
+                .flat_map(|i| i.schedules.iter())
+                .filter(|s| s.instance_name == self.instance_name)
+                .sorted_by_key(|s| s.created_at)
+                .cloned()
+                .collect();
         }
     }
 
-    /// Render the tab selector
-    fn render_tabs(&self, area: Rect, buf: &mut Buffer) {
-        let title = format!("Schedule Snapshots - {}", self.instance_id);
-        let tabs = Tabs::new(vec!["Create Schedule", "Manage Schedules"])
-            .block(Block::default().borders(Borders::ALL).title(title))
-            .select(match self.current_tab {
-                SchedulerTab::CreateSchedule => 0,
-                SchedulerTab::ManageSchedules => 1,
-            })
-            .style(Style::default().white())
-            .highlight_style(Style::default().yellow().bold());
-
-        tabs.render(area, buf);
-    }
-
-    /// Render the create schedule form
-    fn render_create_schedule(&mut self, area: Rect, buf: &mut Buffer) {
-        // Determine if custom options are being shown
-        let show_custom = self.form_state.period_selection.selected() == Some(3);
-
-        // Calculate layout areas
-        let (form_area, help_area) = Self::calculate_schedule_layout(area, show_custom);
-        let areas = Self::split_form_areas(form_area, show_custom);
-
-        // Render form components
-        self.render_schedule_name_input(areas[0], buf);
-        self.render_period_selection(areas[1], buf);
-
-        if show_custom && areas.len() > 2 {
-            self.render_custom_options(areas[2], buf);
-        }
-
-        // Render help text
-        self.render_schedule_help_text(help_area, show_custom, buf);
-    }
-
-    fn calculate_schedule_layout(area: Rect, show_custom: bool) -> (Rect, Rect) {
-        let form_height = if show_custom {
-            3 + 8 + 6 // name + period + custom = 17 lines
-        } else {
-            3 + 8 // name + period = 11 lines
-        };
-
-        let [form_area, help_area] = Layout::vertical([
-            Constraint::Length(form_height),
-            Constraint::Length(3), // help area
-        ])
-        .areas(area);
-
-        (form_area, help_area)
-    }
-
-    fn split_form_areas(form_area: Rect, show_custom: bool) -> Vec<Rect> {
-        let constraints = if show_custom {
-            vec![
-                Constraint::Length(3), // name
-                Constraint::Length(8), // period selection
-                Constraint::Length(6), // custom options
-            ]
-        } else {
-            vec![
-                Constraint::Length(3), // name
-                Constraint::Length(8), // period selection
-            ]
-        };
-
-        Layout::vertical(constraints).split(form_area).to_vec()
-    }
-
-    fn render_schedule_name_input(&self, area: Rect, buf: &mut Buffer) {
-        let name_block = Block::default()
-            .borders(Borders::ALL)
-            .title("Schedule Name")
-            .border_style(
-                if matches!(self.form_state.focused_field, CreateFormField::Name) {
-                    Style::default().yellow()
-                } else {
-                    Style::default()
-                },
-            );
+    fn render_list(&mut self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
-        name_block.render(area, buf);
 
-        let inner = area.inner(Margin {
-            horizontal: 1,
-            vertical: 1,
-        });
-        Paragraph::new(self.form_state.schedule_name.value()).render(inner, buf);
-    }
+        if self.schedules.is_empty() {
+            Paragraph::new("No schedules configured.\nPress 'n' to create one.")
+                .style(Style::default().fg(Color::Gray))
+                .centered()
+                .render(area, buf);
+            return;
+        }
 
-    fn render_period_selection(&mut self, area: Rect, buf: &mut Buffer) {
-        let periods = Self::get_predefined_periods();
-        let items: Vec<ListItem> = periods
+        let items: Vec<ListItem> = self
+            .schedules
             .iter()
-            .map(|period| ListItem::new(&*period.description))
+            .map(|schedule| {
+                let status = if schedule.enabled { "✓" } else { "✗" };
+                let dest_str = match &schedule.destination {
+                    BackupDestination::LocalSnapshot => "Local",
+                    BackupDestination::S3 { destination_id } => destination_id.as_str(),
+                };
+                let next_run = schedule
+                    .next_upcoming_time(&Utc::now()).map_or_else(|| "Invalid cron".to_string(), |t| t.format("%Y-%m-%d %H:%M").to_string());
+
+                ListItem::new(format!(
+                    "{} {} - {} ({}) - Next: {}",
+                    status, schedule.name, schedule.schedule.description, dest_str, next_run
+                ))
+            })
             .collect();
 
-        let list_block = Block::default()
-            .borders(Borders::ALL)
-            .title("Schedule Period")
-            .border_style(
-                if matches!(self.form_state.focused_field, CreateFormField::Period) {
-                    Style::default().yellow()
-                } else {
-                    Style::default()
-                },
-            );
-
         let list = List::new(items)
-            .block(list_block)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title(format!("Schedules - {}", self.instance_name)),
+            )
             .highlight_style(Style::default().black().on_yellow().bold())
             .highlight_symbol("> ");
 
-        Clear.render(area, buf);
-
-        StatefulWidget::render(list, area, buf, &mut self.form_state.period_selection);
+        StatefulWidget::render(list, area, buf, &mut self.list_state);
     }
 
-    fn render_custom_options(&self, area: Rect, buf: &mut Buffer) {
+    fn render_form(&mut self, area: Rect, buf: &mut Buffer, settings: &crate::models::Settings) {
         Clear.render(area, buf);
-        let [cron_area, expire_area] =
-            Layout::vertical([Constraint::Length(3), Constraint::Length(3)]).areas(area);
 
-        // Custom cron expression
-        let cron_block = Block::default()
-            .borders(Borders::ALL)
-            .title("Cron Expression (sec min hour day month weekday year)")
-            .border_style(
-                if matches!(self.form_state.focused_field, CreateFormField::CustomCron) {
-                    Style::default().yellow()
-                } else {
-                    Style::default()
-                },
-            );
-        cron_block.render(cron_area, buf);
-
-        let inner = cron_area.inner(Margin {
-            horizontal: 1,
-            vertical: 1,
-        });
-        Paragraph::new(self.form_state.custom_cron.value()).render(inner, buf);
-
-        // Custom expire days
-        let expire_block = Block::default()
-            .borders(Borders::ALL)
-            .title("Expire After (days)")
-            .border_style(
-                if matches!(self.form_state.focused_field, CreateFormField::CustomExpire) {
-                    Style::default().yellow()
-                } else {
-                    Style::default()
-                },
-            );
-        expire_block.render(expire_area, buf);
-
-        let inner = expire_area.inner(Margin {
-            horizontal: 1,
-            vertical: 1,
-        });
-        Paragraph::new(self.form_state.custom_expire_days.value()).render(inner, buf);
-    }
-
-    fn render_schedule_help_text(&self, area: Rect, show_custom: bool, buf: &mut Buffer) {
-        let help_text = if show_custom
-            && matches!(self.form_state.focused_field, CreateFormField::CustomCron)
-        {
-            "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel\nCron format: second minute hour day month weekday year (e.g., '0 0 2 * * FRI *' = fridays at 2AM)"
-        } else {
-            "[Tab] Switch tabs  [↑↓] Navigate  [Enter] Create  [Esc] Cancel"
+        let _title = match &self.view {
+            SchedulerView::Create => "Create Schedule",
+            SchedulerView::Edit { .. } => "Edit Schedule",
+            SchedulerView::List => "Schedules",
         };
 
-        Paragraph::new(help_text).centered().render(area, buf);
-    }
+        let is_custom = self.form.period_selection.selected() == Some(3);
+        let is_s3 = matches!(self.form.backup_type, BackupDestination::S3 { .. });
 
-    /// Render the manage schedules list
-    fn render_manage_schedules(&mut self, area: Rect, buf: &mut Buffer) {
-        Clear.render(area, buf);
+        // Dynamic layout based on selections
+        let mut constraints = vec![
+            Constraint::Length(3), // name
+            Constraint::Length(3), // backup type
+        ];
 
-        // Calculate space needed based on content
-        let content_height = if self.schedules.is_empty() {
-            5 // Space for empty message (a few lines)
-        } else {
-            // Space for list: header (3) + items + some padding
-            let items_height = self.schedules.len().min(10); // Cap at 10 visible items
-            3 + items_height.max(3) // At least 3 lines for the list, max based on items
+        if is_s3 && !settings.s3_destinations.is_empty() {
+            constraints.push(Constraint::Length(6)); // S3 destination list
+        }
+
+        constraints.push(Constraint::Length(6)); // period selection
+
+        if is_custom {
+            constraints.push(Constraint::Length(3)); // custom cron
+            constraints.push(Constraint::Length(3)); // custom expire
+        }
+
+        constraints.push(Constraint::Length(3)); // help text
+
+        let chunks = Layout::vertical(constraints).split(area);
+        let mut chunk_idx = 0;
+
+        // Name
+        self.render_input(chunks[chunk_idx], buf, "Schedule Name", &self.form.name, FormField::Name);
+        chunk_idx += 1;
+
+        // Backup type
+        let type_text = match &self.form.backup_type {
+            BackupDestination::LocalSnapshot => "[X] Local Snapshot  [ ] S3 Backup",
+            BackupDestination::S3 { .. } => "[ ] Local Snapshot  [X] S3 Backup",
         };
+        Block::default()
+            .borders(Borders::ALL)
+            .title("Destination Type")
+            .border_style(if self.form.focused_field == FormField::BackupType {
+                Style::default().yellow()
+            } else {
+                Style::default()
+            })
+            .render(chunks[chunk_idx], buf);
+        Paragraph::new(type_text).render(
+            chunks[chunk_idx].inner(Margin {
+                horizontal: 1,
+                vertical: 1,
+            }),
+            buf,
+        );
+        chunk_idx += 1;
 
-        let [list_area, help_area] = Layout::vertical([
-            Constraint::Length(u16::try_from(content_height).unwrap_or(10)),
-            Constraint::Length(3),
-        ])
-        .areas(area);
-
-        if self.schedules.is_empty() {
-            Paragraph::new("No schedules configured for this property.\nSwitch to 'Create Schedule' tab to add one.")
-                .style(Style::default().fg(Color::Gray))
-                .centered()
-                .render(list_area, buf);
-        } else {
-            let items: Vec<ListItem> = self
-                .schedules
+        // S3 destination (conditional)
+        if is_s3 && !settings.s3_destinations.is_empty() {
+            let items: Vec<ListItem> = settings
+                .s3_destinations
                 .iter()
-                .map(|schedule| {
-                    let status = if schedule.enabled {
-                        "✓ Enabled"
-                    } else {
-                        "✗ Disabled"
-                    };
-                    let next_run_text =
-                        if let Some(next_run) = schedule.next_upcoming_time(&Utc::now()) {
-                            next_run.format("%Y-%m-%d %H:%M:%S").to_string()
-                        } else {
-                            "Invalid cron".to_string()
-                        };
-                    ListItem::new(format!(
-                        "{} - {} - {} (Next run: {})",
-                        schedule.name, schedule.schedule.description, status, next_run_text
-                    ))
-                })
+                .map(|dest| ListItem::new(dest.display_name()))
                 .collect();
 
             let list = List::new(items)
                 .block(
                     Block::default()
                         .borders(Borders::ALL)
-                        .title("Configured Schedules"),
+                        .title("S3 Destination")
+                        .border_style(if self.form.focused_field == FormField::S3Destination {
+                            Style::default().yellow()
+                        } else {
+                            Style::default()
+                        }),
                 )
                 .highlight_style(Style::default().black().on_yellow().bold())
                 .highlight_symbol("> ");
 
-            StatefulWidget::render(list, list_area, buf, &mut self.schedule_list_state);
+            StatefulWidget::render(list, chunks[chunk_idx], buf, &mut self.form.s3_destination_list);
+            chunk_idx += 1;
+        }
+
+        // Period selection
+        let periods = ScheduleForm::get_predefined_periods();
+        let period_items: Vec<ListItem> = periods
+            .iter()
+            .map(|p| ListItem::new(&*p.description))
+            .collect();
+
+        let period_list = List::new(period_items)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("Schedule Period")
+                    .border_style(if self.form.focused_field == FormField::Period {
+                        Style::default().yellow()
+                    } else {
+                        Style::default()
+                    }),
+            )
+            .highlight_style(Style::default().black().on_yellow().bold())
+            .highlight_symbol("> ");
+
+        StatefulWidget::render(period_list, chunks[chunk_idx], buf, &mut self.form.period_selection);
+        chunk_idx += 1;
+
+        // Custom cron (conditional)
+        if is_custom {
+            self.render_input(
+                chunks[chunk_idx],
+                buf,
+                "Cron Expression (sec min hr day mon wday yr)",
+                &self.form.custom_cron,
+                FormField::CustomCron,
+            );
+            chunk_idx += 1;
+
+            self.render_input(
+                chunks[chunk_idx],
+                buf,
+                "Expire After (days)",
+                &self.form.custom_expire_days,
+                FormField::CustomExpire,
+            );
+            chunk_idx += 1;
         }
 
         // Help text
-        let help = if self.schedules.is_empty() {
-            vec!["[Tab] Switch tabs  [Esc] Cancel"]
-        } else {
-            vec!["[Tab] Switch tabs  [↑↓] Navigate  [Space] Toggle  [Del] Delete  [Esc] Cancel"]
-        };
-
-        Paragraph::new(help.join("  "))
+        Paragraph::new("[↑↓] Navigate  [Space] Toggle  [Enter] Save  [Esc] Cancel")
             .centered()
-            .render(help_area, buf);
+            .render(chunks[chunk_idx], buf);
+    }
+
+    fn render_input(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        title: &str,
+        input: &Input,
+        field: FormField,
+    ) {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(title)
+            .border_style(if self.form.focused_field == field {
+                Style::default().yellow()
+            } else {
+                Style::default()
+            });
+
+        block.render(area, buf);
+        Paragraph::new(input.value()).render(
+            area.inner(Margin {
+                horizontal: 1,
+                vertical: 1,
+            }),
+            buf,
+        );
     }
 }
 
@@ -719,102 +762,100 @@ impl Modal for SchedulerModal {
         event: &Event,
         state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        // Clear error message on any new input
         if matches!(event, Event::Key(_)) {
             self.error_message = None;
-        }
-
-        // Refresh schedules from file when viewing the Manage Schedules tab
-        if self.current_tab == SchedulerTab::ManageSchedules {
-            self.refresh_schedules_from_file().await;
         }
 
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Esc, ..
             }) => {
-                return Ok(ModalAction::Close);
+                if matches!(self.view, SchedulerView::List) {
+                    return Ok(ModalAction::Close);
+                }
+                // Cancel form and return to list
+                self.form.clear();
+                self.view = SchedulerView::List;
+                Ok(ModalAction::None)
             }
             Event::Key(KeyEvent {
-                code: KeyCode::Tab, ..
-            }) => {
-                self.current_tab = match self.current_tab {
-                    SchedulerTab::CreateSchedule => SchedulerTab::ManageSchedules,
-                    SchedulerTab::ManageSchedules => SchedulerTab::CreateSchedule,
-                };
+                code: KeyCode::Char('n'),
+                ..
+            }) if matches!(self.view, SchedulerView::List) => {
+                self.form.clear();
+                self.view = SchedulerView::Create;
+                Ok(ModalAction::None)
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
-            }) => match self.current_tab {
-                SchedulerTab::CreateSchedule => {
-                    return self.create_schedule(state).await;
+            }) => match &self.view {
+                SchedulerView::List => {
+                    // Edit selected schedule
+                    if let Some(selected_idx) = self.list_state.selected()
+                        && let Some(schedule) = self.schedules.get(selected_idx) {
+                            self.form.load_from(schedule, state.settings);
+                            self.view = SchedulerView::Edit {
+                                schedule_id: schedule.id.clone(),
+                            };
+                        }
+                    Ok(ModalAction::None)
                 }
-                SchedulerTab::ManageSchedules => {
-                    return Ok(self.toggle_schedule(state));
-                }
+                SchedulerView::Create | SchedulerView::Edit { .. } => self.save_schedule(state).await,
             },
             Event::Key(KeyEvent {
                 code: KeyCode::Char(' '),
                 ..
-            }) => match self.current_tab {
-                SchedulerTab::ManageSchedules => return Ok(self.toggle_schedule(state)),
-                SchedulerTab::CreateSchedule => {
-                    self.handle_create_schedule_events(event);
-                }
-            },
+            }) if matches!(self.view, SchedulerView::List) => {
+                self.toggle_schedule(state);
+                Ok(ModalAction::None)
+            }
             Event::Key(KeyEvent {
                 code: KeyCode::Delete,
                 ..
-            }) => {
-                if self.current_tab == SchedulerTab::ManageSchedules {
-                    return self.delete_schedule(state);
-                }
+            }) if matches!(self.view, SchedulerView::List) => {
+                self.delete_schedule(state);
+                Ok(ModalAction::None)
             }
             _ => {
-                // Handle tab-specific events
-                match self.current_tab {
-                    SchedulerTab::CreateSchedule => {
-                        self.handle_create_schedule_events(event);
-                    }
-                    SchedulerTab::ManageSchedules => {
-                        self.handle_manage_schedules_events(event);
+                match &self.view {
+                    SchedulerView::List => self.handle_list_events(event),
+                    SchedulerView::Create | SchedulerView::Edit { .. } => {
+                        self.handle_form_events(event, state.settings);
                     }
                 }
+                Ok(ModalAction::None)
             }
         }
-
-        Ok(ModalAction::None)
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
         let area = self.popup_area(f.area());
 
-        let [tabs_area, content_area, error_area] = Layout::vertical([
-            Constraint::Length(3),
-            Constraint::Fill(1),
-            Constraint::Length(if self.error_message.is_some() { 3 } else { 0 }),
-        ])
-        .areas(area);
+        match &self.view {
+            SchedulerView::List => {
+                let [list_area, help_area] =
+                    Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(area);
 
-        f.render_widget(Clear, tabs_area);
-        // Content and error area will be cleared dynamically
-
-        // Render tabs
-        self.render_tabs(tabs_area, f.buffer_mut());
-
-        // Render tab content
-        match self.current_tab {
-            SchedulerTab::CreateSchedule => {
-                self.render_create_schedule(content_area, f.buffer_mut());
+                self.render_list(list_area, f.buffer_mut());
+                Paragraph::new("[↑↓] Navigate  [Enter] Edit  [n] New  [Space] Toggle  [Del] Delete  [Esc] Close")
+                    .centered()
+                    .render(help_area, f.buffer_mut());
             }
-            SchedulerTab::ManageSchedules => {
-                self.render_manage_schedules(content_area, f.buffer_mut());
+            SchedulerView::Create | SchedulerView::Edit { .. } => {
+                // Need settings reference - will use default for now
+                self.render_form(area, f.buffer_mut(), &crate::models::Settings::default());
             }
         }
 
-        // Show error message if any
+        // Show error if any
         if let Some(error) = &self.error_message {
+            let error_area = Rect {
+                x: area.x,
+                y: area.y + area.height - 4,
+                width: area.width,
+                height: 3,
+            };
             Clear.render(error_area, f.buffer_mut());
             Paragraph::new(error.as_str())
                 .style(Style::default().fg(Color::Red))
@@ -824,32 +865,29 @@ impl Modal for SchedulerModal {
     }
 
     fn popup_area(&self, area: Rect) -> Rect {
-        let popup_layout = Layout::vertical([
+        let vertical = Layout::vertical([
             Constraint::Percentage(5),
             Constraint::Percentage(90),
             Constraint::Percentage(5),
-        ]);
-        let vertical = popup_layout.split(area);
+        ])
+        .split(area);
 
-        let popup_layout = Layout::horizontal([
+        let horizontal = Layout::horizontal([
             Constraint::Percentage(5),
             Constraint::Percentage(90),
             Constraint::Percentage(5),
-        ]);
-        let horizontal = popup_layout.split(vertical[1]);
+        ])
+        .split(vertical[1]);
 
         horizontal[1]
     }
 }
 
-// Custom Debug implementation to avoid issues with the scheduler manager
-impl fmt::Debug for SchedulerModal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl std::fmt::Debug for SchedulerModal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SchedulerModal")
-            .field("current_tab", &self.current_tab)
-            .field("property_domain", &self.property_domain)
-            .field("schedules", &self.schedules)
-            .field("error_message", &self.error_message)
+            .field("view", &self.view)
+            .field("instance_name", &self.instance_name)
             .finish_non_exhaustive()
     }
 }

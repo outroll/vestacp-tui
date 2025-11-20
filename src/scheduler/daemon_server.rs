@@ -123,9 +123,9 @@ impl ServerConnection {
 
     /// Handle a recheck request
     async fn recheck() -> Result<bool, SchedulerError> {
-        // Load properties, or use empty vec if file doesn't exist (first run)
-        let properties = match crate::persistence::load().await {
-            Ok((properties, _settings)) => properties,
+        // Load properties and settings
+        let (properties, settings) = match crate::persistence::load().await {
+            Ok((properties, settings)) => (properties, settings),
             Err(crate::models::PersistencyError::IO(e))
                 if e.kind() == std::io::ErrorKind::NotFound =>
             {
@@ -139,7 +139,7 @@ impl ServerConnection {
             }
         };
 
-        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now()).await;
+        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now(), &settings).await;
 
         let (oks, errs) = executed
             .into_iter()

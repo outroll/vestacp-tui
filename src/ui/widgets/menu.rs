@@ -1,7 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
-use ratatui::widgets::Block;
 
 /// Information about how content is paginated
 struct PaginationInfo {

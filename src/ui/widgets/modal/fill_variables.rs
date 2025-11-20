@@ -207,7 +207,7 @@ impl Modal for FillVariables {
                 for (instance_name, instance_vars) in self.inputs.items() {
                     let mut instance_map = HashMap::new();
                     for (var_name, var_value) in instance_vars.items() {
-                        instance_map.insert(var_name.to_string(), var_value.value().to_string());
+                        instance_map.insert(var_name.clone(), var_value.value().to_string());
                     }
                     vars.insert(
                         Instance::format_instance_name(instance_name, &self.property.name),

@@ -34,12 +34,13 @@ impl SchedulerRuntime {
     pub(crate) async fn run_due_schedules<'a>(
         properties: impl IntoIterator<Item = &'a Property>,
         time: DateTime<Utc>,
+        settings: &crate::models::Settings,
     ) -> Vec<(&'a InstanceSchedule, Result<(), InstanceOperationError>)> {
         let due_schedules: Vec<_> = Self::due_schedules(properties, time).collect();
 
         let mut results = Vec::new();
         for schedule in due_schedules {
-            let result = schedule.run_scheduled_snapshot().await;
+            let result = schedule.run_scheduled_backup(settings).await;
             results.push((schedule, result));
         }
 

@@ -54,8 +54,10 @@ pub(crate) struct CreateSnapshotResponse {
 
 /// Status of a restore operation for a single instance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Default)]
 pub(crate) enum RestoreStatus {
     /// No restore operation is currently running
+    #[default]
     Idle,
     /// Restore operation is in progress
     InProgress {
@@ -78,11 +80,6 @@ pub(crate) enum RestoreStatus {
     },
 }
 
-impl Default for RestoreStatus {
-    fn default() -> Self {
-        Self::Idle
-    }
-}
 
 impl RestoreStatus {
     /// Returns true if a restore operation is currently in progress.
