@@ -95,20 +95,26 @@ impl InstanceTable {
         instance
     }
 
-    pub fn handle_event(&mut self, event: &Event) {
+    /// Handle keyboard events for the instance table.
+    ///
+    /// Returns `true` if the selection changed, `false` otherwise.
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         if let Event::Key(key) = event {
             // Use instance_status length since that's what's displayed
             let instance_count = self.instance_status.len();
             match (key.code, self.state.selected()) {
                 (KeyCode::Up, Some(row)) if row > 0 => {
                     self.state.select(Some(row - 1));
+                    return true;
                 }
                 (KeyCode::Down, Some(row)) if row < instance_count.saturating_sub(1) => {
                     self.state.select(Some(row + 1));
+                    return true;
                 }
                 _ => {}
             }
         }
+        false
     }
 
     /// Returns whether the selected container has snapshots available for restore

@@ -9,7 +9,7 @@ mod logo;
 pub(crate) use logo::Logo;
 mod logomark;
 mod menu;
-pub(crate) use menu::PaginatedMenu;
+pub(crate) use menu::{MenuItem, PaginatedMenu};
 mod property_details;
 pub(crate) use property_details::PropertyDetails;
 mod property_list;

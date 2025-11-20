@@ -4,7 +4,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
-use crate::ui::widgets::{PaginatedMenu, PropertyDetails};
+use crate::ui::widgets::{MenuItem, PaginatedMenu, PropertyDetails};
 
 /// Helper to create a `KeyEvent` with no modifiers
 const fn key(code: KeyCode) -> KeyEvent {
@@ -16,7 +16,28 @@ const fn shift_key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::SHIFT)
 }
 
+/// Keys for navigation (up/down arrows)
+static NAVIGATE_KEYS: &[KeyEvent] = &[key(KeyCode::Up), key(KeyCode::Down)];
+
+/// Keys for scrolling details panel (left/right arrows)
+static SCROLL_KEYS: &[KeyEvent] = &[
+    key(KeyCode::Left),
+    key(KeyCode::Right),
+];
+
 /// Menu actions for instances view
+static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
+    MenuItem::Single(key(KeyCode::Tab), "Back"),
+    MenuItem::Multiple(NAVIGATE_KEYS, "Navigate"),
+    MenuItem::Multiple(SCROLL_KEYS, "Scroll"),
+    MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
+    MenuItem::Single(shift_key(KeyCode::Char('s')), "Schedules"),
+    MenuItem::Single(shift_key(KeyCode::Char('r')), "Restore"),
+    MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
+    MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
+];
+
+/// Menu actions for instances view (legacy format for compatibility)
 static INSTANCES_ACTIONS: &[(KeyEvent, &str)] = &[
     (key(KeyCode::Tab), "Back"),
     (key(KeyCode::Up), "Navigate"),
@@ -34,6 +55,19 @@ static MODAL_ACTIONS: &[(KeyEvent, &str)] = &[
 ];
 
 /// Menu actions for properties view
+static PROPERTIES_ACTIONS_MENU: &[MenuItem] = &[
+    MenuItem::Multiple(NAVIGATE_KEYS, "Navigate"),
+    MenuItem::Single(key(KeyCode::Char('h')), "Help"),
+    MenuItem::Single(key(KeyCode::Char('a')), "Add"),
+    MenuItem::Single(key(KeyCode::Char('d')), "Delete"),
+    MenuItem::Single(key(KeyCode::Char('e')), "Edit"),
+    MenuItem::Single(key(KeyCode::Enter), "Select"),
+    MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
+    MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
+    MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
+];
+
+/// Menu actions for properties view (legacy format for compatibility)
 static PROPERTIES_ACTIONS: &[(KeyEvent, &str)] = &[
     (key(KeyCode::Up), "Navigate"),
     (key(KeyCode::Char('h')), "Help"),
@@ -78,19 +112,39 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     // Throbber (2 chars) | Logo (18 chars) | Menu (rest)
 
     // Define context-aware actions based on current focus
-    let (title, content): (&str, &[(KeyEvent, &str)]) = match &state.focus {
-        Focus::Instances => ("Actions", INSTANCES_ACTIONS),
-        Focus::Modal(_) => ("Actions", MODAL_ACTIONS),
-        Focus::Properties => ("Actions", PROPERTIES_ACTIONS),
+    // For Instances view, use the new MenuItem-based menu with multiple keys
+    let menu = match &state.focus {
+        Focus::Instances => {
+            state
+                .menu
+                .get_or_insert_with(|| PaginatedMenu::from_items(INSTANCES_ACTIONS_MENU, "Actions"));
+            let menu = state.menu.as_mut().unwrap();
+            menu.content_items = Some(INSTANCES_ACTIONS_MENU);
+            menu.content = &[];
+            menu.title = "Actions";
+            menu
+        }
+        Focus::Modal(_) => {
+            state
+                .menu
+                .get_or_insert_with(|| PaginatedMenu::new(MODAL_ACTIONS, "Actions"));
+            let menu = state.menu.as_mut().unwrap();
+            menu.content = MODAL_ACTIONS;
+            menu.content_items = None;
+            menu.title = "Actions";
+            menu
+        }
+        Focus::Properties => {
+            state
+                .menu
+                .get_or_insert_with(|| PaginatedMenu::from_items(PROPERTIES_ACTIONS_MENU, "Actions"));
+            let menu = state.menu.as_mut().unwrap();
+            menu.content_items = Some(PROPERTIES_ACTIONS_MENU);
+            menu.content = &[];
+            menu.title = "Actions";
+            menu
+        }
     };
-
-    let menu = state
-        .menu
-        .get_or_insert_with(|| PaginatedMenu::new(content, title));
-
-    // Update menu content if focus changed
-    menu.content = content;
-    menu.title = title;
 
     let [throbber_area, logo_area, menu_area] = Layout::horizontal([
         Constraint::Length(2),  // Throbber width
@@ -222,10 +276,12 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let instance_details_inner = instance_details_block.inner(instance_details_area);
 
     // Render selected instance details
-    render_instance_details(f, state, instance_details_inner);
+    render_instance_details(f, state, instance_details_inner, instance_details_area);
 }
 
-fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
+fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_area: Rect) {
+    // Store the area for mouse event detection
+    state.instance_details_area = border_area;
     let text = match state.instances.selected_instance() {
         None => Text::raw("Select an instance to view details.").dim(),
         Some(instance) => {
@@ -344,5 +400,34 @@ fn render_instance_details(f: &mut Frame, state: &State, area: Rect) {
         }
     };
 
-    f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), area);
+    // Calculate total lines before rendering
+    let total_lines = text.lines.len() as u16;
+    let visible_lines = area.height;
+
+    f.render_widget(
+        Paragraph::new(text)
+            .wrap(Wrap { trim: false })
+            .scroll((state.instance_details_scroll, 0)),
+        area,
+    );
+
+    // Add scroll indicators
+    let buf = f.buffer_mut();
+    if state.instance_details_scroll > 0
+        && let Some(cell) = buf.cell_mut((
+            border_area.right().saturating_sub(1),
+            border_area.top(),
+        ))
+    {
+        cell.set_symbol("↑");
+    }
+    if total_lines > visible_lines
+        && state.instance_details_scroll + visible_lines < total_lines
+        && let Some(cell) = buf.cell_mut((
+            border_area.right().saturating_sub(1),
+            border_area.bottom().saturating_sub(1),
+        ))
+    {
+        cell.set_symbol("↓");
+    }
 }

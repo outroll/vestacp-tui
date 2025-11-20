@@ -97,7 +97,11 @@ impl State {
                     self.properties.handle_event(event);
                 }
                 Focus::Instances => {
-                    self.instances.handle_event(event);
+                    let selection_changed = self.instances.handle_event(event);
+                    if selection_changed {
+                        self.instance_details_scroll = 0;
+                    }
+                    self.handle_instance_details_scroll(event);
                 }
             }
         }
@@ -110,17 +114,38 @@ impl State {
     }
 
     fn handle_mouse_event(&mut self, mouse: MouseEvent) {
-        if let MouseEventKind::Down(_) = mouse.kind {
-            let pos = Position {
-                x: mouse.column,
-                y: mouse.row,
-            };
-            let state_access = &mut ClickableStateAccess {
-                focus: &mut self.focus,
-            };
+        match mouse.kind {
+            MouseEventKind::Down(_) => {
+                let pos = Position {
+                    x: mouse.column,
+                    y: mouse.row,
+                };
+                let state_access = &mut ClickableStateAccess {
+                    focus: &mut self.focus,
+                };
 
-            self.properties.handle_mouse_click(state_access, pos);
-            self.instances.handle_mouse_click(state_access, pos);
+                self.properties.handle_mouse_click(state_access, pos);
+                self.instances.handle_mouse_click(state_access, pos);
+            }
+            MouseEventKind::ScrollUp => {
+                // Check if mouse is over instance details panel
+                if self.instance_details_area.contains(Position {
+                    x: mouse.column,
+                    y: mouse.row,
+                }) {
+                    self.instance_details_scroll = self.instance_details_scroll.saturating_sub(3);
+                }
+            }
+            MouseEventKind::ScrollDown => {
+                // Check if mouse is over instance details panel
+                if self.instance_details_area.contains(Position {
+                    x: mouse.column,
+                    y: mouse.row,
+                }) {
+                    self.instance_details_scroll = self.instance_details_scroll.saturating_add(3);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -334,5 +359,25 @@ impl State {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }
         });
+    }
+
+    fn handle_instance_details_scroll(&mut self, event: &Event) {
+        let Event::Key(key) = event else { return };
+
+        match key.code {
+            KeyCode::Left => {
+                self.instance_details_scroll = self.instance_details_scroll.saturating_sub(1);
+            }
+            KeyCode::Right => {
+                self.instance_details_scroll = self.instance_details_scroll.saturating_add(1);
+            }
+            KeyCode::PageUp => {
+                self.instance_details_scroll = self.instance_details_scroll.saturating_sub(10);
+            }
+            KeyCode::PageDown => {
+                self.instance_details_scroll = self.instance_details_scroll.saturating_add(10);
+            }
+            _ => {}
+        }
     }
 }

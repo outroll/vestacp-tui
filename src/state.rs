@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use ratatui::layout::Rect;
 use ratatui::DefaultTerminal;
 
 use crate::background_task_tracker::BackgroundTaskTracker;
@@ -57,6 +58,12 @@ pub(crate) struct State {
 
     /// Tracks active background tasks for UI feedback
     pub(crate) background_task_tracker: BackgroundTaskTracker,
+
+    /// Scroll offset for the instance details panel
+    pub(crate) instance_details_scroll: u16,
+
+    /// Area of the instance details panel for mouse event detection
+    pub(crate) instance_details_area: Rect,
 }
 
 impl State {
@@ -81,6 +88,8 @@ impl State {
             exit: false,
             pending_update: None,
             background_task_tracker,
+            instance_details_scroll: 0,
+            instance_details_area: Rect::default(),
         }
     }
 
