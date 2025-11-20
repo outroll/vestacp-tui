@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use ratatui::layout::Rect;
 use ratatui::DefaultTerminal;
 
 use crate::background_task_tracker::BackgroundTaskTracker;
@@ -8,7 +9,7 @@ use crate::event_handler::{EventHandler, EventKind};
 use crate::models::{AutoUpdateSetting, Property, Settings};
 use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
-use crate::ui::widgets::{InstanceList, Logo, PaginatedMenu, PropertyList, Throbber};
+use crate::ui::widgets::{InstanceTable, Logo, PaginatedMenu, PropertyList, Throbber};
 
 #[derive(Debug, Default)]
 pub(crate) enum Focus {
@@ -26,7 +27,7 @@ pub(crate) struct State {
     /// List of properties (containers) managed by the app.
     pub properties: PropertyList,
     /// List of instances (containers) managed by the app.
-    pub instances: InstanceList,
+    pub instances: InstanceTable,
     /// An active error message
     pub error_message: Option<ErrorMessage>,
 
@@ -57,6 +58,12 @@ pub(crate) struct State {
 
     /// Tracks active background tasks for UI feedback
     pub(crate) background_task_tracker: BackgroundTaskTracker,
+
+    /// Scroll offset for the instance details panel
+    pub(crate) instance_details_scroll: u16,
+
+    /// Area of the instance details panel for mouse event detection
+    pub(crate) instance_details_area: Rect,
 }
 
 impl State {
@@ -68,7 +75,7 @@ impl State {
         let properties = PropertyList::new(properties);
         let background_task_tracker = BackgroundTaskTracker::new();
         Self {
-            instances: InstanceList::new(properties.selected().cloned()),
+            instances: InstanceTable::new(properties.selected().cloned()),
             properties,
             scheduler_client: client,
             settings,
@@ -81,6 +88,8 @@ impl State {
             exit: false,
             pending_update: None,
             background_task_tracker,
+            instance_details_scroll: 0,
+            instance_details_area: Rect::default(),
         }
     }
 
@@ -177,7 +186,7 @@ impl State {
 
         // Update instance list if the selected property changed
         if self.instances.property.as_ref() != self.properties.selected() {
-            self.instances = InstanceList::new(self.properties.selected().cloned());
+            self.instances = InstanceTable::new(self.properties.selected().cloned());
         }
         // Update the instance status cache from Incus
         self.instances.update().await;

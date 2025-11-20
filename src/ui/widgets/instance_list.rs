@@ -2,12 +2,9 @@ use std::collections::BTreeMap;
 
 use crossterm::event::{Event, KeyCode};
 use futures::future::join_all;
-use itertools::Itertools;
 use ratatui::prelude::*;
 use ratatui::text::{Line, Span, ToSpan as _};
-use ratatui::widgets::{
-    HighlightSpacing, List, ListItem, ListState, Paragraph, StatefulWidget, Widget, Wrap,
-};
+use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Widget, Wrap};
 use tokio::join;
 use tracing::trace;
 
@@ -18,23 +15,22 @@ use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
 
 #[derive(Debug, Default, Clone)]
-pub struct InstanceList {
+pub struct InstanceTable {
     pub property: Option<Property>,
-    state: ListState,
+    state: TableState,
     // Clickable areas tracking
     pub panel_area: Rect,
     pub clickable_items: Vec<ClickableItem<String>>, // Store instance names
     // Cache for instance statuses to avoid async calls in render
-    pub instance_status: BTreeMap<
-        String,
-        (
-            Result<InstanceStatus, String>,
-            Result<Vec<InstanceSnapshot>, String>,
-        ),
-    >,
+    pub instance_status: BTreeMap<String, InstanceStatusCache>,
 }
 
-impl InstanceList {
+type InstanceStatusCache = (
+    Result<InstanceStatus, String>,
+    Result<Vec<InstanceSnapshot>, String>,
+);
+
+impl InstanceTable {
     pub fn new(property: Option<Property>) -> Self {
         let clickable_items = property
             .iter()
@@ -46,7 +42,7 @@ impl InstanceList {
             .collect();
         Self {
             property,
-            state: ListState::default(),
+            state: TableState::default(),
             panel_area: Rect::default(),
             clickable_items,
             instance_status: BTreeMap::new(),
@@ -57,7 +53,7 @@ impl InstanceList {
         if let Some(prop) = &self.property
             && !prop.instances.is_empty()
         {
-            self.state.select_first();
+            self.state.select(Some(0));
         }
         self
     }
@@ -72,7 +68,7 @@ impl InstanceList {
             && let Some(property) = &self.property
             && !property.instances.is_empty()
         {
-            self.state.select_first();
+            self.state.select(Some(0));
             trace!("Auto-selected first instance on focus");
         }
     }
@@ -99,18 +95,26 @@ impl InstanceList {
         instance
     }
 
-    pub fn handle_event(&mut self, event: &Event) {
+    /// Handle keyboard events for the instance table.
+    ///
+    /// Returns `true` if the selection changed, `false` otherwise.
+    pub fn handle_event(&mut self, event: &Event) -> bool {
         if let Event::Key(key) = event {
             // Use instance_status length since that's what's displayed
             let instance_count = self.instance_status.len();
             match (key.code, self.state.selected()) {
-                (KeyCode::Up, Some(_)) => self.state.select_previous(),
-                (KeyCode::Down, Some(current)) if current < instance_count.saturating_sub(1) => {
-                    self.state.select_next();
+                (KeyCode::Up, Some(row)) if row > 0 => {
+                    self.state.select(Some(row - 1));
+                    return true;
+                }
+                (KeyCode::Down, Some(row)) if row < instance_count.saturating_sub(1) => {
+                    self.state.select(Some(row + 1));
+                    return true;
                 }
                 _ => {}
             }
         }
+        false
     }
 
     /// Returns whether the selected container has snapshots available for restore
@@ -193,6 +197,57 @@ impl InstanceList {
         offset + visible_items < total_items
     }
 
+    /// Format bytes as human-readable size (B, KB, MB, GB)
+    fn format_bytes(bytes: u64) -> String {
+        const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
+        let mut size = bytes as f64;
+        let mut unit_idx = 0;
+
+        while size >= 1024.0 && unit_idx < UNITS.len() - 1 {
+            size /= 1024.0;
+            unit_idx += 1;
+        }
+
+        format!("{:.1}{}", size, UNITS[unit_idx])
+    }
+
+    /// Create a visual percentage bar (e.g., "█████░░░░░ 50%")
+    fn percentage_bar(used: u64, total: u64, width: usize) -> String {
+        if total == 0 {
+            return format!("{:width$} 0%", "", width = width);
+        }
+
+        let percentage = (used as f64 / total as f64) * 100.0;
+        let filled = ((percentage / 100.0) * width as f64) as usize;
+        let empty = width.saturating_sub(filled);
+
+        format!(
+            "{}{} {:.0}%",
+            "█".repeat(filled),
+            "░".repeat(empty),
+            percentage
+        )
+    }
+
+    /// Get network RX/TX bytes from the first non-loopback interface
+    fn get_network_traffic(&self, instance_name: &str) -> (u64, u64) {
+        self.instance_status
+            .get(instance_name)
+            .and_then(|(status, _)| {
+                status.as_ref().ok().and_then(|info| {
+                    info.network.as_ref().and_then(|networks| {
+                        networks
+                            .iter()
+                            .find(|(name, _)| *name != "lo")
+                            .map(|(_, iface)| {
+                                (iface.counters.bytes_received, iface.counters.bytes_sent)
+                            })
+                    })
+                })
+            })
+            .unwrap_or((0, 0))
+    }
+
     // Precision is not needed since we are only human-friendly values.
     #[allow(clippy::cast_precision_loss)]
     fn display_parts<'a>(
@@ -255,16 +310,15 @@ impl InstanceList {
     }
 }
 
-impl Clickable for InstanceList {
+impl Clickable for InstanceTable {
     fn area(&self) -> Rect {
         self.panel_area
     }
 
     fn handle_mouse_click(&mut self, state: &mut ClickableStateAccess, pos: Position) {
         if self.area().contains(pos) {
-            let clicked_index = (pos.y as usize)
-                .checked_sub(self.area().y as usize)
-                .filter(|&index| index < self.clickable_items.len());
+            let row_offset = (pos.y as usize).saturating_sub(self.area().y as usize);
+            let clicked_index = row_offset.min(self.clickable_items.len()).checked_sub(1);
             self.state.select(clicked_index);
             *state.focus = Focus::Instances;
         }
@@ -272,7 +326,7 @@ impl Clickable for InstanceList {
 }
 
 #[allow(clippy::from_iter_instead_of_collect)]
-impl Widget for &mut InstanceList {
+impl Widget for &mut InstanceTable {
     // Precision loss occurs when converting from u64 to f64 due to f64's mantissa only being 52 wide.
     // This is acceptable since we are only showing rough estimates, and precision is not paramount.
     #[allow(clippy::cast_precision_loss)]
@@ -298,26 +352,98 @@ impl Widget for &mut InstanceList {
                 .wrap(Wrap { trim: true })
                 .render(area, buf);
         } else {
-            let list_items =
+            // Define table headers
+            let headers = vec![
+                "Name", "Status", "IP", "CPU", "RAM %", "RAM", "Disk %", "Disk", "RX", "TX",
+                "Snaps",
+            ];
+            let header_row = Row::new(headers).style(Style::default().bold().underlined());
+
+            // Build table rows
+            let rows =
                 self.instance_status
                     .iter()
-                    .map(|(instance_name, (status, _snapshot))| {
-                        ListItem::new(match status {
-                            Err(e) => Line::raw(format!("{instance_name}: {e}")).red(),
-                            Ok(info) => Line::from_iter(Itertools::intersperse(
-                                std::iter::once(Span::raw(instance_name).bold()).chain(
-                                    InstanceList::display_parts(self, instance_name.as_str(), info),
-                                ),
-                                " ".to_span(),
-                            )),
-                        })
+                    .map(|(instance_name, (status, _))| match status {
+                        Err(e) => Row::new(vec![format!("{instance_name}: {e}")]).red(),
+                        Ok(info) => {
+                            let status_text = match info.status.as_str() {
+                                "Running" => Span::raw("Running").green(),
+                                "Stopped" => Span::raw("Stopped").red(),
+                                other => Span::raw(other).yellow(),
+                            };
+
+                            let ipv4 = if let Some(network) = &info.network {
+                                network
+                                    .iter()
+                                    .flat_map(|(_name, iface)| &iface.addresses)
+                                    .find(|addr| {
+                                        addr.family == "inet" && addr.address != "127.0.0.1"
+                                    })
+                                    .map(|addr| addr.address.as_str())
+                            } else {
+                                None
+                            };
+
+                            let cpu_seconds = info.cpu.usage as f64 / 1_000_000_000.0;
+                            let mem_percent =
+                                (info.memory.usage as f64 / info.memory.total as f64) * 100.0;
+                            let mem_mb = info.memory.usage / 1024 / 1024;
+                            let disk_root = info.disk.get("root");
+                            let (disk_percent, disk_gb) = disk_root
+                                .map(|d| {
+                                    let pct = (d.usage as f64 / d.total as f64) * 100.0;
+                                    let gb = d.usage / 1024 / 1024 / 1024;
+                                    (pct, gb)
+                                })
+                                .unwrap_or((0.0, 0));
+
+                            let (rx_bytes, tx_bytes) = self.get_network_traffic(instance_name);
+                            let rx_fmt = InstanceTable::format_bytes(rx_bytes);
+                            let tx_fmt = InstanceTable::format_bytes(tx_bytes);
+
+                            let snapshot_count = self
+                                .instance_status
+                                .get(instance_name)
+                                .and_then(|(_, snaps)| snaps.as_ref().ok())
+                                .map(|s| s.len().to_string())
+                                .unwrap_or_else(|| "?".to_string());
+
+                            Row::new(vec![
+                                instance_name.clone(),
+                                format!("{}", status_text),
+                                ipv4.unwrap_or("N/A").to_string(),
+                                format!("{cpu_seconds:.2}s"),
+                                format!("{mem_percent:.0}%"),
+                                format!("{mem_mb}MB"),
+                                format!("{disk_percent:.0}%"),
+                                format!("{disk_gb}GB"),
+                                rx_fmt,
+                                tx_fmt,
+                                snapshot_count,
+                            ])
+                        }
                     });
 
             StatefulWidget::render(
-                List::new(list_items)
-                    .highlight_symbol(">")
-                    .highlight_spacing(HighlightSpacing::Always)
-                    .highlight_style(Style::default().black().on_yellow().bold()),
+                Table::new(
+                    rows,
+                    [
+                        Constraint::Length(12),
+                        Constraint::Length(10),
+                        Constraint::Length(12),
+                        Constraint::Length(8),
+                        Constraint::Length(7),
+                        Constraint::Length(8),
+                        Constraint::Length(7),
+                        Constraint::Length(8),
+                        Constraint::Length(8),
+                        Constraint::Length(8),
+                        Constraint::Length(6),
+                    ],
+                )
+                .header(header_row)
+                .row_highlight_style(Style::default().black().on_yellow().bold())
+                .highlight_symbol("> "),
                 area,
                 buf,
                 &mut self.state,

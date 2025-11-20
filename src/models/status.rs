@@ -32,7 +32,7 @@ pub struct InstanceStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Cpu {
     /// Total CPU time allocated to the instance (in nanoseconds)
-    pub allocated_time: u64,
+    pub allocated_time: Option<u64>,
     /// CPU time actually used by the instance (in nanoseconds)
     pub usage: u64,
 }

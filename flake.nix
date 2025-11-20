@@ -32,6 +32,7 @@
             rust-analyzer
             taplo # TOML toolkit
             cargo-nextest # cool test runner
+            python313
           ];
 
           cargoToml = builtins.fromTOML (builtins.readFile ./Cargo.toml);
