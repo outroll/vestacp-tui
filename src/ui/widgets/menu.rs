@@ -12,9 +12,9 @@ struct PaginationInfo {
 /// Menu item that can have one or more key bindings
 #[derive(Debug, Clone, Copy)]
 pub enum MenuItem<'a> {
-    /// Single key binding: (key, action_name)
+    /// Single key binding: (key, `action_name`)
     Single(KeyEvent, &'a str),
-    /// Multiple key bindings: (keys, action_name)
+    /// Multiple key bindings: (keys, `action_name`)
     Multiple(&'a [KeyEvent], &'a str),
 }
 
@@ -64,7 +64,7 @@ impl<'a> PaginatedMenu<'a> {
         }
     }
 
-    /// Create a new paginated menu with MenuItem array.
+    /// Create a new paginated menu with `MenuItem` array.
     pub fn from_items(content: &'a [MenuItem<'a>], title: &'a str) -> Self {
         Self {
             content: &[],
@@ -145,7 +145,7 @@ impl<'a> PaginatedMenu<'a> {
 
         let mut spans = vec![Span::raw(action_owned), Span::raw(": ")];
 
-        for (i, key) in keys.iter().enumerate() {
+        for key in keys {
             let key_display = Self::format_key(key);
             spans.push(Span::raw(key_display).bold());
         }

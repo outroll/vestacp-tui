@@ -131,37 +131,6 @@ impl BackupManualModal {
                     BackupType::Backup => BackupType::Snapshot,
                 };
             }
-            Event::Key(KeyEvent {
-                code: KeyCode::Up, ..
-            }) if self.focused_field == BackupFormField::S3Destination => {
-                if !settings.s3_destinations.is_empty() {
-                    let current = self.s3_list_state.selected().unwrap_or(0);
-                    let new_idx = if current == 0 {
-                        settings.s3_destinations.len() - 1
-                    } else {
-                        current - 1
-                    };
-                    self.s3_list_state.select(Some(new_idx));
-                    self.selected_s3_destination =
-                        Some(settings.s3_destinations[new_idx].id.clone());
-                }
-            }
-            Event::Key(KeyEvent {
-                code: KeyCode::Down,
-                ..
-            }) if self.focused_field == BackupFormField::S3Destination => {
-                if !settings.s3_destinations.is_empty() {
-                    let current = self.s3_list_state.selected().unwrap_or(0);
-                    let new_idx = if current >= settings.s3_destinations.len() - 1 {
-                        0
-                    } else {
-                        current + 1
-                    };
-                    self.s3_list_state.select(Some(new_idx));
-                    self.selected_s3_destination =
-                        Some(settings.s3_destinations[new_idx].id.clone());
-                }
-            }
             _ => {
                 if self.focused_field == BackupFormField::BackupName {
                     self.backup_name.handle_event(event);
@@ -170,6 +139,7 @@ impl BackupManualModal {
         }
     }
 
+    #[allow(clippy::unused_async)]
     async fn create_backup(
         &mut self,
         state: &mut ModalStateAccess<'_>,

@@ -390,12 +390,11 @@ impl Widget for &mut InstanceTable {
                             let mem_mb = info.memory.usage / 1024 / 1024;
                             let disk_root = info.disk.get("root");
                             let (disk_percent, disk_gb) = disk_root
-                                .map(|d| {
+                                .map_or((0.0, 0), |d| {
                                     let pct = (d.usage as f64 / d.total as f64) * 100.0;
                                     let gb = d.usage / 1024 / 1024 / 1024;
                                     (pct, gb)
-                                })
-                                .unwrap_or((0.0, 0));
+                                });
 
                             let (rx_bytes, tx_bytes) = self.get_network_traffic(instance_name);
                             let rx_fmt = InstanceTable::format_bytes(rx_bytes);
@@ -404,9 +403,7 @@ impl Widget for &mut InstanceTable {
                             let snapshot_count = self
                                 .instance_status
                                 .get(instance_name)
-                                .and_then(|(_, snaps)| snaps.as_ref().ok())
-                                .map(|s| s.len().to_string())
-                                .unwrap_or_else(|| "?".to_string());
+                                .and_then(|(_, snaps)| snaps.as_ref().ok()).map_or_else(|| "?".to_string(), |s| s.len().to_string());
 
                             Row::new(vec![
                                 instance_name.clone(),

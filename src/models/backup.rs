@@ -20,26 +20,6 @@ pub enum BackupDestination {
     },
 }
 
-impl BackupDestination {
-    /// Returns true if this is a local snapshot destination.
-    pub(crate) fn is_local(&self) -> bool {
-        matches!(self, Self::LocalSnapshot)
-    }
-
-    /// Returns true if this is an S3 backup destination.
-    pub(crate) fn is_s3(&self) -> bool {
-        matches!(self, Self::S3 { .. })
-    }
-
-    /// Returns the S3 destination ID if this is an S3 backup.
-    pub(crate) fn s3_destination_id(&self) -> Option<&str> {
-        match self {
-            Self::S3 { destination_id } => Some(destination_id),
-            Self::LocalSnapshot => None,
-        }
-    }
-}
-
 impl std::fmt::Display for BackupDestination {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -79,19 +59,6 @@ pub(crate) struct BackupMetadata {
     pub size: Option<i64>,
     /// Where the backup is stored
     pub destination: BackupDestination,
-}
-
-/// Tracks an ongoing backup operation.
-#[derive(Debug, Clone)]
-pub(crate) struct BackupOperation {
-    /// Instance being backed up
-    pub instance_name: String,
-    /// Backup name
-    pub backup_name: String,
-    /// Destination for this backup
-    pub destination: BackupDestination,
-    /// Operation ID (from Incus API)
-    pub operation_id: Option<String>,
 }
 
 #[cfg(test)]

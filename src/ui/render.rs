@@ -313,8 +313,7 @@ fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_
                                 .addresses
                                 .iter()
                                 .find(|a| a.family == "inet")
-                                .map(|a| a.address.as_str())
-                                .unwrap_or("N/A");
+                                .map_or("N/A", |a| a.address.as_str());
                             let state = &iface.state;
                             let rx_mb = iface.counters.bytes_received / 1024 / 1024;
                             let tx_mb = iface.counters.bytes_sent / 1024 / 1024;
