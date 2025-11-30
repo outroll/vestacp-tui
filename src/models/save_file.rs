@@ -110,7 +110,10 @@ mod tests {
         let save_file = SaveFile::default();
         assert!(save_file.properties.is_empty());
         assert!(save_file.version.is_some());
-        assert_eq!(save_file.version, Some(env!("CARGO_PKG_VERSION").to_string()));
+        assert_eq!(
+            save_file.version,
+            Some(env!("CARGO_PKG_VERSION").to_string())
+        );
     }
 
     #[test]
@@ -121,7 +124,10 @@ mod tests {
 
         assert_eq!(save_file.properties, properties);
         assert_eq!(save_file.settings, settings);
-        assert_eq!(save_file.version, Some(env!("CARGO_PKG_VERSION").to_string()));
+        assert_eq!(
+            save_file.version,
+            Some(env!("CARGO_PKG_VERSION").to_string())
+        );
     }
 
     #[test]
@@ -211,7 +217,9 @@ mod tests {
         let file_path = temp_dir.path().join("invalid.json");
 
         // Write invalid JSON
-        tokio::fs::write(&file_path, "{invalid json}").await.unwrap();
+        tokio::fs::write(&file_path, "{invalid json}")
+            .await
+            .unwrap();
 
         // Load should return an error
         let result = SaveFile::load_from(&file_path).await;

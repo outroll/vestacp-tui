@@ -20,10 +20,7 @@ const fn shift_key(code: KeyCode) -> KeyEvent {
 static NAVIGATE_KEYS: &[KeyEvent] = &[key(KeyCode::Up), key(KeyCode::Down)];
 
 /// Keys for scrolling details panel (left/right arrows)
-static SCROLL_KEYS: &[KeyEvent] = &[
-    key(KeyCode::Left),
-    key(KeyCode::Right),
-];
+static SCROLL_KEYS: &[KeyEvent] = &[key(KeyCode::Left), key(KeyCode::Right)];
 
 /// Menu actions for instances view
 static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
@@ -115,9 +112,9 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     // For Instances view, use the new MenuItem-based menu with multiple keys
     let menu = match &state.focus {
         Focus::Instances => {
-            state
-                .menu
-                .get_or_insert_with(|| PaginatedMenu::from_items(INSTANCES_ACTIONS_MENU, "Actions"));
+            state.menu.get_or_insert_with(|| {
+                PaginatedMenu::from_items(INSTANCES_ACTIONS_MENU, "Actions")
+            });
             let menu = state.menu.as_mut().unwrap();
             menu.content_items = Some(INSTANCES_ACTIONS_MENU);
             menu.content = &[];
@@ -135,9 +132,9 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
             menu
         }
         Focus::Properties => {
-            state
-                .menu
-                .get_or_insert_with(|| PaginatedMenu::from_items(PROPERTIES_ACTIONS_MENU, "Actions"));
+            state.menu.get_or_insert_with(|| {
+                PaginatedMenu::from_items(PROPERTIES_ACTIONS_MENU, "Actions")
+            });
             let menu = state.menu.as_mut().unwrap();
             menu.content_items = Some(PROPERTIES_ACTIONS_MENU);
             menu.content = &[];
@@ -177,13 +174,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let properties_block = Block::bordered()
         .border_set(border::ROUNDED)
         .title("Properties")
-        .border_style(
-            if matches!(state.focus, Focus::Properties) {
-                Style::default().yellow()
-            } else {
-                Style::default()
-            },
-        );
+        .border_style(if matches!(state.focus, Focus::Properties) {
+            Style::default().yellow()
+        } else {
+            Style::default()
+        });
     let properties_inner_area = properties_block.inner(properties_area);
     f.render_widget(&properties_block, properties_area);
 
@@ -220,13 +215,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         .borders(Borders::ALL)
         .border_set(border::ROUNDED)
         .title("Instances")
-        .border_style(
-            if matches!(state.focus, Focus::Instances) {
-                Style::default().yellow()
-            } else {
-                Style::default()
-            },
-        );
+        .border_style(if matches!(state.focus, Focus::Instances) {
+            Style::default().yellow()
+        } else {
+            Style::default()
+        });
     f.render_widget(&instances_block, instances_list_area);
 
     // Add scroll indicators
@@ -398,10 +391,7 @@ fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_
     // Add scroll indicators
     let buf = f.buffer_mut();
     if state.instance_details_scroll > 0
-        && let Some(cell) = buf.cell_mut((
-            border_area.right().saturating_sub(1),
-            border_area.top(),
-        ))
+        && let Some(cell) = buf.cell_mut((border_area.right().saturating_sub(1), border_area.top()))
     {
         cell.set_symbol("↑");
     }

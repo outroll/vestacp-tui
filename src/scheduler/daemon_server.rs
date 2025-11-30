@@ -139,7 +139,8 @@ impl ServerConnection {
             }
         };
 
-        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now(), &settings).await;
+        let executed =
+            SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now(), &settings).await;
 
         let (oks, errs) = executed
             .into_iter()

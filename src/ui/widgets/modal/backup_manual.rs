@@ -43,10 +43,7 @@ enum BackupFormField {
 
 impl BackupManualModal {
     /// Creates a new manual backup modal for the given instance.
-    pub(crate) fn new(
-        instance_name: String,
-        settings: &crate::models::Settings,
-    ) -> Self {
+    pub(crate) fn new(instance_name: String, settings: &crate::models::Settings) -> Self {
         // Pre-select last used backup type and S3 destination
         let backup_type = settings.last_backup_type.unwrap_or(BackupType::Snapshot);
         let selected_s3_destination = if backup_type == BackupType::Backup {
@@ -184,7 +181,8 @@ impl BackupManualModal {
         // Validate
         if self.backup_type == BackupType::Backup {
             if state.settings.s3_destinations.is_empty() {
-                self.error_message = Some("No S3 destinations configured. Create one first.".to_string());
+                self.error_message =
+                    Some("No S3 destinations configured. Create one first.".to_string());
                 return Ok(ModalAction::None);
             }
 
@@ -276,7 +274,10 @@ impl BackupManualModal {
             })?;
 
         // Create backup via Incus API
-        debug!("Creating backup {} for instance {}", backup_name, instance_name);
+        debug!(
+            "Creating backup {} for instance {}",
+            backup_name, instance_name
+        );
         BackupMetadata::create_backup(instance_name, backup_name)
             .await
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;

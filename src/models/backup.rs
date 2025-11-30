@@ -40,7 +40,6 @@ impl BackupDestination {
     }
 }
 
-
 impl std::fmt::Display for BackupDestination {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -102,19 +101,23 @@ mod tests {
     #[test]
     fn test_backup_destination_is_local() {
         assert!(BackupDestination::LocalSnapshot.is_local());
-        assert!(!BackupDestination::S3 {
-            destination_id: "test".to_string()
-        }
-        .is_local());
+        assert!(
+            !BackupDestination::S3 {
+                destination_id: "test".to_string()
+            }
+            .is_local()
+        );
     }
 
     #[test]
     fn test_backup_destination_is_s3() {
         assert!(!BackupDestination::LocalSnapshot.is_s3());
-        assert!(BackupDestination::S3 {
-            destination_id: "test".to_string()
-        }
-        .is_s3());
+        assert!(
+            BackupDestination::S3 {
+                destination_id: "test".to_string()
+            }
+            .is_s3()
+        );
     }
 
     #[test]
@@ -131,7 +134,10 @@ mod tests {
 
     #[test]
     fn test_backup_destination_default() {
-        assert_eq!(BackupDestination::default(), BackupDestination::LocalSnapshot);
+        assert_eq!(
+            BackupDestination::default(),
+            BackupDestination::LocalSnapshot
+        );
     }
 
     #[test]
@@ -144,8 +150,7 @@ mod tests {
             destination_id: "prod-backup".to_string(),
         };
         let json = serde_json::to_string(&s3).expect("Failed to serialize");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&json).expect("Failed to parse JSON");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("Failed to parse JSON");
         assert_eq!(parsed["type"], "s3");
         assert_eq!(parsed["destination_id"], "prod-backup");
     }
@@ -153,13 +158,11 @@ mod tests {
     #[test]
     fn test_backup_destination_deserialization() {
         let json = r#"{"type":"local_snapshot"}"#;
-        let dest: BackupDestination =
-            serde_json::from_str(json).expect("Failed to deserialize");
+        let dest: BackupDestination = serde_json::from_str(json).expect("Failed to deserialize");
         assert_eq!(dest, BackupDestination::LocalSnapshot);
 
         let json = r#"{"type":"s3","destination_id":"my-backup"}"#;
-        let dest: BackupDestination =
-            serde_json::from_str(json).expect("Failed to deserialize");
+        let dest: BackupDestination = serde_json::from_str(json).expect("Failed to deserialize");
         assert_eq!(
             dest,
             BackupDestination::S3 {
@@ -195,8 +198,7 @@ mod tests {
         };
 
         let json = serde_json::to_string(&metadata).expect("Failed to serialize");
-        let parsed: BackupMetadata =
-            serde_json::from_str(&json).expect("Failed to deserialize");
+        let parsed: BackupMetadata = serde_json::from_str(&json).expect("Failed to deserialize");
 
         assert_eq!(parsed.name, metadata.name);
         assert_eq!(parsed.created_at, metadata.created_at);

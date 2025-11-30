@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use ratatui::layout::Rect;
 use ratatui::DefaultTerminal;
+use ratatui::layout::Rect;
 
 use crate::background_task_tracker::BackgroundTaskTracker;
 use crate::event_handler::{EventHandler, EventKind};

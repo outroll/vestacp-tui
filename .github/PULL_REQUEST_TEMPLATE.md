@@ -2,18 +2,9 @@
 
 Closes #<!-- issue number -->
 
-<!-- If no issue exists, please create one first and discuss the change before submitting a PR -->
-
 ## Summary
 
 <!-- Brief description of what this PR changes and why -->
-
-## Changes
-
-<!-- List the main changes made in this PR -->
--
--
--
 
 ## Testing Approach
 
@@ -33,12 +24,6 @@ Closes #<!-- issue number -->
 
 <!-- For UI changes, include screenshots or terminal recordings -->
 <!-- Use tools like asciinema for terminal recordings -->
-
-## Pre-submission Checklist
-
-- [ ] Code follows project style guidelines (see [CONTRIBUTING.md](../CONTRIBUTING.md))
-- [ ] Added/updated documentation for public APIs
-- [ ] Added/updated tests for new functionality
 
 ## Breaking Changes
 

@@ -139,19 +139,20 @@ impl Modal for BackupChoiceModal {
             Style::default().fg(Color::White)
         };
 
-        let snapshot_block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(if self.selected == 0 {
-                Style::default().fg(Color::Cyan)
-            } else {
-                Style::default().fg(Color::DarkGray)
-            });
+        let snapshot_block =
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(if self.selected == 0 {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default().fg(Color::DarkGray)
+                });
 
         let snapshot_inner = snapshot_block.inner(chunks[2]);
         snapshot_block.render(chunks[2], buf);
 
-        let snapshot_text = Paragraph::new(Line::from("[S] Snapshot (Incus)").style(snapshot_style))
-            .centered();
+        let snapshot_text =
+            Paragraph::new(Line::from("[S] Snapshot (Incus)").style(snapshot_style)).centered();
         snapshot_text.render(snapshot_inner, buf);
 
         // Backup button
@@ -164,13 +165,14 @@ impl Modal for BackupChoiceModal {
             Style::default().fg(Color::White)
         };
 
-        let backup_block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(if self.selected == 1 {
-                Style::default().fg(Color::Cyan)
-            } else {
-                Style::default().fg(Color::DarkGray)
-            });
+        let backup_block =
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(if self.selected == 1 {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default().fg(Color::DarkGray)
+                });
 
         let backup_inner = backup_block.inner(chunks[3]);
         backup_block.render(chunks[3], buf);

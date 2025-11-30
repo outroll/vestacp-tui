@@ -261,7 +261,9 @@ impl Modal for SnapshotSelection {
                 if let Some(snapshot) = self.get_selected_snapshot() {
                     let instance = self.instance.clone();
                     let snapshot_name = snapshot.name.clone();
-                    state.background_task_tracker.spawn(async move { instance.restore(&snapshot_name).await });
+                    state
+                        .background_task_tracker
+                        .spawn(async move { instance.restore(&snapshot_name).await });
                     ModalAction::Close
                 } else {
                     error!("Enter pressed but no snapshot selected");

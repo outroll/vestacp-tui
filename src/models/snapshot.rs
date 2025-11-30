@@ -53,8 +53,7 @@ pub(crate) struct CreateSnapshotResponse {
 }
 
 /// Status of a restore operation for a single instance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub(crate) enum RestoreStatus {
     /// No restore operation is currently running
     #[default]
@@ -79,7 +78,6 @@ pub(crate) enum RestoreStatus {
         snapshot_name: String,
     },
 }
-
 
 impl RestoreStatus {
     /// Returns true if a restore operation is currently in progress.

@@ -6,7 +6,9 @@ use tokio::process::Command;
 use tracing::{debug, error, trace};
 
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
-use crate::models::{BackupMetadata, InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
+use crate::models::{
+    BackupMetadata, InstanceTemplateError, PersistencyError, Property, status::InstanceStatus,
+};
 use crate::scheduler::InstanceSchedule;
 use crate::util::command_to_vec;
 
