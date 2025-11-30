@@ -46,7 +46,6 @@ impl Eq for Property {}
 mod serde_template_by_name {
     use std::sync::{Arc, RwLock};
 
-    use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use tracing::error;
 
@@ -70,14 +69,29 @@ mod serde_template_by_name {
         D: Deserializer<'de>,
     {
         let template_name = String::deserialize(de)?;
-        TEMPLATES
-            .get()
-            .and_then(|templates| templates.get(&template_name))
-            .ok_or_else(|| {
-                error!(%template_name, "Error deserializing property: Template not found.");
-                D::Error::custom(format!("Template '{template_name}' not found"))
-            })
-            .cloned()
+
+        // Try to get the template from the global TEMPLATES cache
+        if let Some(templates) = TEMPLATES.get() {
+            if let Some(template) = templates.get(&template_name) {
+                return Ok(template.clone());
+            }
+        }
+
+        // Template not found - create a placeholder template
+        // This allows the app to start even when the template server is unreachable
+        error!(
+            %template_name,
+            "Template not found in cache, creating placeholder. \
+             This may happen if the template server is unreachable."
+        );
+
+        let placeholder = Template {
+            name: template_name.clone(),
+            description: format!("You're offline '{template_name}'"),
+            instances: Vec::new(),
+        };
+
+        Ok(Arc::new(RwLock::new(placeholder)))
     }
 }
 
@@ -553,5 +567,37 @@ mod tests {
         assert!(!serialized.contains("very_secret"));
         assert!(!serialized.contains("another_secret"));
         assert!(!serialized.contains("mixed_case_secret"));
+    }
+
+    #[test]
+    fn test_deserialize_with_missing_template() {
+        // Test that deserializing a property with a missing template creates a placeholder
+        // instead of failing
+        let json = r#"{
+            "name": "test-property",
+            "domain": "example.com",
+            "template": "nonexistent-template",
+            "instances": [],
+            "aliases": [],
+            "custom_params": "",
+            "deployment_key": null
+        }"#;
+
+        // This should not panic even though "nonexistent-template" doesn't exist in TEMPLATES
+        let property: Result<Property, _> = serde_json::from_str(json);
+        assert!(
+            property.is_ok(),
+            "Should deserialize successfully with placeholder template"
+        );
+
+        let property = property.unwrap();
+        assert_eq!(property.name, "test-property");
+        assert_eq!(property.domain, "example.com");
+
+        // The template should be a placeholder
+        let template = property.template.read().unwrap();
+        assert_eq!(template.name, "nonexistent-template");
+        assert!(template.description.contains("Placeholder"));
+        assert!(template.instances.is_empty());
     }
 }
