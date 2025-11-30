@@ -4,7 +4,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use crate::state::{Focus, State};
 use crate::ui::widgets::modal::{Modal as _, SmallScreen};
-use crate::ui::widgets::{MenuItem, PaginatedMenu, PropertyDetails};
+use crate::ui::widgets::{MenuItem, PaginatedMenu};
 
 /// Helper to create a `KeyEvent` with no modifiers
 const fn key(code: KeyCode) -> KeyEvent {
@@ -161,16 +161,12 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
 fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     use ratatui::symbols::border;
 
-    // Split vertically into upper section (properties + property details) and instances section
-    let [upper_area, instances_row_area] = Layout::vertical([
+    // Split vertically into properties section and instances section
+    let [properties_area, instances_row_area] = Layout::vertical([
         Constraint::Fill(1), // Properties section
         Constraint::Fill(1), // Instances section (table + details)
     ])
     .areas(area);
-
-    // Split upper area into properties list and property details
-    let [properties_area, property_details_area] =
-        Layout::horizontal([Constraint::Percentage(60), Constraint::Fill(1)]).areas(upper_area);
 
     // Split instances row into instance list and instance details
     let [instances_list_area, instance_details_area] =
@@ -213,18 +209,6 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     }
 
     f.render_widget(&mut state.properties, properties_inner_area);
-
-    // Render property details with rounded borders (full height of upper area)
-    let property_details_block = Block::bordered()
-        .border_set(border::ROUNDED)
-        .border_style(Style::default().dim())
-        .title("Property Details");
-    f.render_widget(&property_details_block, property_details_area);
-    let property_details_inner = property_details_block.inner(property_details_area);
-    f.render_widget(
-        &PropertyDetails(state.properties.selected()),
-        property_details_inner,
-    );
 
     // Render instances list with rounded borders
     let temp_block = Block::new()

@@ -1,21 +1,28 @@
+use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use crossterm::event::{Event, KeyCode};
+use futures::future::join_all;
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
-use ratatui::widgets::{HighlightSpacing, List, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Wrap};
 
+use crate::models::status::InstanceStatus;
 use crate::models::Property;
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PropertyList {
     pub list: Vec<ClickableItem<Property>>,
-    state: ListState,
+    state: TableState,
     // Clickable areas tracking
     pub panel_area: Rect,
+    // Cache for instance statuses to show instance count with status breakdown
+    pub property_status: BTreeMap<String, PropertyStatusCache>,
 }
+
+type PropertyStatusCache = (usize, usize); // (running_count, stopped_count)
 
 impl Deref for PropertyList {
     type Target = Vec<ClickableItem<Property>>;
@@ -27,18 +34,19 @@ impl Deref for PropertyList {
 
 impl PropertyList {
     pub fn new(properties: impl IntoIterator<Item = Property>) -> Self {
-        let mut state = ListState::default();
+        let mut state = TableState::default();
         let list: Vec<ClickableItem<Property>> = properties
             .into_iter()
             .map(|prop| ClickableItem::new(prop, Rect::default()))
             .collect();
         if !list.is_empty() {
-            state.select_first();
+            state.select(Some(0));
         }
         Self {
             list,
             state,
             panel_area: Rect::default(),
+            property_status: BTreeMap::new(),
         }
     }
 
@@ -50,7 +58,15 @@ impl PropertyList {
     pub fn remove_selected(&mut self) {
         if let Some(index) = self.state.selected() {
             self.list.remove(index);
-            self.state.select_previous();
+            // Move selection up if not at the first item, otherwise keep at 0 if list is not empty
+            let new_selection = if index > 0 {
+                Some(index - 1)
+            } else if !self.list.is_empty() {
+                Some(0)
+            } else {
+                None
+            };
+            self.state.select(new_selection);
         }
     }
 
@@ -72,9 +88,11 @@ impl PropertyList {
     pub fn handle_event(&mut self, event: &Event) {
         if let Event::Key(key) = event {
             match (key.code, self.state.selected()) {
-                (KeyCode::Up, Some(_)) => self.state.select_previous(),
-                (KeyCode::Down, Some(upper)) if upper < self.list.len() - 1 => {
-                    self.state.select_next();
+                (KeyCode::Up, Some(row)) if row > 0 => {
+                    self.state.select(Some(row - 1));
+                }
+                (KeyCode::Down, Some(row)) if row < self.list.len().saturating_sub(1) => {
+                    self.state.select(Some(row + 1));
                 }
                 _ => {}
             }
@@ -109,6 +127,40 @@ impl PropertyList {
         self.list.iter().map(|item| &item.item)
     }
 
+    /// Update instance status cache for all properties
+    pub async fn update(&mut self) {
+        // For each property, fetch statuses of all instances and count running/stopped
+        let futures = self.list.iter().map(|item| {
+            let property = &item.item;
+            let instances = property.instances.clone();
+            async move {
+                let property_name = property.name.clone();
+                let status_futures = instances
+                    .iter()
+                    .map(|instance| InstanceStatus::get(&instance.name));
+                let results = join_all(status_futures).await;
+
+                let mut running = 0;
+                let mut stopped = 0;
+                for result in results {
+                    if let Ok(status) = result {
+                        match status.status.as_str() {
+                            "Running" => running += 1,
+                            "Stopped" => stopped += 1,
+                            _ => {}
+                        }
+                    }
+                }
+                (property_name, (running, stopped))
+            }
+        });
+
+        let results = join_all(futures).await;
+        for (property_name, status) in results {
+            self.property_status.insert(property_name, status);
+        }
+    }
+
     /// Reload the property list with new properties while preserving selection.
     ///
     /// Attempts to maintain the currently selected property by matching domain.
@@ -129,15 +181,16 @@ impl PropertyList {
             self.list.iter().position(|item| item.item.name == *name)
         });
 
-        // Always reset and reselect to ensure ListState internal state is correct
+        // Always reset and reselect to ensure TableState internal state is correct
         if let Some(index) = new_selection
             && !self.list.is_empty()
         {
-            self.state = ListState::default().with_selected(Some(index));
-        } else {
+            self.state = TableState::default().with_selected(Some(index));
+        } else if !self.list.is_empty() {
             // No previous selection or not found, select first
-            self.state = ListState::default();
-            self.state.select_first();
+            self.state = TableState::default().with_selected(Some(0));
+        } else {
+            self.state = TableState::default();
         }
     }
 
@@ -175,9 +228,6 @@ impl Widget for &mut PropertyList {
         // Update clickable areas
         self.update_areas(area);
 
-        // if !self.list.is_empty() && self.state.selected().is_none() {
-        //     self.state.select_first();
-        // }
         if self.list.is_empty() {
             self.state.select(None);
             Paragraph::new(
@@ -188,11 +238,70 @@ impl Widget for &mut PropertyList {
             .wrap(Wrap { trim: true })
             .render(area, buf);
         } else {
+            // Define table headers
+            let headers = vec!["Name", "Domain", "Template", "Instances", "Aliases"];
+            let header_row = Row::new(headers).style(Style::default().bold().underlined());
+
+            // Build table rows
+            let rows = self.list.iter().map(|item| {
+                let property = &item.item;
+
+                // Get instance count with status breakdown
+                let instances_text = if let Some((running, stopped)) =
+                    self.property_status.get(&property.name)
+                {
+                    let total = running + stopped;
+                    if total == 0 {
+                        "0".to_string()
+                    } else if *stopped == 0 {
+                        format!("{total}↑")
+                    } else if *running == 0 {
+                        format!("{total}↓")
+                    } else {
+                        format!("{running}↑ {stopped}↓")
+                    }
+                } else {
+                    property.instances.len().to_string()
+                };
+
+                // Format aliases with truncation
+                let aliases_text = if property.aliases.is_empty() {
+                    "-".to_string()
+                } else {
+                    let max_display = 2;
+                    let aliases_vec: Vec<_> = property.aliases.iter().collect();
+                    if aliases_vec.len() <= max_display {
+                        aliases_vec.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                    } else {
+                        let shown: Vec<_> = aliases_vec.iter().take(max_display).collect();
+                        let remaining = aliases_vec.len() - max_display;
+                        format!("{} (+{} more)", shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "), remaining)
+                    }
+                };
+
+                Row::new(vec![
+                    property.name.clone(),
+                    property.domain.clone(),
+                    property.template.read().unwrap().name.clone(),
+                    instances_text,
+                    aliases_text,
+                ])
+            });
+
             StatefulWidget::render(
-                List::from_iter(self.list.iter().map(|item| item.item.to_string()))
-                    .highlight_symbol(">")
-                    .highlight_spacing(HighlightSpacing::Always)
-                    .highlight_style(Style::default().black().on_yellow().bold()),
+                Table::new(
+                    rows,
+                    [
+                        Constraint::Length(15), // Name
+                        Constraint::Length(20), // Domain
+                        Constraint::Length(12), // Template
+                        Constraint::Length(10), // Instances
+                        Constraint::Fill(1),    // Aliases (remaining space)
+                    ],
+                )
+                .header(header_row)
+                .row_highlight_style(Style::default().black().on_yellow().bold())
+                .highlight_symbol("> "),
                 area,
                 buf,
                 &mut self.state,
