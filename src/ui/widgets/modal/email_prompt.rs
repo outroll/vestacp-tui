@@ -1,3 +1,5 @@
+#![allow(clippy::cast_possible_truncation)]
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::layout::Flex;

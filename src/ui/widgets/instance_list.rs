@@ -30,6 +30,7 @@ type InstanceStatusCache = (
     Result<Vec<InstanceSnapshot>, String>,
 );
 
+#[allow(dead_code, clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 impl InstanceTable {
     pub fn new(property: Option<Property>) -> Self {
         let clickable_items = property

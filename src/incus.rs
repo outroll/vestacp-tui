@@ -565,6 +565,7 @@ impl BackupMetadata {
     }
 }
 
+#[allow(dead_code)]
 impl InstanceSchedule {
     /// Runs the scheduled backup/snapshot based on the destination configuration.
     ///

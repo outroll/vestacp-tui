@@ -1,3 +1,5 @@
+#![allow(clippy::items_after_statements)]
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use itertools::Itertools as _;

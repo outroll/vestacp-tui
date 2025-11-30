@@ -1,5 +1,7 @@
 //! Modal for managing S3 backup destinations.
 
+#![allow(clippy::unused_async)]
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
@@ -128,6 +130,7 @@ impl DestinationForm {
     }
 }
 
+#[allow(dead_code, clippy::elidable_lifetime_names, clippy::needless_pass_by_value)]
 impl S3DestinationsModal {
     /// Creates a new S3 destinations modal.
     pub(crate) fn new(settings: &crate::models::Settings) -> Self {

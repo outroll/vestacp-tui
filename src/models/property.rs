@@ -7,12 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::incus::{InstanceOperationError, delete_instance};
 
-use crate::models::SaveFile;
 use crate::models::instance::Instance;
 use crate::models::{PersistencyError, Template, status::InstanceStatus};
 use crate::ui::widgets::PropertyList;
 use crate::ui::widgets::modal::PropertyCreationError;
-use crate::util::current_timestamp;
 
 /// A property represents a deployable service consisting of one or more instances.
 /// The main unit of management in vestacp-lite.
@@ -98,8 +96,6 @@ mod serde_template_by_name {
 impl Property {
     pub const ALIASES_SEPARATOR: &str = ";";
     const SAVE_PATH: &str = "vestacp_lite.json";
-    /// Timeout for snapshot and restore operations in seconds (10 minutes)
-    const OPERATION_TIMEOUT_SECONDS: u64 = 600;
 
     /// Parses a semicolon-separated string into a set of trimmed, non-empty strings.
     ///
@@ -117,18 +113,6 @@ impl Property {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(String::from)
-    }
-
-    /// Loads properties and settings from the saved JSON file into a `SaveFile` structure.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `PersistencyError` if the file cannot be read, parsed, or doesn't
-    /// contain the expected structure.
-    pub(crate) async fn load_from_file() -> Result<SaveFile, PersistencyError> {
-        let file_content = tokio::fs::read_to_string(Self::SAVE_PATH).await?;
-        let save_file: SaveFile = serde_json::from_str(&file_content)?;
-        Ok(save_file)
     }
 
     /// Gets the current status of all instances belonging to this property.
@@ -196,11 +180,6 @@ impl Property {
 
         property_list.push(self);
         Ok(Property::save_properties(property_list.properties(), settings).await?)
-    }
-
-    /// Helper method to check if operation has timed out
-    fn is_operation_timed_out(creation_timestamp: u64, timeout_seconds: u64) -> bool {
-        current_timestamp().saturating_sub(creation_timestamp) > timeout_seconds
     }
 
     /// Checks for port conflicts between this property and existing properties.

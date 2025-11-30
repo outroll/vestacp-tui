@@ -177,7 +177,7 @@ mod tests {
                 assert_eq!(access_key, "AKIAIOSFODNN7EXAMPLE");
                 assert_eq!(secret_key, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
             }
-            _ => panic!("Expected AccessKey auth"),
+            S3Authentication::Environment => panic!("Expected AccessKey auth"),
         }
     }
 

@@ -9,7 +9,7 @@ use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
-    ActionConfirmation, BackupChoiceModal, CreateProperty, DeploymentKey, EditProperty,
+    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty,
     ErrorMessage, Help, Modal, ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal,
     SmallScreen, SnapshotSelection,
 };
@@ -24,7 +24,6 @@ impl State {
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
-                scheduler_client: &mut self.scheduler_client,
                 settings: &mut self.settings,
                 background_task_tracker: &self.background_task_tracker,
             };
@@ -262,14 +261,6 @@ impl State {
     fn handle_edit_property(&mut self) {
         if let Some(property) = self.properties.selected() {
             self.focus = Focus::Modal(Box::new(EditProperty::new(property.clone())));
-        }
-    }
-
-    fn handle_deployment_key(&mut self) {
-        if let Some(property) = self.properties.selected() {
-            self.focus = Focus::Modal(Box::new(DeploymentKey::new(
-                property.deployment_key.clone(),
-            )));
         }
     }
 

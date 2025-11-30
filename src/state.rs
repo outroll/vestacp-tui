@@ -7,7 +7,6 @@ use ratatui::layout::Rect;
 use crate::background_task_tracker::BackgroundTaskTracker;
 use crate::event_handler::{EventHandler, EventKind};
 use crate::models::{AutoUpdateSetting, Property, Settings};
-use crate::scheduler::SchedulerClient;
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
 use crate::ui::widgets::{InstanceTable, Logo, PaginatedMenu, PropertyList, Throbber};
 
@@ -47,9 +46,6 @@ pub(crate) struct State {
     /// Paginated menu widget displayed in the header
     pub(crate) menu: Option<PaginatedMenu<'static>>,
 
-    /// Client to communicate with the scheduler daemon
-    pub scheduler_client: SchedulerClient,
-
     /// Application settings
     pub settings: Settings,
 
@@ -70,14 +66,12 @@ impl State {
     pub(crate) fn new(
         properties: impl IntoIterator<Item = Property>,
         settings: Settings,
-        client: SchedulerClient,
     ) -> Self {
         let properties = PropertyList::new(properties);
         let background_task_tracker = BackgroundTaskTracker::new();
         Self {
             instances: InstanceTable::new(properties.selected().cloned()),
             properties,
-            scheduler_client: client,
             settings,
             focus: Focus::default(),
             error_message: None,
@@ -194,13 +188,4 @@ impl State {
         self.instances.update().await;
     }
 
-    /// Save properties and settings to disk.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `PersistencyError` if the save operation fails.
-    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
-        let properties: Vec<_> = self.properties.properties().cloned().collect();
-        crate::persistence::save(&properties, &self.settings).await
-    }
 }

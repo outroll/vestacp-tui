@@ -46,23 +46,4 @@ impl SchedulerRuntime {
 
         results
     }
-
-    /// Find the next upcoming schedule across all properties
-    pub(crate) fn next_upcoming_instance<'a>(
-        properties: impl IntoIterator<Item = &'a Property>,
-        time: &DateTime<Utc>,
-    ) -> Option<&'a InstanceSchedule> {
-        Self::enabled_schedules(properties)
-            .min_by_key(|schedule| schedule.schedule.cron.after(time).next())
-    }
-
-    /// Find the next upcoming schedule across all properties
-    pub(crate) fn next_upcoming_time<'a>(
-        properties: impl IntoIterator<Item = &'a Property>,
-        time: &DateTime<Utc>,
-    ) -> Option<DateTime<Utc>> {
-        Self::enabled_schedules(properties)
-            .filter_map(|instance_schedule| instance_schedule.next_upcoming_time(time))
-            .min()
-    }
 }

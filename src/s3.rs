@@ -19,10 +19,6 @@ use crate::models::{S3Authentication, S3Destination};
 /// Errors that can occur during S3 operations.
 #[derive(Debug, Error)]
 pub(crate) enum S3Error {
-    /// Failed to configure AWS SDK
-    #[error("AWS SDK configuration error: {0}")]
-    Configuration(String),
-
     /// Failed to interact with S3
     #[error("S3 operation failed: {0}")]
     S3Operation(String),
@@ -194,48 +190,6 @@ pub(crate) async fn compress_and_upload(
     Ok(())
 }
 
-/// Lists backups in an S3 bucket (optionally filtered by prefix).
-///
-/// # Errors
-///
-/// Returns an error if the S3 operation fails.
-pub(crate) async fn list_backups(
-    destination: &S3Destination,
-    prefix: Option<&str>,
-) -> Result<Vec<String>, S3Error> {
-    let client = create_s3_client(destination).await?;
-
-    let full_prefix = match (&destination.path_prefix, prefix) {
-        (Some(dest_prefix), Some(prefix)) => format!("{dest_prefix}{prefix}"),
-        (Some(dest_prefix), None) => dest_prefix.clone(),
-        (None, Some(prefix)) => prefix.to_string(),
-        (None, None) => String::new(),
-    };
-
-    let list_prefix = if full_prefix.is_empty() {
-        None
-    } else {
-        Some(full_prefix.as_str())
-    };
-
-    let response = client
-        .list_objects_v2()
-        .bucket(&destination.bucket)
-        .set_prefix(list_prefix.map(String::from))
-        .send()
-        .await
-        .map_err(|e| S3Error::S3Operation(format!("Failed to list objects: {e}")))?;
-
-    let keys = response
-        .contents()
-        .iter()
-        .filter_map(|obj| obj.key())
-        .map(String::from)
-        .collect();
-
-    Ok(keys)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,7 +225,7 @@ mod tests {
                 assert_eq!(access_key, "access123");
                 assert_eq!(secret_key, "secret456");
             }
-            _ => panic!("Expected AccessKey authentication"),
+            S3Authentication::Environment => panic!("Expected AccessKey authentication"),
         }
     }
 

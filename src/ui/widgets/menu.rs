@@ -22,8 +22,7 @@ impl<'a> MenuItem<'a> {
     /// Get the action name
     pub fn action_name(&self) -> &'a str {
         match self {
-            MenuItem::Single(_, name) => name,
-            MenuItem::Multiple(_, name) => name,
+            MenuItem::Single(_, name) | MenuItem::Multiple(_, name) => name,
         }
     }
 
@@ -36,16 +35,10 @@ impl<'a> MenuItem<'a> {
     }
 }
 
-/// Internal representation of menu content
-#[derive(Debug, Clone, Copy)]
-enum MenuContent<'a> {
-    Simple(&'a [(KeyEvent, &'a str)]),
-    Items(&'a [MenuItem<'a>]),
-}
-
 /// A paginated menu widget that displays context-aware actions.
 /// Automatically handles pagination when actions don't fit in available width.
 #[derive(Debug)]
+#[allow(clippy::cast_possible_truncation, clippy::match_same_arms)]
 pub struct PaginatedMenu<'a> {
     pub content: &'a [(KeyEvent, &'a str)],
     pub content_items: Option<&'a [MenuItem<'a>]>,
@@ -154,6 +147,7 @@ impl<'a> PaginatedMenu<'a> {
     }
 
     /// Calculate how many actions fit in the given width and return pagination info.
+    #[allow(clippy::cast_possible_truncation)]
     fn calculate_pagination(&mut self, available_width: u16) -> PaginationInfo {
         let total_items = self.content_len();
         if total_items == 0 {
@@ -235,6 +229,7 @@ impl<'a> PaginatedMenu<'a> {
 }
 
 impl Widget for &mut PaginatedMenu<'_> {
+    #[allow(clippy::cast_possible_truncation)]
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,

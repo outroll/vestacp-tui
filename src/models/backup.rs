@@ -62,6 +62,24 @@ pub(crate) struct BackupMetadata {
 }
 
 #[cfg(test)]
+impl BackupDestination {
+    fn is_local(&self) -> bool {
+        matches!(self, Self::LocalSnapshot)
+    }
+
+    fn is_s3(&self) -> bool {
+        matches!(self, Self::S3 { .. })
+    }
+
+    fn s3_destination_id(&self) -> Option<&str> {
+        match self {
+            Self::LocalSnapshot => None,
+            Self::S3 { destination_id } => Some(destination_id),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

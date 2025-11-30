@@ -1,5 +1,7 @@
 //! Modal for creating manual (one-time) backups or snapshots.
 
+#![allow(clippy::match_same_arms, clippy::inefficient_to_string)]
+
 use async_trait::async_trait;
 use chrono::Utc;
 use crossterm::event::{Event, KeyCode, KeyEvent};
@@ -175,7 +177,7 @@ impl BackupManualModal {
         // Remember the user's choice
         state.settings.last_backup_type = Some(self.backup_type);
         if self.backup_type == BackupType::Backup {
-            state.settings.last_s3_destination_id = self.selected_s3_destination.clone();
+            state.settings.last_s3_destination_id.clone_from(&self.selected_s3_destination);
         }
 
         // Spawn background task to perform backup

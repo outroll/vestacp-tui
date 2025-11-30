@@ -11,8 +11,6 @@ use ratatui::prelude::*;
 use tracing::{debug, error, info, warn};
 
 use crate::models::PersistencyError;
-use crate::scheduler::SchedulerClient;
-use crate::scheduler::ipc::DAEMON_ADDRESS;
 use crate::state::State;
 mod self_update;
 
@@ -101,6 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Check for --version flag first
     if args.contains(&"--version".to_string()) {
         println!("Version: {VERSION}");
+        #[allow(clippy::const_is_empty)]
         if !COMMIT_HASH.is_empty() {
             let dirty_marker = if BUILD_DIRTY == "true" { "-dirty" } else { "" };
             println!("Commit: {COMMIT_HASH}{dirty_marker}");
@@ -116,18 +115,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    // Check for flags
-    let daemon_mode = args.contains(&"--daemon".to_string());
-
-    if daemon_mode {
-        // Run as daemon
-        info!("Starting scheduler daemon");
-        SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
-        Ok(())
-    } else {
-        // Run TUI mode with potential auto-daemon start
-        run_tui().await
-    }
+    // Run TUI mode
+    run_tui().await
 }
 
 async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
@@ -142,9 +131,6 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
         Ok(result) => result,
     };
 
-    // Create client to communicate with daemon
-    let client = SchedulerClient::ensure_daemon_running_connect(&DAEMON_ADDRESS).await?;
-
     // Custom terminal setup with mouse support
     enable_raw_mode()?;
     let mut stdout = std::io::stdout();
@@ -152,8 +138,8 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = ratatui::Terminal::new(backend)?;
 
-    // Run TUI with integrated scheduler client
-    let mut state = State::new(properties, settings, client);
+    // Run TUI
+    let mut state = State::new(properties, settings);
     let result = state.run(&mut terminal).await;
 
     // Cleanup terminal before applying update (if any)

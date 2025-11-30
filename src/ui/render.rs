@@ -34,17 +34,6 @@ static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
 ];
 
-/// Menu actions for instances view (legacy format for compatibility)
-static INSTANCES_ACTIONS: &[(KeyEvent, &str)] = &[
-    (key(KeyCode::Tab), "Back"),
-    (key(KeyCode::Up), "Navigate"),
-    (key(KeyCode::Char('b')), "Snapshot"),
-    (shift_key(KeyCode::Char('s')), "Schedules"),
-    (shift_key(KeyCode::Char('r')), "Restore"),
-    (shift_key(KeyCode::Char('u')), "Auto-Update"),
-    (key(KeyCode::Char('q')), "Quit"),
-];
-
 /// Menu actions for modal view
 static MODAL_ACTIONS: &[(KeyEvent, &str)] = &[
     (key(KeyCode::Esc), "Close"),
@@ -62,19 +51,6 @@ static PROPERTIES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
-];
-
-/// Menu actions for properties view (legacy format for compatibility)
-static PROPERTIES_ACTIONS: &[(KeyEvent, &str)] = &[
-    (key(KeyCode::Up), "Navigate"),
-    (key(KeyCode::Char('h')), "Help"),
-    (key(KeyCode::Char('a')), "Add"),
-    (key(KeyCode::Char('d')), "Delete"),
-    (key(KeyCode::Char('e')), "Edit"),
-    (key(KeyCode::Enter), "Select"),
-    (key(KeyCode::Char('b')), "Snapshot"),
-    (shift_key(KeyCode::Char('u')), "Auto-Update"),
-    (key(KeyCode::Char('q')), "Quit"),
 ];
 
 impl State {
@@ -256,6 +232,7 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     render_instance_details(f, state, instance_details_inner, instance_details_area);
 }
 
+#[allow(clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_area: Rect) {
     // Store the area for mouse event detection
     state.instance_details_area = border_area;

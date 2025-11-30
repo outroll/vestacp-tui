@@ -9,7 +9,7 @@ use tracing::{error, info, warn};
 use crate::scheduler::daemon_server::SchedulerServer;
 use crate::scheduler::ipc::{
     ClientCommand, Command, DAEMON_ADDRESS, GetStatus, IpcError, ServerResponse, Shutdown,
-    StatusInfo, TriggerRecheck,
+    TriggerRecheck,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +39,7 @@ pub(crate) enum ClientError {
 pub(crate) trait ClientRequestExt: Command + Into<ClientCommand> {
     /// Send this command to the daemon and wait for a response
     #[tracing::instrument(skip(self, stream), err)]
+    #[allow(clippy::cast_possible_truncation)]
     async fn send_recv<T: AsyncReadExt + AsyncWriteExt + Unpin>(
         self,
         stream: &mut T,
@@ -108,31 +109,9 @@ impl ClientRequestExt for Shutdown {
 
 /// Client to communicate with the scheduler daemon
 #[derive(Debug)]
-pub(crate) struct SchedulerClient {
-    stream: TcpStream,
-}
+pub(crate) struct SchedulerClient;
 
 impl SchedulerClient {
-    /// Check if the daemon is running
-    pub(crate) async fn new(addr: SocketAddr) -> Result<Self, std::io::Error> {
-        Ok(Self {
-            stream: TcpStream::connect(addr).await?,
-        })
-    }
-
-    /// Get daemon status
-    pub(crate) async fn get_status(&mut self) -> Result<StatusInfo, IpcError> {
-        GetStatus.send_recv(&mut self.stream).await
-    }
-
-    pub(crate) async fn recheck(&mut self) -> Result<bool, IpcError> {
-        TriggerRecheck.send_recv(&mut self.stream).await
-    }
-
-    pub(crate) async fn shutdown(&mut self) -> Result<(), IpcError> {
-        Shutdown.send_recv(&mut self.stream).await
-    }
-
     /// Check if the daemon is running and reachable
     pub(crate) async fn connect_if_running(socket: &SocketAddr) -> Option<Self> {
         match TcpStream::connect(socket).await {
@@ -142,7 +121,7 @@ impl SchedulerClient {
                 .map(|status| {
                     if status.running {
                         info!("Scheduler daemon is already running. Connecting to an already running daemon.");
-                        Some(Self { stream })
+                        Some(Self)
                     } else {
                         None
                     }

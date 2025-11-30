@@ -53,24 +53,6 @@ impl BelljarConfigPrompt {
             && email.split('@').all(|part| !part.is_empty())
     }
 
-    /// Save the Belljar configuration with the entered email.
-    async fn save_config(&self) -> Result<(), crate::models::BelljarError> {
-        if !self.validate_email() {
-            return Err(crate::models::BelljarError::IO(std::io::Error::other(
-                "Invalid email address",
-            )));
-        }
-
-        // Create new config with the email
-        let config = BelljarConfig::new(self.email());
-
-        // Save to disk
-        config.save_to_file(BelljarConfig::CONFIG_PATH).await?;
-
-        tracing::info!("Created Belljar config with email: {}", self.email());
-        Ok(())
-    }
-
     fn layout(area: Rect) -> [Rect; 4] {
         Layout::vertical([
             Constraint::Length(6), // Info area

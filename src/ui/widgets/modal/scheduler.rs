@@ -1,5 +1,7 @@
 //! Redesigned scheduler modal with list/edit view architecture.
 
+#![allow(clippy::unused_async)]
+
 use std::str::FromStr as _;
 
 use async_trait::async_trait;
@@ -143,6 +145,7 @@ impl ScheduleForm {
     }
 }
 
+#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 impl SchedulerModal {
     /// Creates a new scheduler modal for the given instance.
     pub(crate) fn new(property: &Property, instance_name: String) -> Self {

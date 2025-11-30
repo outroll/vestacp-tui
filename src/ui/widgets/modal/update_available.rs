@@ -28,6 +28,7 @@ impl UpdateAvailable {
         ["Always", "Yes (once)", "No (once)", "Never"]
     }
 
+    #[allow(clippy::unnecessary_wraps)]
     fn handle_button_action(
         &mut self,
         state: &mut ModalStateAccess,
