@@ -188,6 +188,8 @@ impl State {
         if self.instances.property.as_ref() != self.properties.selected() {
             self.instances = InstanceTable::new(self.properties.selected().cloned());
         }
+        // Update the property status cache from Incus
+        self.properties.update().await;
         // Update the instance status cache from Incus
         self.instances.update().await;
     }
