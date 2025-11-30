@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust-validation:
+    name: Rust Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free Disk Space
+        run: |
+          echo "=== Disk space before cleanup ==="
+          df -h
+
+          # Remove Android libraries
+          sudo rm -rf /usr/local/lib/android
+
+          # Remove .NET
+          sudo rm -rf /usr/share/dotnet
+
+          # Remove Haskell
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/.ghcup
+
+          # Remove Swift
+          sudo rm -rf /usr/share/swift
+
+          # Remove Boost
+          sudo rm -rf /usr/local/share/boost
+
+          # Remove CodeQL
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+
+          # Remove Go caches
+          sudo rm -rf /opt/hostedtoolcache/go
+
+          # Clean apt cache
+          sudo apt-get clean
+
+          echo "=== Disk space after cleanup ==="
+          df -h
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check formatting
+        run: |
+          if ! cargo fmt --all -- --check; then
+            echo "❌ Formatting check failed"
+            echo "Run 'cargo fmt --all' locally to fix formatting issues."
+            exit 1
+          fi
+          echo "✅ Formatting check passed"
+
+      - name: Run clippy
+        run: |
+          if ! cargo clippy --all-targets -- -D warnings; then
+            echo "❌ Clippy check failed"
+            exit 1
+          fi
+          echo "✅ Clippy check passed"
+
+      - name: Install cargo-nextest
+        run: |
+          # Check if cargo-nextest is already cached
+          if ! command -v cargo-nextest &> /dev/null; then
+            curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin
+          fi
+          cargo nextest --version
+
+      - name: Run tests
+        run: |
+          if ! cargo nextest run --all-targets --no-fail-fast; then
+            echo "❌ Tests failed"
+            exit 1
+          fi
+          echo "✅ All tests passed"
+
+      - name: Run doctests
+        run: |
+          if ! cargo test --doc; then
+            echo "❌ Doctests failed"
+            exit 1
+          fi
+          echo "✅ All doctests passed"
+
+  nix-validation:
+    name: Nix Flake Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Check Nix flake
+        run: |
+          if ! nix flake check; then
+            echo "❌ Nix flake check failed"
+            exit 1
+          fi
+          echo "✅ Nix flake check passed"
+
+  check-success:
+    name: All checks passed
+    needs: [rust-validation, nix-validation]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Verify all checks passed
+        run: |
+          if [[ "${{ needs.rust-validation.result }}" != "success" ]] || [[ "${{ needs.nix-validation.result }}" != "success" ]]; then
+            echo "❌ CI checks failed"
+            exit 1
+          fi
+          echo "✅ All CI checks passed successfully!"

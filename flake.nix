@@ -97,6 +97,53 @@
           # Fully static binary for universal Linux distribution support
           packages.vestacp-lite-static = (rustPackageStatic "");
 
+          # Cross-compilation targets for releases
+          packages.vestacp-lite-x86_64-unknown-linux-musl = self'.packages.vestacp-lite-static;
+
+          packages.vestacp-lite-i686-unknown-linux-musl =
+            let
+              crossPkgs = import inputs.nixpkgs {
+                inherit system;
+                crossSystem = {
+                  config = "i686-unknown-linux-musl";
+                };
+                overlays = [ (import inputs.rust-overlay) ];
+              };
+            in
+            (crossPkgs.pkgsStatic.makeRustPlatform {
+              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+            }).buildRustPackage {
+              inherit (cargoToml.package) name version;
+              src = ./.;
+              cargoLock.lockFile = ./Cargo.lock;
+              buildFeatures = "";
+              nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
+              doCheck = false;
+            };
+
+          packages.vestacp-lite-aarch64-unknown-linux-musl =
+            let
+              crossPkgs = import inputs.nixpkgs {
+                inherit system;
+                crossSystem = {
+                  config = "aarch64-unknown-linux-musl";
+                };
+                overlays = [ (import inputs.rust-overlay) ];
+              };
+            in
+            (crossPkgs.pkgsStatic.makeRustPlatform {
+              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+            }).buildRustPackage {
+              inherit (cargoToml.package) name version;
+              src = ./.;
+              cargoLock.lockFile = ./Cargo.lock;
+              buildFeatures = "";
+              nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
+              doCheck = false;
+            };
+
           devShells.nightly = (
             mkDevShell (pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.default))
           );
