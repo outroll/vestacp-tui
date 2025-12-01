@@ -50,9 +50,9 @@ jobs:
           echo "=== Disk space after cleanup ==="
           df -h
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
 
       - uses: actions/cache@v4
         with:
@@ -68,7 +68,7 @@ jobs:
 
       - name: Check formatting
         run: |
-          if ! cargo fmt --all -- --check; then
+          if ! nix develop --command cargo fmt --all -- --check; then
             echo "❌ Formatting check failed"
             echo "Run 'cargo fmt --all' locally to fix formatting issues."
             exit 1
@@ -77,7 +77,7 @@ jobs:
 
       - name: Run clippy
         run: |
-          if ! cargo clippy --all-targets -- -D warnings; then
+          if ! nix develop --command cargo clippy --all-targets -- -D warnings; then
             echo "❌ Clippy check failed"
             exit 1
           fi
@@ -85,15 +85,15 @@ jobs:
 
       - name: Install cargo-nextest
         run: |
-          # Check if cargo-nextest is already cached
-          if ! command -v cargo-nextest &> /dev/null; then
-            curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin
+          # Check if cargo-nextest is already in the dev shell
+          if ! nix develop --command sh -c 'command -v cargo-nextest' &> /dev/null; then
+            nix develop --command sh -c 'curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin'
           fi
-          cargo nextest --version
+          nix develop --command cargo nextest --version
 
       - name: Run tests
         run: |
-          if ! cargo nextest run --all-targets --no-fail-fast; then
+          if ! nix develop --command cargo nextest run --all-targets --no-fail-fast; then
             echo "❌ Tests failed"
             exit 1
           fi
@@ -101,7 +101,7 @@ jobs:
 
       - name: Run doctests
         run: |
-          if ! cargo test --doc; then
+          if ! nix develop --command cargo test --doc; then
             echo "❌ Doctests failed"
             exit 1
           fi
