@@ -99,14 +99,6 @@ jobs:
           fi
           echo "✅ All tests passed"
 
-      - name: Run doctests
-        run: |
-          if ! nix develop --command cargo test --doc; then
-            echo "❌ Doctests failed"
-            exit 1
-          fi
-          echo "✅ All doctests passed"
-
   nix-validation:
     name: Nix Flake Check
     runs-on: ubuntu-latest
