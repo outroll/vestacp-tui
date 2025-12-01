@@ -124,17 +124,3 @@ jobs:
             exit 1
           fi
           echo "✅ Nix flake check passed"
-
-  check-success:
-    name: All checks passed
-    needs: [rust-validation, nix-validation]
-    runs-on: ubuntu-latest
-    if: always()
-    steps:
-      - name: Verify all checks passed
-        run: |
-          if [[ "${{ needs.rust-validation.result }}" != "success" ]] || [[ "${{ needs.nix-validation.result }}" != "success" ]]; then
-            echo "❌ CI checks failed"
-            exit 1
-          fi
-          echo "✅ All CI checks passed successfully!"
