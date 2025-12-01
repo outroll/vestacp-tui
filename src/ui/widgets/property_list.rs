@@ -142,13 +142,11 @@ impl PropertyList {
 
                 let mut running = 0;
                 let mut stopped = 0;
-                for result in results {
-                    if let Ok(status) = result {
-                        match status.status.as_str() {
-                            "Running" => running += 1,
-                            "Stopped" => stopped += 1,
-                            _ => {}
-                        }
+                for status in results.into_iter().flatten() {
+                    match status.status.as_str() {
+                        "Running" => running += 1,
+                        "Stopped" => stopped += 1,
+                        _ => {}
                     }
                 }
                 (property_name, (running, stopped))
