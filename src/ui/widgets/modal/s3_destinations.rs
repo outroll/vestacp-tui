@@ -130,7 +130,11 @@ impl DestinationForm {
     }
 }
 
-#[allow(dead_code, clippy::elidable_lifetime_names, clippy::needless_pass_by_value)]
+#[allow(
+    dead_code,
+    clippy::elidable_lifetime_names,
+    clippy::needless_pass_by_value
+)]
 impl S3DestinationsModal {
     /// Creates a new S3 destinations modal.
     pub(crate) fn new(settings: &crate::models::Settings) -> Self {

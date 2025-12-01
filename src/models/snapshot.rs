@@ -63,7 +63,9 @@ mod tests {
     enum RestoreStatus {
         #[default]
         Idle,
-        InProgress { snapshot_name: String },
+        InProgress {
+            snapshot_name: String,
+        },
         Completed {
             snapshot_name: String,
             completed_at: i64,

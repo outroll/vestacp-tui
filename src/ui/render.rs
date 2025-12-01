@@ -232,7 +232,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     render_instance_details(f, state, instance_details_inner, instance_details_area);
 }
 
-#[allow(clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation
+)]
 fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_area: Rect) {
     // Store the area for mouse event detection
     state.instance_details_area = border_area;

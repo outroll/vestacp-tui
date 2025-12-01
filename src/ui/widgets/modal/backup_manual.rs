@@ -177,7 +177,10 @@ impl BackupManualModal {
         // Remember the user's choice
         state.settings.last_backup_type = Some(self.backup_type);
         if self.backup_type == BackupType::Backup {
-            state.settings.last_s3_destination_id.clone_from(&self.selected_s3_destination);
+            state
+                .settings
+                .last_s3_destination_id
+                .clone_from(&self.selected_s3_destination);
         }
 
         // Spawn background task to perform backup

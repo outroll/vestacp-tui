@@ -9,9 +9,9 @@ use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
-    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty,
-    ErrorMessage, Help, Modal, ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal,
-    SmallScreen, SnapshotSelection,
+    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty, ErrorMessage, Help, Modal,
+    ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal, SmallScreen,
+    SnapshotSelection,
 };
 
 impl State {

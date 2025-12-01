@@ -63,10 +63,7 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn new(
-        properties: impl IntoIterator<Item = Property>,
-        settings: Settings,
-    ) -> Self {
+    pub(crate) fn new(properties: impl IntoIterator<Item = Property>, settings: Settings) -> Self {
         let properties = PropertyList::new(properties);
         let background_task_tracker = BackgroundTaskTracker::new();
         Self {
@@ -187,5 +184,4 @@ impl State {
         // Update the instance status cache from Incus
         self.instances.update().await;
     }
-
 }
