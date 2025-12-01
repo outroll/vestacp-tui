@@ -68,24 +68,46 @@ mod serde_template_by_name {
     {
         let template_name = String::deserialize(de)?;
 
-        // Try to get the template from the global TEMPLATES cache
-        if let Some(templates) = TEMPLATES.get() {
-            if let Some(template) = templates.get(&template_name) {
-                return Ok(template.clone());
+        // Determine the appropriate error message based on TEMPLATES cache state
+        let description = match TEMPLATES.get() {
+            None => {
+                // Template cache not initialized - likely offline or initialization failed
+                error!(
+                    %template_name,
+                    "Template not found: cache not initialized. \
+                     Template server may be unreachable."
+                );
+                format!("You're offline - '{template_name}' unavailable")
             }
-        }
+            Some(templates) if templates.is_empty() => {
+                // Template cache initialized but empty - offline or server error
+                error!(
+                    %template_name,
+                    "Template not found: cache is empty. \
+                     Template server may be unreachable or returned no templates."
+                );
+                format!("You're offline - '{template_name}' unavailable")
+            }
+            Some(templates) => {
+                // Template cache initialized and populated
+                if let Some(template) = templates.get(&template_name) {
+                    return Ok(template.clone());
+                }
+                // Template genuinely doesn't exist
+                error!(
+                    %template_name,
+                    "Template not found: '{}' does not exist in the template catalog.",
+                    template_name
+                );
+                format!("Template '{template_name}' not found")
+            }
+        };
 
-        // Template not found - create a placeholder template
-        // This allows the app to start even when the template server is unreachable
-        error!(
-            %template_name,
-            "Template not found in cache, creating placeholder. \
-             This may happen if the template server is unreachable."
-        );
-
+        // Create a placeholder template
+        // This allows the app to start even when templates are missing
         let placeholder = Template {
             name: template_name.clone(),
-            description: format!("You're offline '{template_name}'"),
+            description,
             instances: Vec::new(),
         };
 
@@ -550,8 +572,8 @@ mod tests {
 
     #[test]
     fn test_deserialize_with_missing_template() {
-        // Test that deserializing a property with a missing template creates a placeholder
-        // instead of failing
+        // Test that deserializing a property when TEMPLATES cache is not initialized
+        // (offline scenario) creates an appropriate placeholder instead of failing
         let json = r#"{
             "name": "test-property",
             "domain": "example.com",
@@ -562,7 +584,7 @@ mod tests {
             "deployment_key": null
         }"#;
 
-        // This should not panic even though "nonexistent-template" doesn't exist in TEMPLATES
+        // This should not panic even though TEMPLATES is not initialized
         let property: Result<Property, _> = serde_json::from_str(json);
         assert!(
             property.is_ok(),
@@ -573,10 +595,71 @@ mod tests {
         assert_eq!(property.name, "test-property");
         assert_eq!(property.domain, "example.com");
 
-        // The template should be a placeholder
+        // The template should be a placeholder indicating offline state
         let template = property.template.read().unwrap();
         assert_eq!(template.name, "nonexistent-template");
-        assert!(template.description.contains("Placeholder"));
+        assert_eq!(
+            template.description,
+            "You're offline - 'nonexistent-template' unavailable"
+        );
+        assert!(template.instances.is_empty());
+    }
+
+    #[test]
+    fn test_deserialize_with_nonexistent_template_when_online() {
+        // Test that deserializing a property with a template that doesn't exist
+        // in an initialized TEMPLATES cache shows the correct error message.
+        // Note: This test assumes TEMPLATES might be initialized by other tests
+        // (e.g., async template initialization tests). If TEMPLATES is not initialized,
+        // this test will see the "offline" message instead, which is also acceptable.
+        let json = r#"{
+            "name": "test-property-2",
+            "domain": "example.org",
+            "template": "this-template-definitely-does-not-exist-12345",
+            "instances": [],
+            "aliases": [],
+            "custom_params": "",
+            "deployment_key": null
+        }"#;
+
+        let property: Result<Property, _> = serde_json::from_str(json);
+        assert!(
+            property.is_ok(),
+            "Should deserialize successfully with placeholder template"
+        );
+
+        let property = property.unwrap();
+        assert_eq!(property.name, "test-property-2");
+        assert_eq!(property.domain, "example.org");
+
+        // The template should be a placeholder
+        let template = property.template.read().unwrap();
+        assert_eq!(
+            template.name,
+            "this-template-definitely-does-not-exist-12345"
+        );
+
+        // Check that we get one of the two expected messages based on TEMPLATES state
+        let description = &template.description;
+        let is_offline_message = description.contains("You're offline");
+        let is_not_found_message = description.contains("not found");
+
+        assert!(
+            is_offline_message || is_not_found_message,
+            "Expected either offline or not-found message, got: {description}"
+        );
+
+        // If TEMPLATES was initialized, we should see "not found" instead of "offline"
+        if let Some(templates) = crate::models::template::TEMPLATES.get() {
+            if !templates.is_empty() {
+                assert_eq!(
+                    template.description,
+                    "Template 'this-template-definitely-does-not-exist-12345' not found",
+                    "When TEMPLATES is initialized and populated, should show 'not found' message"
+                );
+            }
+        }
+
         assert!(template.instances.is_empty());
     }
 }
