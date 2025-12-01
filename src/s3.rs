@@ -6,11 +6,11 @@
 use std::path::Path;
 
 use aws_config::BehaviorVersion;
+use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::Client;
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use thiserror::Error;
 use tracing::{debug, error, info};
 
@@ -19,10 +19,6 @@ use crate::models::{S3Authentication, S3Destination};
 /// Errors that can occur during S3 operations.
 #[derive(Debug, Error)]
 pub(crate) enum S3Error {
-    /// Failed to configure AWS SDK
-    #[error("AWS SDK configuration error: {0}")]
-    Configuration(String),
-
     /// Failed to interact with S3
     #[error("S3 operation failed: {0}")]
     S3Operation(String),
@@ -41,17 +37,14 @@ pub(crate) enum S3Error {
 /// # Errors
 ///
 /// Returns an error if the client cannot be configured or credentials are invalid.
-pub(crate) async fn create_s3_client(
-    destination: &S3Destination,
-) -> Result<Client, S3Error> {
+pub(crate) async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3Error> {
     let region = Region::new(destination.region.clone());
 
     // Build config based on authentication method
     let config = match &destination.auth {
         S3Authentication::Environment => {
             // Use default credential chain (env vars, credentials file, IAM role)
-            let mut config_loader = aws_config::defaults(BehaviorVersion::latest())
-                .region(region);
+            let mut config_loader = aws_config::defaults(BehaviorVersion::latest()).region(region);
 
             if let Some(endpoint) = &destination.endpoint {
                 config_loader = config_loader.endpoint_url(endpoint);
@@ -65,9 +58,7 @@ pub(crate) async fn create_s3_client(
         } => {
             // Use explicit credentials
             let credentials = Credentials::new(
-                access_key,
-                secret_key,
-                None, // session token
+                access_key, secret_key, None, // session token
                 None, // expiry
                 "explicit",
             );
@@ -143,7 +134,11 @@ pub(crate) async fn compress_and_upload(
     let compressed_path = source_path.with_extension("tar.gz");
 
     // Compress the file
-    debug!("Compressing {} to {}", source_path.display(), compressed_path.display());
+    debug!(
+        "Compressing {} to {}",
+        source_path.display(),
+        compressed_path.display()
+    );
     let source_file = std::fs::File::open(source_path)?;
     let compressed_file = std::fs::File::create(&compressed_path)?;
 
@@ -151,7 +146,8 @@ pub(crate) async fn compress_and_upload(
     std::io::copy(&mut std::io::BufReader::new(source_file), &mut encoder)
         .map_err(|e| S3Error::Compression(format!("Failed to compress file: {e}")))?;
 
-    encoder.finish()
+    encoder
+        .finish()
         .map_err(|e| S3Error::Compression(format!("Failed to finalize compression: {e}")))?;
 
     debug!("Compression complete, uploading to S3");
@@ -159,11 +155,11 @@ pub(crate) async fn compress_and_upload(
     // Upload compressed file to S3
     let client = create_s3_client(destination).await?;
 
-    let body = ByteStream::from_path(&compressed_path)
-        .await
-        .map_err(|e| S3Error::Io(std::io::Error::other(
-            format!("Failed to read compressed file: {e}"),
-        )))?;
+    let body = ByteStream::from_path(&compressed_path).await.map_err(|e| {
+        S3Error::Io(std::io::Error::other(format!(
+            "Failed to read compressed file: {e}"
+        )))
+    })?;
 
     let full_key = if let Some(prefix) = &destination.path_prefix {
         format!("{prefix}{object_key}")
@@ -181,7 +177,10 @@ pub(crate) async fn compress_and_upload(
         .await
         .map_err(|e| S3Error::S3Operation(format!("Failed to upload to S3: {e}")))?;
 
-    info!("Successfully uploaded to s3://{}/{}", destination.bucket, full_key);
+    info!(
+        "Successfully uploaded to s3://{}/{}",
+        destination.bucket, full_key
+    );
 
     // Clean up temporary compressed file
     if let Err(e) = tokio::fs::remove_file(&compressed_path).await {
@@ -189,48 +188,6 @@ pub(crate) async fn compress_and_upload(
     }
 
     Ok(())
-}
-
-/// Lists backups in an S3 bucket (optionally filtered by prefix).
-///
-/// # Errors
-///
-/// Returns an error if the S3 operation fails.
-pub(crate) async fn list_backups(
-    destination: &S3Destination,
-    prefix: Option<&str>,
-) -> Result<Vec<String>, S3Error> {
-    let client = create_s3_client(destination).await?;
-
-    let full_prefix = match (&destination.path_prefix, prefix) {
-        (Some(dest_prefix), Some(prefix)) => format!("{dest_prefix}{prefix}"),
-        (Some(dest_prefix), None) => dest_prefix.clone(),
-        (None, Some(prefix)) => prefix.to_string(),
-        (None, None) => String::new(),
-    };
-
-    let list_prefix = if full_prefix.is_empty() {
-        None
-    } else {
-        Some(full_prefix.as_str())
-    };
-
-    let response = client
-        .list_objects_v2()
-        .bucket(&destination.bucket)
-        .set_prefix(list_prefix.map(String::from))
-        .send()
-        .await
-        .map_err(|e| S3Error::S3Operation(format!("Failed to list objects: {e}")))?;
-
-    let keys = response
-        .contents()
-        .iter()
-        .filter_map(|obj| obj.key())
-        .map(String::from)
-        .collect();
-
-    Ok(keys)
 }
 
 #[cfg(test)]
@@ -268,7 +225,7 @@ mod tests {
                 assert_eq!(access_key, "access123");
                 assert_eq!(secret_key, "secret456");
             }
-            _ => panic!("Expected AccessKey authentication"),
+            S3Authentication::Environment => panic!("Expected AccessKey authentication"),
         }
     }
 

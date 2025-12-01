@@ -20,10 +20,7 @@ const fn shift_key(code: KeyCode) -> KeyEvent {
 static NAVIGATE_KEYS: &[KeyEvent] = &[key(KeyCode::Up), key(KeyCode::Down)];
 
 /// Keys for scrolling details panel (left/right arrows)
-static SCROLL_KEYS: &[KeyEvent] = &[
-    key(KeyCode::Left),
-    key(KeyCode::Right),
-];
+static SCROLL_KEYS: &[KeyEvent] = &[key(KeyCode::Left), key(KeyCode::Right)];
 
 /// Menu actions for instances view
 static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
@@ -35,17 +32,6 @@ static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(shift_key(KeyCode::Char('r')), "Restore"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
-];
-
-/// Menu actions for instances view (legacy format for compatibility)
-static INSTANCES_ACTIONS: &[(KeyEvent, &str)] = &[
-    (key(KeyCode::Tab), "Back"),
-    (key(KeyCode::Up), "Navigate"),
-    (key(KeyCode::Char('b')), "Snapshot"),
-    (shift_key(KeyCode::Char('s')), "Schedules"),
-    (shift_key(KeyCode::Char('r')), "Restore"),
-    (shift_key(KeyCode::Char('u')), "Auto-Update"),
-    (key(KeyCode::Char('q')), "Quit"),
 ];
 
 /// Menu actions for modal view
@@ -65,19 +51,6 @@ static PROPERTIES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
-];
-
-/// Menu actions for properties view (legacy format for compatibility)
-static PROPERTIES_ACTIONS: &[(KeyEvent, &str)] = &[
-    (key(KeyCode::Up), "Navigate"),
-    (key(KeyCode::Char('h')), "Help"),
-    (key(KeyCode::Char('a')), "Add"),
-    (key(KeyCode::Char('d')), "Delete"),
-    (key(KeyCode::Char('e')), "Edit"),
-    (key(KeyCode::Enter), "Select"),
-    (key(KeyCode::Char('b')), "Snapshot"),
-    (shift_key(KeyCode::Char('u')), "Auto-Update"),
-    (key(KeyCode::Char('q')), "Quit"),
 ];
 
 impl State {
@@ -115,9 +88,9 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
     // For Instances view, use the new MenuItem-based menu with multiple keys
     let menu = match &state.focus {
         Focus::Instances => {
-            state
-                .menu
-                .get_or_insert_with(|| PaginatedMenu::from_items(INSTANCES_ACTIONS_MENU, "Actions"));
+            state.menu.get_or_insert_with(|| {
+                PaginatedMenu::from_items(INSTANCES_ACTIONS_MENU, "Actions")
+            });
             let menu = state.menu.as_mut().unwrap();
             menu.content_items = Some(INSTANCES_ACTIONS_MENU);
             menu.content = &[];
@@ -135,9 +108,9 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
             menu
         }
         Focus::Properties => {
-            state
-                .menu
-                .get_or_insert_with(|| PaginatedMenu::from_items(PROPERTIES_ACTIONS_MENU, "Actions"));
+            state.menu.get_or_insert_with(|| {
+                PaginatedMenu::from_items(PROPERTIES_ACTIONS_MENU, "Actions")
+            });
             let menu = state.menu.as_mut().unwrap();
             menu.content_items = Some(PROPERTIES_ACTIONS_MENU);
             menu.content = &[];
@@ -177,13 +150,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     let properties_block = Block::bordered()
         .border_set(border::ROUNDED)
         .title("Properties")
-        .border_style(
-            if matches!(state.focus, Focus::Properties) {
-                Style::default().yellow()
-            } else {
-                Style::default()
-            },
-        );
+        .border_style(if matches!(state.focus, Focus::Properties) {
+            Style::default().yellow()
+        } else {
+            Style::default()
+        });
     let properties_inner_area = properties_block.inner(properties_area);
     f.render_widget(&properties_block, properties_area);
 
@@ -220,13 +191,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
         .borders(Borders::ALL)
         .border_set(border::ROUNDED)
         .title("Instances")
-        .border_style(
-            if matches!(state.focus, Focus::Instances) {
-                Style::default().yellow()
-            } else {
-                Style::default()
-            },
-        );
+        .border_style(if matches!(state.focus, Focus::Instances) {
+            Style::default().yellow()
+        } else {
+            Style::default()
+        });
     f.render_widget(&instances_block, instances_list_area);
 
     // Add scroll indicators
@@ -263,6 +232,11 @@ fn render_content(f: &mut Frame, state: &mut State, area: Rect) {
     render_instance_details(f, state, instance_details_inner, instance_details_area);
 }
 
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation
+)]
 fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_area: Rect) {
     // Store the area for mouse event detection
     state.instance_details_area = border_area;
@@ -320,8 +294,7 @@ fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_
                                 .addresses
                                 .iter()
                                 .find(|a| a.family == "inet")
-                                .map(|a| a.address.as_str())
-                                .unwrap_or("N/A");
+                                .map_or("N/A", |a| a.address.as_str());
                             let state = &iface.state;
                             let rx_mb = iface.counters.bytes_received / 1024 / 1024;
                             let tx_mb = iface.counters.bytes_sent / 1024 / 1024;
@@ -398,10 +371,7 @@ fn render_instance_details(f: &mut Frame, state: &mut State, area: Rect, border_
     // Add scroll indicators
     let buf = f.buffer_mut();
     if state.instance_details_scroll > 0
-        && let Some(cell) = buf.cell_mut((
-            border_area.right().saturating_sub(1),
-            border_area.top(),
-        ))
+        && let Some(cell) = buf.cell_mut((border_area.right().saturating_sub(1), border_area.top()))
     {
         cell.set_symbol("↑");
     }

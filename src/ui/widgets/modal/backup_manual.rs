@@ -1,5 +1,7 @@
 //! Modal for creating manual (one-time) backups or snapshots.
 
+#![allow(clippy::match_same_arms, clippy::inefficient_to_string)]
+
 use async_trait::async_trait;
 use chrono::Utc;
 use crossterm::event::{Event, KeyCode, KeyEvent};
@@ -43,10 +45,7 @@ enum BackupFormField {
 
 impl BackupManualModal {
     /// Creates a new manual backup modal for the given instance.
-    pub(crate) fn new(
-        instance_name: String,
-        settings: &crate::models::Settings,
-    ) -> Self {
+    pub(crate) fn new(instance_name: String, settings: &crate::models::Settings) -> Self {
         // Pre-select last used backup type and S3 destination
         let backup_type = settings.last_backup_type.unwrap_or(BackupType::Snapshot);
         let selected_s3_destination = if backup_type == BackupType::Backup {
@@ -134,37 +133,6 @@ impl BackupManualModal {
                     BackupType::Backup => BackupType::Snapshot,
                 };
             }
-            Event::Key(KeyEvent {
-                code: KeyCode::Up, ..
-            }) if self.focused_field == BackupFormField::S3Destination => {
-                if !settings.s3_destinations.is_empty() {
-                    let current = self.s3_list_state.selected().unwrap_or(0);
-                    let new_idx = if current == 0 {
-                        settings.s3_destinations.len() - 1
-                    } else {
-                        current - 1
-                    };
-                    self.s3_list_state.select(Some(new_idx));
-                    self.selected_s3_destination =
-                        Some(settings.s3_destinations[new_idx].id.clone());
-                }
-            }
-            Event::Key(KeyEvent {
-                code: KeyCode::Down,
-                ..
-            }) if self.focused_field == BackupFormField::S3Destination => {
-                if !settings.s3_destinations.is_empty() {
-                    let current = self.s3_list_state.selected().unwrap_or(0);
-                    let new_idx = if current >= settings.s3_destinations.len() - 1 {
-                        0
-                    } else {
-                        current + 1
-                    };
-                    self.s3_list_state.select(Some(new_idx));
-                    self.selected_s3_destination =
-                        Some(settings.s3_destinations[new_idx].id.clone());
-                }
-            }
             _ => {
                 if self.focused_field == BackupFormField::BackupName {
                     self.backup_name.handle_event(event);
@@ -173,6 +141,7 @@ impl BackupManualModal {
         }
     }
 
+    #[allow(clippy::unused_async)]
     async fn create_backup(
         &mut self,
         state: &mut ModalStateAccess<'_>,
@@ -184,7 +153,8 @@ impl BackupManualModal {
         // Validate
         if self.backup_type == BackupType::Backup {
             if state.settings.s3_destinations.is_empty() {
-                self.error_message = Some("No S3 destinations configured. Create one first.".to_string());
+                self.error_message =
+                    Some("No S3 destinations configured. Create one first.".to_string());
                 return Ok(ModalAction::None);
             }
 
@@ -207,7 +177,10 @@ impl BackupManualModal {
         // Remember the user's choice
         state.settings.last_backup_type = Some(self.backup_type);
         if self.backup_type == BackupType::Backup {
-            state.settings.last_s3_destination_id = self.selected_s3_destination.clone();
+            state
+                .settings
+                .last_s3_destination_id
+                .clone_from(&self.selected_s3_destination);
         }
 
         // Spawn background task to perform backup
@@ -276,7 +249,10 @@ impl BackupManualModal {
             })?;
 
         // Create backup via Incus API
-        debug!("Creating backup {} for instance {}", backup_name, instance_name);
+        debug!(
+            "Creating backup {} for instance {}",
+            backup_name, instance_name
+        );
         BackupMetadata::create_backup(instance_name, backup_name)
             .await
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;

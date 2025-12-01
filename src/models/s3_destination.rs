@@ -22,7 +22,6 @@ pub enum S3Authentication {
     },
 }
 
-
 /// Configuration for an S3-compatible backup destination.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct S3Destination {
@@ -178,7 +177,7 @@ mod tests {
                 assert_eq!(access_key, "AKIAIOSFODNN7EXAMPLE");
                 assert_eq!(secret_key, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
             }
-            _ => panic!("Expected AccessKey auth"),
+            S3Authentication::Environment => panic!("Expected AccessKey auth"),
         }
     }
 
@@ -236,19 +235,39 @@ mod tests {
     fn test_s3_destination_validate_empty_fields() {
         let tests = vec![
             (
-                S3Destination::new(String::new(), "name".to_string(), "bucket".to_string(), "region".to_string()),
+                S3Destination::new(
+                    String::new(),
+                    "name".to_string(),
+                    "bucket".to_string(),
+                    "region".to_string(),
+                ),
                 "ID cannot be empty",
             ),
             (
-                S3Destination::new("id".to_string(), String::new(), "bucket".to_string(), "region".to_string()),
+                S3Destination::new(
+                    "id".to_string(),
+                    String::new(),
+                    "bucket".to_string(),
+                    "region".to_string(),
+                ),
                 "Name cannot be empty",
             ),
             (
-                S3Destination::new("id".to_string(), "name".to_string(), String::new(), "region".to_string()),
+                S3Destination::new(
+                    "id".to_string(),
+                    "name".to_string(),
+                    String::new(),
+                    "region".to_string(),
+                ),
                 "Bucket cannot be empty",
             ),
             (
-                S3Destination::new("id".to_string(), "name".to_string(), "bucket".to_string(), String::new()),
+                S3Destination::new(
+                    "id".to_string(),
+                    "name".to_string(),
+                    "bucket".to_string(),
+                    String::new(),
+                ),
                 "Region cannot be empty",
             ),
         ];
@@ -271,20 +290,14 @@ mod tests {
             "secret".to_string(),
         );
 
-        assert_eq!(
-            dest.validate().unwrap_err(),
-            "Access key cannot be empty"
-        );
+        assert_eq!(dest.validate().unwrap_err(), "Access key cannot be empty");
 
         dest.auth = S3Authentication::AccessKey {
             access_key: "key".to_string(),
             secret_key: String::new(),
         };
 
-        assert_eq!(
-            dest.validate().unwrap_err(),
-            "Secret key cannot be empty"
-        );
+        assert_eq!(dest.validate().unwrap_err(), "Secret key cannot be empty");
     }
 
     #[test]
@@ -298,8 +311,7 @@ mod tests {
             secret_key: "secret456".to_string(),
         };
         let json = serde_json::to_string(&keys).expect("Failed to serialize");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&json).expect("Failed to parse");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("Failed to parse");
         assert_eq!(parsed["type"], "access_key");
         assert_eq!(parsed["access_key"], "key123");
         assert_eq!(parsed["secret_key"], "secret456");
@@ -317,8 +329,7 @@ mod tests {
         .with_path_prefix("backups/".to_string());
 
         let json = serde_json::to_string(&dest).expect("Failed to serialize");
-        let parsed: S3Destination =
-            serde_json::from_str(&json).expect("Failed to deserialize");
+        let parsed: S3Destination = serde_json::from_str(&json).expect("Failed to deserialize");
 
         assert_eq!(parsed.id, dest.id);
         assert_eq!(parsed.name, dest.name);

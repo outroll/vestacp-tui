@@ -6,7 +6,9 @@ use tokio::process::Command;
 use tracing::{debug, error, trace};
 
 use crate::models::snapshot::{CreateSnapshotRequest, CreateSnapshotResponse, InstanceSnapshot};
-use crate::models::{BackupMetadata, InstanceTemplateError, PersistencyError, Property, status::InstanceStatus};
+use crate::models::{
+    BackupMetadata, InstanceTemplateError, PersistencyError, Property, status::InstanceStatus,
+};
 use crate::scheduler::InstanceSchedule;
 use crate::util::command_to_vec;
 
@@ -318,23 +320,6 @@ impl InstanceSnapshot {
         Ok(response)
     }
 
-    /// Finds a snapshot by name for a specific instance.
-    ///
-    /// # Errors
-    ///
-    /// Returns an `InstanceOperationError` if:
-    /// - The instance doesn't exist
-    /// - Incus command execution fails
-    /// - The JSON response cannot be parsed
-    #[tracing::instrument(err)]
-    pub(crate) async fn find_snapshot_by_name(
-        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
-        snapshot_name: &str,
-    ) -> Result<Option<InstanceSnapshot>, InstanceOperationError> {
-        let snapshots = Self::list_snapshots(instance_name).await?;
-        Ok(snapshots.into_iter().find(|s| s.name == snapshot_name))
-    }
-
     /// Creates a new snapshot for the specified instance asynchronously.
     ///
     /// This method starts the snapshot operation and returns immediately.
@@ -539,44 +524,6 @@ impl BackupMetadata {
         Ok(())
     }
 
-    /// Lists all backups for a specific instance.
-    ///
-    /// # Errors
-    ///
-    /// Returns an `InstanceOperationError` if:
-    /// - The instance doesn't exist
-    /// - Incus command execution fails
-    /// - The JSON response cannot be parsed
-    #[tracing::instrument(err)]
-    pub(crate) async fn list_backups(
-        instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
-    ) -> Result<Vec<BackupMetadata>, InstanceOperationError> {
-        let mut command = command();
-        command.arg("query").arg(format!(
-            "/1.0/instances/{instance_name}/backups?recursion=1"
-        ));
-
-        let output = command
-            .output()
-            .await
-            .map_err(|e| InstanceOperationError::Incus(IncusError::CommandIO(e)))?;
-        trace!(?output);
-
-        if !output.status.success() {
-            return Err(InstanceOperationError::Incus(
-                IncusError::UnsuccessfulCommand {
-                    command: command_to_vec(&command),
-                    output,
-                },
-            ));
-        }
-
-        let response: Vec<BackupMetadata> = serde_json::from_slice(&output.stdout)
-            .map_err(|e| InstanceOperationError::Incus(IncusError::SerdeIncusOutput(e)))?;
-
-        Ok(response)
-    }
-
     /// Deletes a backup from Incus.
     ///
     /// # Errors
@@ -618,6 +565,7 @@ impl BackupMetadata {
     }
 }
 
+#[allow(dead_code)]
 impl InstanceSchedule {
     /// Runs the scheduled backup/snapshot based on the destination configuration.
     ///

@@ -1,14 +1,5 @@
 //! Utility functions and types for the application.
 
-/// Utility function to get current timestamp in seconds since UNIX epoch
-pub(crate) fn current_timestamp() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// Converts a Command to a vector of strings for logging/debugging.
 ///
 /// This helper function extracts the program name and arguments from a Command

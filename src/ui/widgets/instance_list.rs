@@ -30,6 +30,12 @@ type InstanceStatusCache = (
     Result<Vec<InstanceSnapshot>, String>,
 );
 
+#[allow(
+    dead_code,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 impl InstanceTable {
     pub fn new(property: Option<Property>) -> Self {
         let clickable_items = property
@@ -389,13 +395,11 @@ impl Widget for &mut InstanceTable {
                                 (info.memory.usage as f64 / info.memory.total as f64) * 100.0;
                             let mem_mb = info.memory.usage / 1024 / 1024;
                             let disk_root = info.disk.get("root");
-                            let (disk_percent, disk_gb) = disk_root
-                                .map(|d| {
-                                    let pct = (d.usage as f64 / d.total as f64) * 100.0;
-                                    let gb = d.usage / 1024 / 1024 / 1024;
-                                    (pct, gb)
-                                })
-                                .unwrap_or((0.0, 0));
+                            let (disk_percent, disk_gb) = disk_root.map_or((0.0, 0), |d| {
+                                let pct = (d.usage as f64 / d.total as f64) * 100.0;
+                                let gb = d.usage / 1024 / 1024 / 1024;
+                                (pct, gb)
+                            });
 
                             let (rx_bytes, tx_bytes) = self.get_network_traffic(instance_name);
                             let rx_fmt = InstanceTable::format_bytes(rx_bytes);
@@ -405,8 +409,7 @@ impl Widget for &mut InstanceTable {
                                 .instance_status
                                 .get(instance_name)
                                 .and_then(|(_, snaps)| snaps.as_ref().ok())
-                                .map(|s| s.len().to_string())
-                                .unwrap_or_else(|| "?".to_string());
+                                .map_or_else(|| "?".to_string(), |s| s.len().to_string());
 
                             Row::new(vec![
                                 instance_name.clone(),

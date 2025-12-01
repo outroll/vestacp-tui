@@ -1,5 +1,7 @@
 //! Redesigned scheduler modal with list/edit view architecture.
 
+#![allow(clippy::unused_async)]
+
 use std::str::FromStr as _;
 
 use async_trait::async_trait;
@@ -13,8 +15,8 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use crate::models::{BackupDestination, Property};
-use crate::scheduler::schedule::Schedule;
 use crate::scheduler::InstanceSchedule;
+use crate::scheduler::schedule::Schedule;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
 /// Redesigned scheduler modal with cleaner list/edit views.
@@ -109,9 +111,9 @@ impl ScheduleForm {
                 .s3_destinations
                 .iter()
                 .position(|d| &d.id == destination_id)
-            {
-                self.s3_destination_list.select(Some(idx));
-            }
+        {
+            self.s3_destination_list.select(Some(idx));
+        }
 
         // Try to match the schedule to a predefined period
         let periods = Self::get_predefined_periods();
@@ -124,8 +126,8 @@ impl ScheduleForm {
             // Custom period
             self.period_selection.select(Some(3));
             self.custom_cron = Input::default().with_value(schedule.schedule.cron.to_string());
-            self.custom_expire_days = Input::default()
-                .with_value(schedule.schedule.expire_days.to_string());
+            self.custom_expire_days =
+                Input::default().with_value(schedule.schedule.expire_days.to_string());
         }
     }
 
@@ -143,6 +145,7 @@ impl ScheduleForm {
     }
 }
 
+#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 impl SchedulerModal {
     /// Creates a new scheduler modal for the given instance.
     pub(crate) fn new(property: &Property, instance_name: String) -> Self {
@@ -377,13 +380,19 @@ impl SchedulerModal {
                     }
                 };
 
-                let expire_days: u64 = self.form.custom_expire_days.value().trim().parse().map_err(|_| {
-                    self.error_message = Some("Invalid expire days value".to_string());
-                    Box::new(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "Invalid expire days",
-                    )) as Box<dyn std::error::Error + Send>
-                })?;
+                let expire_days: u64 = self
+                    .form
+                    .custom_expire_days
+                    .value()
+                    .trim()
+                    .parse()
+                    .map_err(|_| {
+                        self.error_message = Some("Invalid expire days value".to_string());
+                        Box::new(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "Invalid expire days",
+                        )) as Box<dyn std::error::Error + Send>
+                    })?;
 
                 Schedule::custom(cron, expire_days)
             }
@@ -428,9 +437,9 @@ impl SchedulerModal {
                         .instances
                         .iter_mut()
                         .find(|i| i.name == self.instance_name)
-                    {
-                        instance.schedules.insert(schedule);
-                    }
+                {
+                    instance.schedules.insert(schedule);
+                }
             }
             SchedulerView::Edit { schedule_id } => {
                 if let Some(property) = state.properties.selected_mut()
@@ -438,16 +447,21 @@ impl SchedulerModal {
                         .instances
                         .iter_mut()
                         .find(|i| i.name == self.instance_name)
+                {
+                    // Find and update the schedule
+                    if let Some(schedule) = instance
+                        .schedules
+                        .iter()
+                        .find(|s| &s.id == schedule_id)
+                        .cloned()
                     {
-                        // Find and update the schedule
-                        if let Some(schedule) = instance.schedules.iter().find(|s| &s.id == schedule_id).cloned() {
-                            let mut updated = schedule;
-                            updated.name = name.to_string();
-                            updated.schedule = period;
-                            updated.destination = destination;
-                            instance.schedules.replace(updated);
-                        }
+                        let mut updated = schedule;
+                        updated.name = name.to_string();
+                        updated.schedule = period;
+                        updated.destination = destination;
+                        instance.schedules.replace(updated);
                     }
+                }
             }
             SchedulerView::List => {
                 return Err(Box::new(std::io::Error::new(
@@ -478,60 +492,62 @@ impl SchedulerModal {
 
     fn toggle_schedule(&mut self, state: &mut ModalStateAccess<'_>) {
         if let Some(selected_idx) = self.list_state.selected()
-            && let Some(schedule) = self.schedules.get_mut(selected_idx) {
-                schedule.enabled = !schedule.enabled;
+            && let Some(schedule) = self.schedules.get_mut(selected_idx)
+        {
+            schedule.enabled = !schedule.enabled;
 
-                if let Some(property) = state.properties.selected_mut()
-                    && let Some(instance) = property
-                        .instances
-                        .iter_mut()
-                        .find(|i| i.name == self.instance_name)
-                    {
-                        instance.schedules.replace(schedule.clone());
+            if let Some(property) = state.properties.selected_mut()
+                && let Some(instance) = property
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.name == self.instance_name)
+            {
+                instance.schedules.replace(schedule.clone());
 
-                        // Spawn async save
-                        let properties: Vec<_> = state.properties.properties().cloned().collect();
-                        let settings = state.settings.clone();
-                        state.background_task_tracker.spawn(async move {
-                            if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
-                                error!("Failed to save properties: {}", e);
-                            }
-                        });
+                // Spawn async save
+                let properties: Vec<_> = state.properties.properties().cloned().collect();
+                let settings = state.settings.clone();
+                state.background_task_tracker.spawn(async move {
+                    if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
+                        error!("Failed to save properties: {}", e);
                     }
+                });
             }
+        }
     }
 
     fn delete_schedule(&mut self, state: &mut ModalStateAccess<'_>) {
         if let Some(selected_idx) = self.list_state.selected()
-            && let Some(schedule) = self.schedules.get(selected_idx) {
-                if let Some(property) = state.properties.selected_mut()
-                    && let Some(instance) = property
-                        .instances
-                        .iter_mut()
-                        .find(|i| i.name == self.instance_name)
-                    {
-                        instance.schedules.remove(schedule);
+            && let Some(schedule) = self.schedules.get(selected_idx)
+        {
+            if let Some(property) = state.properties.selected_mut()
+                && let Some(instance) = property
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.name == self.instance_name)
+            {
+                instance.schedules.remove(schedule);
 
-                        // Spawn async save
-                        let properties: Vec<_> = state.properties.properties().cloned().collect();
-                        let settings = state.settings.clone();
-                        state.background_task_tracker.spawn(async move {
-                            if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
-                                error!("Failed to save properties: {}", e);
-                            }
-                        });
+                // Spawn async save
+                let properties: Vec<_> = state.properties.properties().cloned().collect();
+                let settings = state.settings.clone();
+                state.background_task_tracker.spawn(async move {
+                    if let Err(e) = Property::save_properties(properties.iter(), &settings).await {
+                        error!("Failed to save properties: {}", e);
                     }
-
-                // Refresh schedules list
-                self.refresh_schedules(state);
-
-                // Adjust selection
-                if self.schedules.is_empty() {
-                    self.list_state.select(None);
-                } else if selected_idx >= self.schedules.len() {
-                    self.list_state.select(Some(self.schedules.len() - 1));
-                }
+                });
             }
+
+            // Refresh schedules list
+            self.refresh_schedules(state);
+
+            // Adjust selection
+            if self.schedules.is_empty() {
+                self.list_state.select(None);
+            } else if selected_idx >= self.schedules.len() {
+                self.list_state.select(Some(self.schedules.len() - 1));
+            }
+        }
     }
 
     fn refresh_schedules(&mut self, state: &ModalStateAccess<'_>) {
@@ -567,8 +583,10 @@ impl SchedulerModal {
                     BackupDestination::LocalSnapshot => "Local",
                     BackupDestination::S3 { destination_id } => destination_id.as_str(),
                 };
-                let next_run = schedule
-                    .next_upcoming_time(&Utc::now()).map_or_else(|| "Invalid cron".to_string(), |t| t.format("%Y-%m-%d %H:%M").to_string());
+                let next_run = schedule.next_upcoming_time(&Utc::now()).map_or_else(
+                    || "Invalid cron".to_string(),
+                    |t| t.format("%Y-%m-%d %H:%M").to_string(),
+                );
 
                 ListItem::new(format!(
                     "{} {} - {} ({}) - Next: {}",
@@ -624,7 +642,13 @@ impl SchedulerModal {
         let mut chunk_idx = 0;
 
         // Name
-        self.render_input(chunks[chunk_idx], buf, "Schedule Name", &self.form.name, FormField::Name);
+        self.render_input(
+            chunks[chunk_idx],
+            buf,
+            "Schedule Name",
+            &self.form.name,
+            FormField::Name,
+        );
         chunk_idx += 1;
 
         // Backup type
@@ -672,7 +696,12 @@ impl SchedulerModal {
                 .highlight_style(Style::default().black().on_yellow().bold())
                 .highlight_symbol("> ");
 
-            StatefulWidget::render(list, chunks[chunk_idx], buf, &mut self.form.s3_destination_list);
+            StatefulWidget::render(
+                list,
+                chunks[chunk_idx],
+                buf,
+                &mut self.form.s3_destination_list,
+            );
             chunk_idx += 1;
         }
 
@@ -697,7 +726,12 @@ impl SchedulerModal {
             .highlight_style(Style::default().black().on_yellow().bold())
             .highlight_symbol("> ");
 
-        StatefulWidget::render(period_list, chunks[chunk_idx], buf, &mut self.form.period_selection);
+        StatefulWidget::render(
+            period_list,
+            chunks[chunk_idx],
+            buf,
+            &mut self.form.period_selection,
+        );
         chunk_idx += 1;
 
         // Custom cron (conditional)
@@ -793,15 +827,18 @@ impl Modal for SchedulerModal {
                 SchedulerView::List => {
                     // Edit selected schedule
                     if let Some(selected_idx) = self.list_state.selected()
-                        && let Some(schedule) = self.schedules.get(selected_idx) {
-                            self.form.load_from(schedule, state.settings);
-                            self.view = SchedulerView::Edit {
-                                schedule_id: schedule.id.clone(),
-                            };
-                        }
+                        && let Some(schedule) = self.schedules.get(selected_idx)
+                    {
+                        self.form.load_from(schedule, state.settings);
+                        self.view = SchedulerView::Edit {
+                            schedule_id: schedule.id.clone(),
+                        };
+                    }
                     Ok(ModalAction::None)
                 }
-                SchedulerView::Create | SchedulerView::Edit { .. } => self.save_schedule(state).await,
+                SchedulerView::Create | SchedulerView::Edit { .. } => {
+                    self.save_schedule(state).await
+                }
             },
             Event::Key(KeyEvent {
                 code: KeyCode::Char(' '),

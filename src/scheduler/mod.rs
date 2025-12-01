@@ -1,10 +1,13 @@
+#[allow(dead_code)]
 pub(crate) mod client;
+#[allow(dead_code)]
 pub(crate) mod daemon_server;
+#[allow(dead_code)]
 pub(crate) mod ipc;
 pub(crate) mod schedule;
+#[allow(dead_code, clippy::module_inception)]
 pub(crate) mod scheduler;
 
-pub(crate) use client::SchedulerClient;
 pub(crate) use schedule::InstanceSchedule;
 
 use crate::models::PersistencyError;
@@ -13,14 +16,8 @@ use crate::models::PersistencyError;
 pub(crate) enum SchedulerError {
     #[error(transparent)]
     Config(#[from] PersistencyError),
-    #[error("Daemon is not running")]
-    DaemonNotRunning,
     #[error("Daemon error: {0}")]
     DaemonError(String),
-    #[error("Execution error: {0}")]
-    ExecutionError(String),
-    #[error("Unexpected response from daemon")]
-    UnexpectedResponse,
     #[error(transparent)]
     IoError(#[from] std::io::Error),
     #[error(transparent)]

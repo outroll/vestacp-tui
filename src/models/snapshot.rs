@@ -45,72 +45,59 @@ impl CreateSnapshotRequest {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// Response from snapshot creation operation
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub(crate) struct CreateSnapshotResponse {
     pub id: String,
     pub status: String,
-    pub status_code: u8,
-}
-
-/// Status of a restore operation for a single instance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[derive(Default)]
-pub(crate) enum RestoreStatus {
-    /// No restore operation is currently running
-    #[default]
-    Idle,
-    /// Restore operation is in progress
-    InProgress {
-        /// Name of the snapshot being restored
-        snapshot_name: String,
-    },
-    /// Restore operation completed successfully (will linger for a few frames)
-    Completed {
-        /// Name of the snapshot that was restored
-        snapshot_name: String,
-        /// Timestamp when the restore completed (for lingering)
-        completed_at: u64,
-    },
-    /// Restore operation failed
-    Failed {
-        /// Error message
-        error: String,
-        /// Name of the snapshot that failed to restore
-        snapshot_name: String,
-    },
-}
-
-
-impl RestoreStatus {
-    /// Returns true if a restore operation is currently in progress.
-    pub(crate) fn is_in_progress(&self) -> bool {
-        matches!(self, Self::InProgress { .. })
-    }
-
-    /// Returns true if the last restore operation failed.
-    pub(crate) fn is_failed(&self) -> bool {
-        matches!(self, Self::Failed { .. })
-    }
-
-    /// Returns true if the restore operation completed recently.
-    pub(crate) fn is_completed(&self) -> bool {
-        matches!(self, Self::Completed { .. })
-    }
-
-    /// Returns the snapshot name being restored, completed, or that failed to restore.
-    pub(crate) fn snapshot_name(&self) -> Option<&str> {
-        match self {
-            Self::InProgress { snapshot_name }
-            | Self::Completed { snapshot_name, .. }
-            | Self::Failed { snapshot_name, .. } => Some(snapshot_name),
-            Self::Idle => None,
-        }
-    }
+    pub status_code: i32,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Status of a restore operation
+    #[derive(Debug, Default, Deserialize, Serialize, Clone, PartialEq)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum RestoreStatus {
+        #[default]
+        Idle,
+        InProgress {
+            snapshot_name: String,
+        },
+        Completed {
+            snapshot_name: String,
+            completed_at: i64,
+        },
+        Failed {
+            snapshot_name: String,
+            error: String,
+        },
+    }
+
+    impl RestoreStatus {
+        fn is_in_progress(&self) -> bool {
+            matches!(self, Self::InProgress { .. })
+        }
+
+        fn is_failed(&self) -> bool {
+            matches!(self, Self::Failed { .. })
+        }
+
+        fn is_completed(&self) -> bool {
+            matches!(self, Self::Completed { .. })
+        }
+
+        fn snapshot_name(&self) -> Option<&str> {
+            match self {
+                Self::Idle => None,
+                Self::InProgress { snapshot_name }
+                | Self::Completed { snapshot_name, .. }
+                | Self::Failed { snapshot_name, .. } => Some(snapshot_name),
+            }
+        }
+    }
 
     #[test]
     fn test_instance_snapshot_deserialization() {

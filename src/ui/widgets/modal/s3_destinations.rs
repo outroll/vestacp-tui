@@ -1,5 +1,7 @@
 //! Modal for managing S3 backup destinations.
 
+#![allow(clippy::unused_async)]
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
@@ -128,6 +130,11 @@ impl DestinationForm {
     }
 }
 
+#[allow(
+    dead_code,
+    clippy::elidable_lifetime_names,
+    clippy::needless_pass_by_value
+)]
 impl S3DestinationsModal {
     /// Creates a new S3 destinations modal.
     pub(crate) fn new(settings: &crate::models::Settings) -> Self {
@@ -236,10 +243,14 @@ impl S3DestinationsModal {
                     FormField::Endpoint => {
                         self.form.endpoint.handle_event(event);
                     }
-                    FormField::AccessKey if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) => {
+                    FormField::AccessKey
+                        if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) =>
+                    {
                         self.form.access_key.handle_event(event);
                     }
-                    FormField::SecretKey if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) => {
+                    FormField::SecretKey
+                        if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) =>
+                    {
                         self.form.secret_key.handle_event(event);
                     }
                     _ => {}
@@ -248,7 +259,10 @@ impl S3DestinationsModal {
         }
     }
 
-    async fn save_destination<'a>(&mut self, state: &mut ModalStateAccess<'a>) -> Result<(), String> {
+    async fn save_destination<'a>(
+        &mut self,
+        state: &mut ModalStateAccess<'a>,
+    ) -> Result<(), String> {
         // Validate form
         if self.form.name.value().trim().is_empty() {
             return Err("Name cannot be empty".to_string());
@@ -319,17 +333,18 @@ impl S3DestinationsModal {
 
     fn delete_selected(&mut self, state: &mut ModalStateAccess<'_>) {
         if let Some(selected) = self.list_state.selected()
-            && let Some(id) = self.destination_ids.get(selected) {
-                state.settings.s3_destinations.retain(|d| &d.id != id);
-                self.destination_ids.remove(selected);
+            && let Some(id) = self.destination_ids.get(selected)
+        {
+            state.settings.s3_destinations.retain(|d| &d.id != id);
+            self.destination_ids.remove(selected);
 
-                // Adjust selection
-                if selected >= self.destination_ids.len() && !self.destination_ids.is_empty() {
-                    self.list_state.select(Some(self.destination_ids.len() - 1));
-                } else if self.destination_ids.is_empty() {
-                    self.list_state.select(None);
-                }
+            // Adjust selection
+            if selected >= self.destination_ids.len() && !self.destination_ids.is_empty() {
+                self.list_state.select(Some(self.destination_ids.len() - 1));
+            } else if self.destination_ids.is_empty() {
+                self.list_state.select(None);
             }
+        }
     }
 
     fn render_list(&mut self, area: Rect, buf: &mut Buffer, settings: &crate::models::Settings) {
@@ -351,10 +366,7 @@ impl S3DestinationsModal {
                     S3Authentication::Environment => "Env/IAM",
                     S3Authentication::AccessKey { .. } => "Access Key",
                 };
-                ListItem::new(format!(
-                    "{} - {} ({})",
-                    dest.name, dest.bucket, auth_str
-                ))
+                ListItem::new(format!("{} - {} ({})", dest.name, dest.bucket, auth_str))
             })
             .collect();
 
@@ -394,8 +406,20 @@ impl S3DestinationsModal {
 
         // Render form fields with focus highlighting
         self.render_input_field(chunks[0], buf, "Name", &self.form.name, FormField::Name);
-        self.render_input_field(chunks[1], buf, "Bucket", &self.form.bucket, FormField::Bucket);
-        self.render_input_field(chunks[2], buf, "Region", &self.form.region, FormField::Region);
+        self.render_input_field(
+            chunks[1],
+            buf,
+            "Bucket",
+            &self.form.bucket,
+            FormField::Bucket,
+        );
+        self.render_input_field(
+            chunks[2],
+            buf,
+            "Region",
+            &self.form.region,
+            FormField::Region,
+        );
         self.render_input_field(
             chunks[3],
             buf,
@@ -530,10 +554,12 @@ impl Modal for S3DestinationsModal {
                     // Edit selected destination
                     if let Some(selected) = self.list_state.selected()
                         && let Some(id) = self.destination_ids.get(selected)
-                            && let Some(dest) = state.settings.s3_destinations.iter().find(|d| &d.id == id) {
-                                self.form.load_from(dest);
-                                self.view = S3ModalView::Edit { id: id.clone() };
-                            }
+                        && let Some(dest) =
+                            state.settings.s3_destinations.iter().find(|d| &d.id == id)
+                    {
+                        self.form.load_from(dest);
+                        self.view = S3ModalView::Edit { id: id.clone() };
+                    }
                 }
                 S3ModalView::Create | S3ModalView::Edit { .. } => {
                     // Save destination

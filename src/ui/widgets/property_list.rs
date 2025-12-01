@@ -7,8 +7,8 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Wrap};
 
-use crate::models::status::InstanceStatus;
 use crate::models::Property;
+use crate::models::status::InstanceStatus;
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
 
@@ -142,13 +142,11 @@ impl PropertyList {
 
                 let mut running = 0;
                 let mut stopped = 0;
-                for result in results {
-                    if let Ok(status) = result {
-                        match status.status.as_str() {
-                            "Running" => running += 1,
-                            "Stopped" => stopped += 1,
-                            _ => {}
-                        }
+                for status in results.into_iter().flatten() {
+                    match status.status.as_str() {
+                        "Running" => running += 1,
+                        "Stopped" => stopped += 1,
+                        _ => {}
                     }
                 }
                 (property_name, (running, stopped))
@@ -247,22 +245,21 @@ impl Widget for &mut PropertyList {
                 let property = &item.item;
 
                 // Get instance count with status breakdown
-                let instances_text = if let Some((running, stopped)) =
-                    self.property_status.get(&property.name)
-                {
-                    let total = running + stopped;
-                    if total == 0 {
-                        "0".to_string()
-                    } else if *stopped == 0 {
-                        format!("{total}↑")
-                    } else if *running == 0 {
-                        format!("{total}↓")
+                let instances_text =
+                    if let Some((running, stopped)) = self.property_status.get(&property.name) {
+                        let total = running + stopped;
+                        if total == 0 {
+                            "0".to_string()
+                        } else if *stopped == 0 {
+                            format!("{total}↑")
+                        } else if *running == 0 {
+                            format!("{total}↓")
+                        } else {
+                            format!("{running}↑ {stopped}↓")
+                        }
                     } else {
-                        format!("{running}↑ {stopped}↓")
-                    }
-                } else {
-                    property.instances.len().to_string()
-                };
+                        property.instances.len().to_string()
+                    };
 
                 // Format aliases with truncation
                 let aliases_text = if property.aliases.is_empty() {
@@ -271,11 +268,23 @@ impl Widget for &mut PropertyList {
                     let max_display = 2;
                     let aliases_vec: Vec<_> = property.aliases.iter().collect();
                     if aliases_vec.len() <= max_display {
-                        aliases_vec.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                        aliases_vec
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     } else {
                         let shown: Vec<_> = aliases_vec.iter().take(max_display).collect();
                         let remaining = aliases_vec.len() - max_display;
-                        format!("{} (+{} more)", shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "), remaining)
+                        format!(
+                            "{} (+{} more)",
+                            shown
+                                .iter()
+                                .map(|s| s.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            remaining
+                        )
                     }
                 };
 

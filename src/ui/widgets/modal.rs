@@ -19,7 +19,6 @@ mod small_screen;
 pub(crate) use small_screen::SmallScreen;
 
 mod deployment_key;
-pub(crate) use deployment_key::DeploymentKey;
 
 mod fill_variables;
 pub(crate) use fill_variables::FillVariables;
@@ -54,7 +53,6 @@ mod backup_choice;
 pub(crate) use backup_choice::BackupChoiceModal;
 
 use crate::background_task_tracker::BackgroundTaskTracker;
-use crate::scheduler::SchedulerClient;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
 
@@ -75,7 +73,6 @@ pub(crate) enum ModalAction {
 #[derive(Debug)]
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
-    pub scheduler_client: &'a mut SchedulerClient,
     pub settings: &'a mut crate::models::Settings,
     pub background_task_tracker: &'a BackgroundTaskTracker,
 }

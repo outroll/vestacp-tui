@@ -23,6 +23,7 @@ impl ServerConnection {
     }
 
     /// Process a client connection
+    #[allow(clippy::cast_possible_truncation)]
     async fn process(&mut self) -> Result<(), SchedulerError> {
         // Read length of incoming command
         let mut len_buf = [0u8; 4];
@@ -139,7 +140,8 @@ impl ServerConnection {
             }
         };
 
-        let executed = SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now(), &settings).await;
+        let executed =
+            SchedulerRuntime::run_due_schedules(properties.iter(), Utc::now(), &settings).await;
 
         let (oks, errs) = executed
             .into_iter()

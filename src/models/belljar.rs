@@ -116,7 +116,7 @@ impl BelljarConfig {
         self.properties.remove(domain)
     }
 
-    /// Get a property from the configuration.
+    #[cfg(test)]
     pub(crate) fn get_property(&self, domain: &str) -> Option<&BelljarProperty> {
         self.properties.get(domain)
     }

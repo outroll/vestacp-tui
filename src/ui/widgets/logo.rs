@@ -1,7 +1,4 @@
-use ratatui::{
-    prelude::*,
-    widgets::Paragraph,
-};
+use ratatui::{prelude::*, widgets::Paragraph};
 
 #[derive(Debug, Default)]
 pub struct Logo {
@@ -14,8 +11,6 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        
-
         let update_indicator = match self.debug_status {
             0 => '⠈',
             1 => '⠐',

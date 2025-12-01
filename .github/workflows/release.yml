@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    outputs:
+      upload_url: ${{ steps.create_release.outputs.upload_url }}
+      version: ${{ steps.get_version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get version from tag
+        id: get_version
+        run: echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          # Get the previous tag
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+
+          # Generate changelog
+          if [ -z "$PREV_TAG" ]; then
+            echo "changelog<<EOF" >> $GITHUB_OUTPUT
+            echo "Initial release" >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+          else
+            echo "changelog<<EOF" >> $GITHUB_OUTPUT
+            echo "## Changes since $PREV_TAG" >> $GITHUB_OUTPUT
+            echo "" >> $GITHUB_OUTPUT
+            git log $PREV_TAG..HEAD --pretty=format:"- %s (%h)" >> $GITHUB_OUTPUT
+            echo "" >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create Release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ steps.get_version.outputs.version }}
+          body: |
+            ${{ steps.changelog.outputs.changelog }}
+
+            ## Binary Downloads
+
+            Static binaries for Linux:
+            - `vestacp-lite-${{ steps.get_version.outputs.version }}-x86_64-unknown-linux-musl.tar.gz` - 64-bit Intel/AMD
+            - `vestacp-lite-${{ steps.get_version.outputs.version }}-i686-unknown-linux-musl.tar.gz` - 32-bit Intel/AMD
+            - `vestacp-lite-${{ steps.get_version.outputs.version }}-aarch64-unknown-linux-musl.tar.gz` - 64-bit ARM
+
+            All binaries are statically linked and should work on any Linux distribution.
+
+            SHA256 checksums: `checksums.txt`
+          draft: false
+          prerelease: false
+
+  build-and-upload:
+    name: Build Binary
+    needs: create-release
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - x86_64-unknown-linux-musl
+          - i686-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build for ${{ matrix.target }}
+        run: |
+          nix build .#vestacp-lite-${{ matrix.target }}
+          cp result/bin/vestacp-lite vestacp-lite-${{ matrix.target }}
+
+      - name: Strip binary
+        run: |
+          case "${{ matrix.target }}" in
+            x86_64-unknown-linux-musl)
+              strip vestacp-lite-${{ matrix.target }}
+              ;;
+            i686-unknown-linux-musl)
+              # Install cross-compilation strip tools if needed
+              nix-shell -p pkgsCross.i686-musl.stdenv.cc --run "i686-unknown-linux-musl-strip vestacp-lite-${{ matrix.target }}" || strip vestacp-lite-${{ matrix.target }}
+              ;;
+            aarch64-unknown-linux-musl)
+              nix-shell -p pkgsCross.aarch64-multiplatform.stdenv.cc --run "aarch64-unknown-linux-musl-strip vestacp-lite-${{ matrix.target }}" || strip vestacp-lite-${{ matrix.target }}
+              ;;
+          esac
+
+      - name: Create tarball
+        run: |
+          tar -czf vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz vestacp-lite-${{ matrix.target }}
+
+      - name: Generate checksum
+        run: |
+          sha256sum vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz > vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz.sha256
+
+      - name: Upload tarball
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create-release.outputs.upload_url }}
+          asset_path: ./vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz
+          asset_name: vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz
+          asset_content_type: application/gzip
+
+      - name: Upload checksum
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create-release.outputs.upload_url }}
+          asset_path: ./vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz.sha256
+          asset_name: vestacp-lite-${{ needs.create-release.outputs.version }}-${{ matrix.target }}.tar.gz.sha256
+          asset_content_type: text/plain
+
+  create-checksums:
+    name: Create Combined Checksums
+    needs: [create-release, build-and-upload]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+        continue-on-error: true
+
+      - name: Create combined checksums file
+        run: |
+          echo "# SHA256 Checksums for vestacp-lite ${{ needs.create-release.outputs.version }}" > checksums.txt
+          echo "" >> checksums.txt
+
+          # Download release assets and create checksums
+          for target in x86_64-unknown-linux-musl i686-unknown-linux-musl aarch64-unknown-linux-musl; do
+            filename="vestacp-lite-${{ needs.create-release.outputs.version }}-${target}.tar.gz"
+            if curl -sL -o "$filename" \
+              "https://github.com/${{ github.repository }}/releases/download/${{ needs.create-release.outputs.version }}/$filename" 2>/dev/null; then
+              sha256sum "$filename" >> checksums.txt
+            fi
+          done
+
+      - name: Upload combined checksums
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ needs.create-release.outputs.upload_url }}
+          asset_path: ./checksums.txt
+          asset_name: checksums.txt
+          asset_content_type: text/plain
+
+  release-summary:
+    name: Release Summary
+    needs: [create-release, build-and-upload, create-checksums]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Summary
+        run: |
+          echo "## Release ${{ needs.create-release.outputs.version }} Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          if [[ "${{ needs.build-and-upload.result }}" == "success" ]]; then
+            echo "✅ All binaries built and uploaded successfully!" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+            echo "- vestacp-lite-${{ needs.create-release.outputs.version }}-x86_64-unknown-linux-musl.tar.gz" >> $GITHUB_STEP_SUMMARY
+            echo "- vestacp-lite-${{ needs.create-release.outputs.version }}-i686-unknown-linux-musl.tar.gz" >> $GITHUB_STEP_SUMMARY
+            echo "- vestacp-lite-${{ needs.create-release.outputs.version }}-aarch64-unknown-linux-musl.tar.gz" >> $GITHUB_STEP_SUMMARY
+            echo "- checksums.txt" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Release build failed. Check the logs for details." >> $GITHUB_STEP_SUMMARY
+          fi
