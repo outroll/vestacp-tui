@@ -2,6 +2,10 @@
 
 A modern terminal user interface (TUI) for managing Incus containers. Built with Rust for speed and minimal system dependencies, vestacp-lite provides an intuitive interface for container lifecycle management, project organization, and configuration.
 
+
+![vestacp-lite in usage](https://github.com/user-attachments/assets/7e52e23c-bb94-4715-bf17-3b5f1ac8d61e)
+
+
 ## Features
 
 - **Interactive TUI**: Navigate projects and containers with an intuitive split-pane interface
