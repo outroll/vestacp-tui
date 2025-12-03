@@ -29,21 +29,6 @@ jobs:
           nix build .#vestacp-lite-${{ matrix.target }}
           cp result/bin/vestacp-lite vestacp-lite-${{ matrix.target }}
 
-      - name: Strip binary
-        run: |
-          case "${{ matrix.target }}" in
-            x86_64-unknown-linux-musl)
-              strip vestacp-lite-${{ matrix.target }}
-              ;;
-            i686-unknown-linux-musl)
-              # Install cross-compilation strip tools if needed
-              nix-shell -p pkgsCross.i686-musl.stdenv.cc --run "i686-unknown-linux-musl-strip vestacp-lite-${{ matrix.target }}" || strip vestacp-lite-${{ matrix.target }}
-              ;;
-            aarch64-unknown-linux-musl)
-              nix-shell -p pkgsCross.aarch64-multiplatform.stdenv.cc --run "aarch64-unknown-linux-musl-strip vestacp-lite-${{ matrix.target }}" || strip vestacp-lite-${{ matrix.target }}
-              ;;
-          esac
-
       - name: Create tarball
         run: |
           tar -czf vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz vestacp-lite-${{ matrix.target }}
