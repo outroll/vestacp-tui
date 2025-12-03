@@ -71,6 +71,7 @@
                 buildFeatures = features;
                 nativeBuildInputs = with pkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
                 doCheck = false;
+                stripAllList = [ "bin" ];
               };
 
           mkDevShell =
@@ -120,6 +121,7 @@
               buildFeatures = "";
               nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
               doCheck = false;
+              stripAllList = [ "bin" ];
             };
 
           packages.vestacp-lite-aarch64-unknown-linux-musl =
@@ -142,6 +144,7 @@
               buildFeatures = "";
               nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
               doCheck = false;
+              stripAllList = [ "bin" ];
             };
 
           devShells.nightly = (
