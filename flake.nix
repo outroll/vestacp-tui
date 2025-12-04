@@ -61,8 +61,8 @@
           rustPackageStatic =
             features:
             (pkgs.pkgsStatic.makeRustPlatform {
-              cargo = pkgs.pkgsStatic.rust-bin.stable.latest.default;
-              rustc = pkgs.pkgsStatic.rust-bin.stable.latest.default;
+              cargo = pkgs.pkgsStatic.rust-bin.stable.latest.minimal;
+              rustc = pkgs.pkgsStatic.rust-bin.stable.latest.minimal;
             }).buildRustPackage
               {
                 inherit (cargoToml.package) name version;
@@ -113,8 +113,8 @@
               };
             in
             (crossPkgs.pkgsStatic.makeRustPlatform {
-              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
-              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
+              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
             }).buildRustPackage {
               inherit (cargoToml.package) name version;
               src = ./.;
@@ -137,8 +137,8 @@
               };
             in
             (crossPkgs.pkgsStatic.makeRustPlatform {
-              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
-              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.default;
+              cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
+              rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
             }).buildRustPackage {
               inherit (cargoToml.package) name version;
               src = ./.;
