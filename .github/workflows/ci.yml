@@ -17,39 +17,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Free Disk Space
-        run: |
-          echo "=== Disk space before cleanup ==="
-          df -h
-
-          # Remove Android libraries
-          sudo rm -rf /usr/local/lib/android
-
-          # Remove .NET
-          sudo rm -rf /usr/share/dotnet
-
-          # Remove Haskell
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/.ghcup
-
-          # Remove Swift
-          sudo rm -rf /usr/share/swift
-
-          # Remove Boost
-          sudo rm -rf /usr/local/share/boost
-
-          # Remove CodeQL
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-
-          # Remove Go caches
-          sudo rm -rf /opt/hostedtoolcache/go
-
-          # Clean apt cache
-          sudo apt-get clean
-
-          echo "=== Disk space after cleanup ==="
-          df -h
-
       - uses: DeterminateSystems/nix-installer-action@main
 
       - uses: DeterminateSystems/magic-nix-cache-action@main
