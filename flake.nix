@@ -71,7 +71,7 @@
                 buildFeatures = features;
                 nativeBuildInputs = with pkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
                 doCheck = false;
-                stripAllList = [ "bin" ];
+                cargoBuildFlags = [ "--release" ];
                 dontAutoPatchelf = true;
               };
 
@@ -122,7 +122,7 @@
               buildFeatures = "";
               nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
               doCheck = false;
-              stripAllList = [ "bin" ];
+              cargoBuildFlags = [ "--release" ];
               dontAutoPatchelf = true;
             };
 
@@ -146,7 +146,7 @@
               buildFeatures = "";
               nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
               doCheck = false;
-              stripAllList = [ "bin" ];
+              cargoBuildFlags = [ "--release" ];
               dontAutoPatchelf = true;
             };
 

@@ -61,6 +61,9 @@ unused_crate_dependencies = "warn"
 pedantic = "warn"
 perf = "deny"
 
+[profile.release]
+strip = true
+
 [lints.rustdoc]
 missing_crate_level_docs = "warn"
 unescaped_backticks = "warn"
