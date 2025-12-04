@@ -10,7 +10,10 @@
   outputs =
     inputs:
     inputs.flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [ "x86_64-linux" "aarch64-linux" ];
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       perSystem =
         {
           config,
@@ -71,7 +74,6 @@
                 buildFeatures = features;
                 nativeBuildInputs = with pkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
                 doCheck = false;
-                cargoBuildFlags = [ "--release" ];
                 dontAutoPatchelf = true;
               };
 
@@ -115,16 +117,16 @@
             (crossPkgs.pkgsStatic.makeRustPlatform {
               cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
               rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
-            }).buildRustPackage {
-              inherit (cargoToml.package) name version;
-              src = ./.;
-              cargoLock.lockFile = ./Cargo.lock;
-              buildFeatures = "";
-              nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
-              doCheck = false;
-              cargoBuildFlags = [ "--release" ];
-              dontAutoPatchelf = true;
-            };
+            }).buildRustPackage
+              {
+                inherit (cargoToml.package) name version;
+                src = ./.;
+                cargoLock.lockFile = ./Cargo.lock;
+                buildFeatures = "";
+                nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
+                doCheck = false;
+                dontAutoPatchelf = true;
+              };
 
           packages.vestacp-lite-aarch64-unknown-linux-musl =
             let
@@ -139,16 +141,16 @@
             (crossPkgs.pkgsStatic.makeRustPlatform {
               cargo = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
               rustc = crossPkgs.pkgsStatic.rust-bin.stable.latest.minimal;
-            }).buildRustPackage {
-              inherit (cargoToml.package) name version;
-              src = ./.;
-              cargoLock.lockFile = ./Cargo.lock;
-              buildFeatures = "";
-              nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
-              doCheck = false;
-              cargoBuildFlags = [ "--release" ];
-              dontAutoPatchelf = true;
-            };
+            }).buildRustPackage
+              {
+                inherit (cargoToml.package) name version;
+                src = ./.;
+                cargoLock.lockFile = ./Cargo.lock;
+                buildFeatures = "";
+                nativeBuildInputs = with crossPkgs.pkgsStatic; [ rustPlatform.bindgenHook ];
+                doCheck = false;
+                dontAutoPatchelf = true;
+              };
 
           devShells.nightly = (
             mkDevShell (pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.default))
