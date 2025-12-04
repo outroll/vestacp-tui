@@ -40,25 +40,13 @@ jobs:
         run: |
           sha256sum vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz > vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz.sha256
 
-      - name: Upload tarball
-        uses: actions/upload-release-asset@v1
+      - name: Upload release assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz
-          asset_name: vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz
-          asset_content_type: application/gzip
-
-      - name: Upload checksum
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz.sha256
-          asset_name: vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz.sha256
-          asset_content_type: text/plain
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload ${{ github.event.release.tag_name }} \
+            vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz \
+            vestacp-lite-${{ github.event.release.tag_name }}-${{ matrix.target }}.tar.gz.sha256
 
   create-checksums:
     name: Create Combined Checksums
@@ -68,7 +56,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v3
+        uses: actions/download-artifact@v4
         continue-on-error: true
 
       - name: Create combined checksums file
@@ -86,14 +74,10 @@ jobs:
           done
 
       - name: Upload combined checksums
-        uses: actions/upload-release-asset@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./checksums.txt
-          asset_name: checksums.txt
-          asset_content_type: text/plain
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload ${{ github.event.release.tag_name }} checksums.txt
 
   release-summary:
     name: Release Summary
