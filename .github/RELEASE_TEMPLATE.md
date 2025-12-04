@@ -10,5 +10,3 @@ Static binaries for Linux:
 - `vestacp-lite-<VERSION>-aarch64-unknown-linux-musl.tar.gz` - 64-bit ARM
 
 All binaries are statically linked and should work on any Linux distribution.
-
-SHA256 checksums: `checksums.txt`
