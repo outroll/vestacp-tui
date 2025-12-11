@@ -3107,18 +3107,32 @@ name = "vestacp-lite"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
+ "crossterm 0.29.0",
+ "futures",
+ "itertools 0.14.0",
+ "rand",
+ "ratatui",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tui-input",
+ "vestacp-lite-lib",
+]
+
+[[package]]
+name = "vestacp-lite-lib"
+version = "0.1.0"
+dependencies = [
  "aws-config",
  "aws-sdk-s3",
  "bincode",
  "chrono",
  "cron",
- "crossterm 0.29.0",
  "flate2",
  "futures",
- "itertools 0.14.0",
  "nix",
- "rand",
- "ratatui",
  "regex",
  "reqwest",
  "self-replace",
@@ -3128,8 +3142,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "tracing-subscriber",
- "tui-input",
 ]
 
 [[package]]
