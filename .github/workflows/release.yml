@@ -23,9 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/nix-installer-action@v21
+        with:
+          - use-flakehub: false
 
-      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@v13
+        with:
+          - use-flakehub: false
 
       - name: Build for ${{ matrix.target }}
         run: |
