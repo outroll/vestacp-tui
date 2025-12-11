@@ -101,7 +101,7 @@ impl ActionConfirmation {
                     let props = state.properties.properties().cloned().collect::<Vec<_>>();
                     let settings = state.settings.clone();
                     state.background_task_tracker.spawn(async move {
-                        if let Err(e) = crate::persistence::save(&props, &settings).await {
+                        if let Err(e) = vestacp_lite::persistence::save(&props, &settings).await {
                             error!("Failed to save properties after deletion: {}", e);
                         }
                     });

@@ -8,11 +8,11 @@ use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Widget
 use tokio::join;
 use tracing::trace;
 
-use crate::models::snapshot::InstanceSnapshot;
-use crate::models::status::InstanceStatus;
-use crate::models::{Instance, Property};
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
+use vestacp_lite::models::snapshot::InstanceSnapshot;
+use vestacp_lite::models::status::InstanceStatus;
+use vestacp_lite::models::{Instance, Property};
 
 #[derive(Debug, Default, Clone)]
 pub struct InstanceTable {

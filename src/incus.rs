@@ -92,10 +92,11 @@ fn command() -> Command {
 ///
 /// ```
 /// # use vestacp_lite::incus::clean_identifier;
-/// assert_eq!(clean_identifier("My Web App!"), "My-Web-App");
+/// assert_eq!(clean_identifier("My Web App!"), "MyWebApp");
 /// assert_eq!(clean_identifier("test_123"), "test123");
+/// assert_eq!(clean_identifier("my-container"), "my-container");
 /// ```
-pub(crate) fn clean_identifier(input_string: &str) -> String {
+pub fn clean_identifier(input_string: &str) -> String {
     input_string
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -114,13 +115,13 @@ pub(crate) fn clean_identifier(input_string: &str) -> String {
 ///
 /// # Examples
 ///
-/// ```no_run
+/// ```ignore
 /// # use vestacp_lite::incus::delete_instance;
 /// delete_instance("my-instance").await?;
 /// # Ok::<(), vestacp_lite::incus::IncusError>(())
 /// ```
 #[tracing::instrument(err)]
-pub(crate) async fn delete_instance(instance_name: &str) -> Result<(), IncusError> {
+pub async fn delete_instance(instance_name: &str) -> Result<(), IncusError> {
     // Step 1: Stop the instance forcefully if it's running
     let mut stop_command = command();
     stop_command
@@ -174,14 +175,14 @@ pub(crate) async fn delete_instance(instance_name: &str) -> Result<(), IncusErro
 ///
 /// # Examples
 ///
-/// ```no_run
+/// ```ignore
 /// # use vestacp_lite::incus::launch_instance;
 /// let yaml_config = "cpu: 2\nmemory: 4GB";
-/// launch_instance("ubuntu:22.04", "my-instance", yaml_config)?;
+/// launch_instance("ubuntu:22.04", "my-instance", yaml_config).await?;
 /// # Ok::<(), vestacp_lite::incus::IncusError>(())
 /// ```
 #[tracing::instrument(skip(yaml_config), err)]
-pub(crate) async fn launch_instance(
+pub async fn launch_instance(
     instance_image: &str,
     instance_name: &str,
     yaml_config: &str,
@@ -290,7 +291,7 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument(err)]
-    pub(crate) async fn list_snapshots(
+    pub async fn list_snapshots(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
     ) -> Result<Vec<InstanceSnapshot>, InstanceOperationError> {
         let mut command = command();
@@ -333,7 +334,7 @@ impl InstanceSnapshot {
     /// - Incus command execution fails
     /// - The snapshot request cannot be serialized
     #[tracing::instrument(err)]
-    pub(crate) async fn create_instant_snapshot_async(
+    pub async fn create_instant_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_request: &CreateSnapshotRequest,
     ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
@@ -382,7 +383,7 @@ impl InstanceSnapshot {
     /// - The snapshot doesn't exist
     /// - Incus command execution fails
     #[tracing::instrument(err)]
-    pub(crate) async fn restore_snapshot_async(
+    pub async fn restore_snapshot_async(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         snapshot_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<(), InstanceOperationError> {
@@ -435,7 +436,7 @@ impl BackupMetadata {
     /// - Incus command execution fails
     /// - The JSON response cannot be parsed
     #[tracing::instrument(err)]
-    pub(crate) async fn create_backup(
+    pub async fn create_backup(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         backup_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<CreateSnapshotResponse, InstanceOperationError> {
@@ -481,7 +482,7 @@ impl BackupMetadata {
     /// - Incus command execution fails
     /// - File I/O fails
     #[tracing::instrument(err)]
-    pub(crate) async fn export_backup(
+    pub async fn export_backup(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         backup_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         output_path: impl AsRef<std::path::Path> + std::fmt::Debug,
@@ -532,7 +533,7 @@ impl BackupMetadata {
     /// - The backup doesn't exist
     /// - Incus command execution fails
     #[tracing::instrument(err)]
-    pub(crate) async fn delete_backup(
+    pub async fn delete_backup(
         instance_name: impl std::fmt::Display + std::fmt::Debug + Clone,
         backup_name: impl std::fmt::Display + std::fmt::Debug,
     ) -> Result<(), InstanceOperationError> {

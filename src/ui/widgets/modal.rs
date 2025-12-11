@@ -7,7 +7,8 @@ mod help;
 pub(crate) use help::Help;
 
 mod create_property;
-pub(crate) use create_property::{CreateProperty, PropertyCreationError};
+pub(crate) use create_property::CreateProperty;
+// PropertyCreationError is re-exported from crate::models
 
 mod edit_property;
 pub(crate) use edit_property::EditProperty;
@@ -52,7 +53,8 @@ pub(crate) use backup_manual::BackupManualModal;
 mod backup_choice;
 pub(crate) use backup_choice::BackupChoiceModal;
 
-use crate::background_task_tracker::BackgroundTaskTracker;
+use vestacp_lite::background_task_tracker::BackgroundTaskTracker;
+
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
 
@@ -66,14 +68,14 @@ pub(crate) enum ModalAction {
     /// Close this modal and focus on another element
     TransitionTo(Focus),
     /// Exit the application to apply an update
-    ApplyUpdate(crate::self_update::CustomRelease),
+    ApplyUpdate(vestacp_lite::self_update::CustomRelease),
 }
 
 /// A subset of State that modals can mutate
 #[derive(Debug)]
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
-    pub settings: &'a mut crate::models::Settings,
+    pub settings: &'a mut vestacp_lite::models::Settings,
     pub background_task_tracker: &'a BackgroundTaskTracker,
 }
 

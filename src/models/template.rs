@@ -21,8 +21,7 @@ static NAMED_VARS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// during application startup to load the templates asynchronously.
 ///
 /// This static is used for Serde deserialization of Template references in Property objects.
-pub(crate) static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> =
-    OnceCell::const_new();
+pub static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> = OnceCell::const_new();
 
 /// A template defines a deployable service configuration.
 ///
@@ -297,20 +296,6 @@ impl InstanceTemplate {
     /// # Errors
     ///
     /// Returns an error string if regex compilation fails or variable replacement encounters issues.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use std::collections::HashMap;
-    /// # use vestacp_lite::models::InstanceTemplate;
-    /// let template = "cpu: {{cpu| default('2')}}\nmemory: {{memory| default('4GB')}}";
-    /// let mut vars = HashMap::new();
-    /// vars.insert("cpu".to_string(), "4".to_string());
-    /// // memory not provided, will use default
-    ///
-    /// let result = InstanceTemplate::replace_vars(template, &vars).unwrap();
-    /// assert_eq!(result, "cpu: 4\nmemory: 4GB");
-    /// ```
     fn replace_vars(
         template_content: &str,
         variable_values: &HashMap<String, String>,

@@ -4,13 +4,52 @@ use std::sync::{Arc, RwLock};
 
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::incus::{InstanceOperationError, delete_instance};
 
 use crate::models::instance::Instance;
-use crate::models::{PersistencyError, Template, status::InstanceStatus};
-use crate::ui::widgets::PropertyList;
-use crate::ui::widgets::modal::PropertyCreationError;
+use crate::models::{InstanceTemplateError, PersistencyError, Template, status::InstanceStatus};
+
+/// Errors that can occur during property creation.
+#[derive(Debug, Error)]
+pub enum PropertyCreationError {
+    /// Property name was empty
+    #[error("Name cannot be empty")]
+    NameCannotBeEmpty,
+    /// Property name contains invalid characters
+    #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
+    NameOnlyAlphanumericAndDash,
+    /// No template was selected
+    #[error("Template not selected")]
+    TemplateIsNone,
+    /// HTTP request error
+    #[error(transparent)]
+    Reqwest(#[from] reqwest::Error),
+    /// Template processing error
+    #[error(transparent)]
+    InstanceTemplate(#[from] InstanceTemplateError),
+    /// Port is already in use by another property
+    #[error(
+        "Port conflict: Port {port} is already used by property '{property}' in instance '{instance}' (variable '{variable}')"
+    )]
+    PortConflict {
+        /// The conflicting port number
+        port: u16,
+        /// Name of the property using this port
+        property: String,
+        /// Name of the instance using this port
+        instance: String,
+        /// Name of the variable defining this port
+        variable: String,
+    },
+    /// Error persisting data
+    #[error(transparent)]
+    Persistency(#[from] PersistencyError),
+    /// Error during instance operation
+    #[error(transparent)]
+    InstanceOperation(#[from] InstanceOperationError),
+}
 
 /// A property represents a deployable service consisting of one or more instances.
 /// The main unit of management in vestacp-lite.
@@ -125,9 +164,8 @@ impl Property {
     ///
     /// ```
     /// # use vestacp_lite::models::Property;
-    /// let aliases = Property::parse_semi_separated("www.example.com; api.example.com; ");
-    ///     .iter().map(|s| s.to_string()).collect();
-    /// assert_eq!(aliases, ["www.example.com", "api.example.com"].iter());
+    /// let aliases: Vec<String> = Property::parse_semi_separated("www.example.com; api.example.com; ").collect();
+    /// assert_eq!(aliases, vec!["www.example.com", "api.example.com"]);
     /// ```
     pub fn parse_semi_separated(string: &str) -> impl Iterator<Item = String> {
         string
@@ -189,19 +227,19 @@ impl Property {
     /// creation fails.
     pub async fn finish_create_property(
         mut self,
-        property_list: &mut PropertyList,
+        properties: &mut Vec<Property>,
         settings: &crate::models::Settings,
     ) -> Result<(), PropertyCreationError> {
         // Check for port conflicts before creating the property
-        if let Err(err) = self.check_port_conflicts(property_list.properties()) {
+        if let Err(err) = self.check_port_conflicts(properties.iter()) {
             tracing::error!(?err, "Port conflict detected while creating property.");
             return Err(err);
         }
 
         self.create_instances().await?;
 
-        property_list.push(self);
-        Ok(Property::save_properties(property_list.properties(), settings).await?)
+        properties.push(self);
+        Ok(Property::save_properties(properties.iter(), settings).await?)
     }
 
     /// Checks for port conflicts between this property and existing properties.
@@ -368,7 +406,7 @@ impl Property {
     }
 
     /// Starts snapshots for all instances in this property.
-    pub(crate) async fn snapshot_all_instances(
+    pub async fn snapshot_all_instances(
         &self,
     ) -> Result<(), HashMap<&str, InstanceOperationError>> {
         let mut errs = HashMap::<&str, _>::new();
@@ -392,9 +430,7 @@ impl Property {
     ///
     /// Returns a map of instance names to errors for any instances that failed to delete.
     /// If all instances delete successfully, returns Ok(()).
-    pub(crate) async fn delete_instances(
-        &self,
-    ) -> Result<(), HashMap<&str, InstanceOperationError>> {
+    pub async fn delete_instances(&self) -> Result<(), HashMap<&str, InstanceOperationError>> {
         let mut errs = HashMap::<&str, _>::new();
         for instance in &self.instances {
             if let Err(err) = delete_instance(&instance.name).await {

@@ -50,7 +50,7 @@ impl std::fmt::Display for BackupType {
 
 /// Metadata about a created backup.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct BackupMetadata {
+pub struct BackupMetadata {
     /// Backup name
     pub name: String,
     /// When the backup was created

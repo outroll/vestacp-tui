@@ -7,7 +7,7 @@ use crate::models::{Property, Settings};
 
 /// The save file format containing properties and settings
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct SaveFile {
+pub struct SaveFile {
     /// Application version that saved this file
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -22,7 +22,7 @@ pub(crate) struct SaveFile {
 
 impl SaveFile {
     /// Create a new `SaveFile` with the given properties and settings
-    pub(crate) fn new(properties: Vec<Property>, settings: Settings) -> Self {
+    pub fn new(properties: Vec<Property>, settings: Settings) -> Self {
         Self {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             properties,
@@ -31,7 +31,8 @@ impl SaveFile {
     }
 
     /// Create a `SaveFile` with empty properties and default settings
-    pub(crate) fn default() -> Self {
+    #[must_use]
+    pub fn empty() -> Self {
         Self {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             properties: Vec::new(),
@@ -46,7 +47,7 @@ impl SaveFile {
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the file cannot be parsed or written.
-    pub(crate) async fn load() -> Result<Self, crate::models::PersistencyError> {
+    pub async fn load() -> Result<Self, crate::models::PersistencyError> {
         Self::load_from("vestacp_lite.json").await
     }
 
@@ -57,7 +58,7 @@ impl SaveFile {
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the file cannot be parsed or written.
-    pub(crate) async fn load_from<P: AsRef<Path>>(
+    pub async fn load_from<P: AsRef<Path>>(
         path: P,
     ) -> Result<Self, crate::models::PersistencyError> {
         let path = path.as_ref();
@@ -69,7 +70,7 @@ impl SaveFile {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // File doesn't exist, create an empty one
-                let default_save_file = Self::default();
+                let default_save_file = Self::empty();
                 default_save_file.save_to(path).await?;
                 Ok(default_save_file)
             }
@@ -82,7 +83,7 @@ impl SaveFile {
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the data cannot be serialized or the file cannot be written.
-    pub(crate) async fn save(&self) -> Result<(), crate::models::PersistencyError> {
+    pub async fn save(&self) -> Result<(), crate::models::PersistencyError> {
         self.save_to("vestacp_lite.json").await
     }
 
@@ -91,7 +92,7 @@ impl SaveFile {
     /// # Errors
     ///
     /// Returns a `PersistencyError` if the data cannot be serialized or the file cannot be written.
-    pub(crate) async fn save_to<P: AsRef<Path>>(
+    pub async fn save_to<P: AsRef<Path>>(
         &self,
         path: P,
     ) -> Result<(), crate::models::PersistencyError> {
@@ -106,8 +107,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_default_save_file() {
-        let save_file = SaveFile::default();
+    fn test_empty_save_file() {
+        let save_file = SaveFile::empty();
         assert!(save_file.properties.is_empty());
         assert!(save_file.version.is_some());
         assert_eq!(
@@ -132,7 +133,7 @@ mod tests {
 
     #[test]
     fn test_serialization_roundtrip() {
-        let original = SaveFile::default();
+        let original = SaveFile::empty();
         let json = serde_json::to_string_pretty(&original).unwrap();
         let deserialized: SaveFile = serde_json::from_str(&json).unwrap();
 
@@ -174,7 +175,7 @@ mod tests {
         let file_path = temp_dir.path().join("test_save.json");
 
         // Create and save a file
-        let original = SaveFile::default();
+        let original = SaveFile::empty();
         original.save_to(&file_path).await.unwrap();
 
         // Verify file was created

@@ -4,11 +4,11 @@ pub(crate) mod client;
 pub(crate) mod daemon_server;
 #[allow(dead_code)]
 pub(crate) mod ipc;
-pub(crate) mod schedule;
+pub mod schedule;
 #[allow(dead_code, clippy::module_inception)]
 pub(crate) mod scheduler;
 
-pub(crate) use schedule::InstanceSchedule;
+pub use schedule::InstanceSchedule;
 
 use crate::models::PersistencyError;
 

@@ -10,20 +10,13 @@ use crossterm::terminal::{
 use ratatui::prelude::*;
 use tracing::{debug, error, info, warn};
 
-use crate::models::PersistencyError;
-use crate::state::State;
-mod self_update;
+use vestacp_lite::models::PersistencyError;
 
-mod background_task_tracker;
+use crate::state::State;
+
 mod event_handler;
-mod incus;
-mod models;
-mod persistence;
-mod s3;
-mod scheduler;
 mod state;
 mod ui;
-pub mod util;
 
 /// Similar to the `std::dbg!` macro, but generates `tracing` events rather
 /// than printing to standard output.
@@ -108,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Initialize templates
-    if let Err(err) = crate::models::Template::initialize_templates().await {
+    if let Err(err) = vestacp_lite::models::Template::initialize_templates().await {
         warn!(
             ?err,
             "Failed to initialize templates, continuing with empty collection"
@@ -120,10 +113,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    let (properties, settings) = match persistence::load().await {
+    let (properties, settings) = match vestacp_lite::persistence::load().await {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
             warn!("No save file found. Starting with no properties and default settings.");
-            (vec![], models::Settings::default())
+            (vec![], vestacp_lite::models::Settings::default())
         }
         Err(err) => {
             return Err(Box::new(err));
@@ -153,7 +146,7 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     // Check if an update should be applied
     if let Some(release) = state.pending_update {
         info!("Applying pending update to version {}", release.version);
-        if let Err(err) = self_update::download_and_apply_update(release).await {
+        if let Err(err) = vestacp_lite::self_update::download_and_apply_update(release).await {
             error!(?err, "Failed to apply update");
             return Err(err);
         }

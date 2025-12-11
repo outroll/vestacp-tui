@@ -5,7 +5,7 @@ use ratatui::{
     widgets::{Paragraph, Widget},
 };
 
-use crate::background_task_tracker::BackgroundTaskTracker;
+use vestacp_lite::background_task_tracker::BackgroundTaskTracker;
 
 /// A throbber widget that displays a spinner when background tasks are active.
 ///

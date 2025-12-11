@@ -110,7 +110,7 @@ impl Instance {
     ///
     /// # Errors
     /// Returns an `InstanceOperationError` if the snapshot operation fails.
-    pub(crate) async fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
+    pub async fn snapshot(&self) -> Result<CreateSnapshotResponse, InstanceOperationError> {
         let request = CreateSnapshotRequest::new(clean_identifier(&Utc::now().to_string()));
         InstanceSnapshot::create_instant_snapshot_async(&self.name, &request).await
     }
@@ -120,7 +120,7 @@ impl Instance {
     /// # Errors
     /// Returns an `InstanceOperationError` if the restore operation fails.
     #[inline]
-    pub(crate) async fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
+    pub async fn restore(&self, snapshot_name: &str) -> Result<(), InstanceOperationError> {
         InstanceSnapshot::restore_snapshot_async(&self.name, snapshot_name).await
     }
 }

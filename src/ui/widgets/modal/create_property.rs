@@ -8,45 +8,17 @@ use ratatui::text::ToSpan;
 use ratatui::widgets::{
     Block, Borders, HighlightSpacing, Paragraph, Row, Table, TableState, Widget, Wrap,
 };
-use thiserror::Error;
 use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::incus::InstanceOperationError;
-use crate::models::{Instance, InstanceTemplateError, PersistencyError, Property, Template};
+use vestacp_lite::models::{Instance, Property, PropertyCreationError, Template};
+use vestacp_lite::util::Cursor;
+
 use crate::state::Focus;
 use crate::ui::widgets::modal::{
     BelljarConfigPrompt, FillVariables, Modal, ModalAction, ModalStateAccess, modal_block,
 };
-use crate::util::Cursor;
-
-#[derive(Debug, Error)]
-pub enum PropertyCreationError {
-    #[error("Name cannot be empty")]
-    NameCannotBeEmpty,
-    #[error("Name can only contains a-zA-Z0-9 and hyphen/dash '-'")]
-    NameOnlyAlphanumericAndDash,
-    #[error("Template not selected")]
-    TemplateIsNone,
-    #[error(transparent)]
-    Reqwest(#[from] reqwest::Error),
-    #[error(transparent)]
-    InstanceTemplate(#[from] InstanceTemplateError),
-    #[error(
-        "Port conflict: Port {port} is already used by property '{property}' in instance '{instance}' (variable '{variable}')"
-    )]
-    PortConflict {
-        port: u16,
-        property: String,
-        instance: String,
-        variable: String,
-    },
-    #[error(transparent)]
-    Persistency(#[from] PersistencyError),
-    #[error(transparent)]
-    InstanceOperation(#[from] InstanceOperationError),
-}
 
 #[derive(Debug, Clone)]
 pub(crate) enum PropertyCreationStatus {
@@ -182,7 +154,7 @@ impl CreateProperty {
 
         // Check if Belljar config exists - if not and property has a domain, we need email
         if !property.domain.is_empty() {
-            use crate::models::BelljarConfig;
+            use vestacp_lite::models::BelljarConfig;
             if !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists() {
                 tracing::debug!("Belljar config not found, will prompt for email");
                 return Ok(PropertyCreationStatus::NeedEmail(property));
@@ -332,7 +304,8 @@ impl Modal for CreateProperty {
                             // Add to list and save
                             props.push(property.clone());
                             if let Err(e) =
-                                crate::models::Property::save_properties(&props, &settings).await
+                                vestacp_lite::models::Property::save_properties(&props, &settings)
+                                    .await
                             {
                                 tracing::error!(?e, "Failed to save properties");
                                 return;
@@ -355,11 +328,11 @@ impl Modal for CreateProperty {
                         // Spawn async property finalization
                         state.background_task_tracker.spawn(async move {
                             // Check if Belljar config exists to get email
-                            use crate::models::{BelljarConfig, BelljarConfigAccess};
+                            use vestacp_lite::models::{BelljarConfig, BelljarConfigAccess};
                             let email_result = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
                                 .map(|config| config.email)
                                 .map_err(|e| {
-                                    if matches!(e, crate::models::BelljarError::IO(ref io_e) if io_e.kind() == std::io::ErrorKind::NotFound) {
+                                    if matches!(e, vestacp_lite::models::BelljarError::IO(ref io_e) if io_e.kind() == std::io::ErrorKind::NotFound) {
                                         // Config doesn't exist - we need email from user
                                         // For now, skip Belljar config creation
                                         tracing::warn!("Belljar config not found, skipping Belljar integration");
@@ -378,7 +351,7 @@ impl Modal for CreateProperty {
                             // Add to list and save
                             props.push(property.clone());
                             if let Err(e) =
-                                crate::models::Property::save_properties(&props, &settings).await
+                                vestacp_lite::models::Property::save_properties(&props, &settings).await
                             {
                                 tracing::error!(?e, "Failed to save properties");
                                 return;

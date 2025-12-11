@@ -7,11 +7,11 @@ use std::sync::Arc;
 /// tracked background tasks. The strong reference count indicates how many
 /// background tasks are currently active.
 #[derive(Clone, Debug)]
-pub(crate) struct BackgroundTaskTracker(Arc<()>);
+pub struct BackgroundTaskTracker(Arc<()>);
 
 impl BackgroundTaskTracker {
     /// Creates a new background task tracker.
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(Arc::new(()))
     }
 
@@ -19,7 +19,7 @@ impl BackgroundTaskTracker {
     ///
     /// This checks if the strong count of the underlying `Arc` is greater than 2,
     /// indicating that at least one spawned task is holding a reference.
-    pub(crate) fn has_active_tasks(&self) -> bool {
+    pub fn has_active_tasks(&self) -> bool {
         Arc::strong_count(&self.0) > 2 // 1 for the State, 1 for the Throbber
     }
 
@@ -36,7 +36,7 @@ impl BackgroundTaskTracker {
     ///     save_to_disk().await
     /// });
     /// ```
-    pub(crate) fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    pub fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,

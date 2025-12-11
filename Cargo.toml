@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.85.0"
 build = "build.rs"
 
+[lib]
+name = "vestacp_lite"
+path = "src/lib.rs"
+
 [[bin]]
 name = "vestacp-lite"
 path = "src/main.rs"

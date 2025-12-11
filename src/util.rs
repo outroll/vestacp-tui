@@ -16,7 +16,7 @@
 /// let cmd_vec = command_to_vec(&cmd);
 /// assert_eq!(cmd_vec, vec!["incus", "list", "--format=json"]);
 /// ```
-pub(crate) fn command_to_vec<T: CommandLike>(cmd: &T) -> Vec<String> {
+pub fn command_to_vec<T: CommandLike>(cmd: &T) -> Vec<String> {
     std::iter::once(cmd.get_program().to_string_lossy())
         .chain(cmd.get_args().map(|arg| arg.to_string_lossy()))
         .map(|s| s.to_string())
@@ -24,7 +24,7 @@ pub(crate) fn command_to_vec<T: CommandLike>(cmd: &T) -> Vec<String> {
 }
 
 /// Trait for command-like types that can provide program and args info
-pub(crate) trait CommandLike {
+pub trait CommandLike {
     fn get_program(&self) -> &std::ffi::OsStr;
     fn get_args(&self) -> Box<dyn Iterator<Item = &std::ffi::OsStr> + '_>;
 }
@@ -63,8 +63,8 @@ impl CommandLike for tokio::process::Command {
 /// let mut cursor = Cursor::new(items);
 ///
 /// assert_eq!(cursor.current(), Some(&"apple"));
-/// assert_eq!(cursor.next(), Some(&"banana"));
-/// assert_eq!(cursor.previous(), Some(&"apple"));
+/// assert_eq!(cursor.move_next(), Some(&"banana"));
+/// assert_eq!(cursor.move_previous(), Some(&"apple"));
 /// ```
 #[derive(Debug, Clone)]
 pub struct Cursor<T>

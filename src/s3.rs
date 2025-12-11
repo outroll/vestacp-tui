@@ -18,7 +18,7 @@ use crate::models::{S3Authentication, S3Destination};
 
 /// Errors that can occur during S3 operations.
 #[derive(Debug, Error)]
-pub(crate) enum S3Error {
+pub enum S3Error {
     /// Failed to interact with S3
     #[error("S3 operation failed: {0}")]
     S3Operation(String),
@@ -37,7 +37,7 @@ pub(crate) enum S3Error {
 /// # Errors
 ///
 /// Returns an error if the client cannot be configured or credentials are invalid.
-pub(crate) async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3Error> {
+pub async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3Error> {
     let region = Region::new(destination.region.clone());
 
     // Build config based on authentication method
@@ -83,7 +83,7 @@ pub(crate) async fn create_s3_client(destination: &S3Destination) -> Result<Clie
 /// # Errors
 ///
 /// Returns an error if the connection fails or credentials are invalid.
-pub(crate) async fn test_s3_connection(destination: &S3Destination) -> Result<(), S3Error> {
+pub async fn test_s3_connection(destination: &S3Destination) -> Result<(), S3Error> {
     debug!(
         "Testing S3 connection to bucket '{}' in region '{}'",
         destination.bucket, destination.region
@@ -118,7 +118,7 @@ pub(crate) async fn test_s3_connection(destination: &S3Destination) -> Result<()
 /// # Errors
 ///
 /// Returns an error if compression or upload fails.
-pub(crate) async fn compress_and_upload(
+pub async fn compress_and_upload(
     source_path: &Path,
     destination: &S3Destination,
     object_key: &str,

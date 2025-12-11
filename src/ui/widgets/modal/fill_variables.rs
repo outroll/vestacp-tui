@@ -12,13 +12,13 @@ use ratatui::widgets::{Block, Row, Table, TableState};
 use tracing::error;
 use tui_input::{Input, backend::crossterm::EventHandler as _};
 
-use crate::incus::clean_identifier;
-use crate::models::Instance;
+use vestacp_lite::incus::clean_identifier;
+use vestacp_lite::models::{Instance, Property};
+use vestacp_lite::util::Cursor;
+
 use crate::state::Focus;
-use crate::{
-    models::Property,
-    ui::widgets::modal::{BelljarConfigPrompt, Modal, ModalAction, ModalStateAccess, modal_block},
-    util::Cursor,
+use crate::ui::widgets::modal::{
+    BelljarConfigPrompt, Modal, ModalAction, ModalStateAccess, modal_block,
 };
 
 #[derive(Debug, Clone)]
@@ -226,7 +226,7 @@ impl Modal for FillVariables {
                 error!(?self.property.instances);
 
                 // Check if Belljar config exists
-                use crate::models::BelljarConfig;
+                use vestacp_lite::models::BelljarConfig;
                 let needs_email = !self.property.domain.is_empty()
                     && !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists();
 
@@ -251,7 +251,7 @@ impl Modal for FillVariables {
                         // Add to list and save
                         props.push(property.clone());
                         if let Err(e) =
-                            crate::models::Property::save_properties(&props, &settings).await
+                            vestacp_lite::models::Property::save_properties(&props, &settings).await
                         {
                             tracing::error!(?e, "Failed to save properties");
                             return;
@@ -271,7 +271,7 @@ impl Modal for FillVariables {
                 let property = self.property.clone();
 
                 state.background_task_tracker.spawn(async move {
-                    use crate::models::{BelljarConfig, BelljarConfigAccess};
+                    use vestacp_lite::models::{BelljarConfig, BelljarConfigAccess};
                     let mut property = property;
 
                     // Create instances
@@ -283,7 +283,7 @@ impl Modal for FillVariables {
                     // Add to list and save
                     props.push(property.clone());
                     if let Err(e) =
-                        crate::models::Property::save_properties(&props, &settings).await
+                        vestacp_lite::models::Property::save_properties(&props, &settings).await
                     {
                         tracing::error!(?e, "Failed to save properties");
                         return;

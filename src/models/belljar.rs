@@ -13,7 +13,7 @@ use thiserror::Error;
 ///
 /// This trait enforces that all file operations go through the proper DTO types,
 /// preventing direct file manipulation and ensuring type safety.
-pub(crate) trait BelljarConfigAccess: Sized {
+pub trait BelljarConfigAccess: Sized {
     /// Load configuration from the Belljar config file.
     ///
     /// # Errors
@@ -50,7 +50,7 @@ pub enum BelljarError {
 ///
 /// This represents the entire `belljar/config.json` file structure.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct BelljarConfig {
+pub struct BelljarConfig {
     /// Email address for Let's Encrypt certificate registration
     pub email: String,
 
@@ -80,10 +80,10 @@ pub(crate) struct BelljarConfig {
 
 impl BelljarConfig {
     /// Path to the Belljar configuration file
-    pub(crate) const CONFIG_PATH: &'static str = "./belljar/config.json";
+    pub const CONFIG_PATH: &'static str = "./belljar/config.json";
 
     /// Create a new Belljar configuration with the given email.
-    pub(crate) fn new(email: impl Into<String>) -> Self {
+    pub fn new(email: impl Into<String>) -> Self {
         Self {
             email: email.into(),
             cache_dir: None,
@@ -99,7 +99,7 @@ impl BelljarConfig {
     ///
     /// If the property already exists, it will be merged with the new configuration,
     /// preserving any fields not provided in the new config.
-    pub(crate) fn upsert_property(&mut self, domain: String, property: BelljarProperty) {
+    pub fn upsert_property(&mut self, domain: String, property: BelljarProperty) {
         self.properties
             .entry(domain)
             .and_modify(|existing| {
@@ -112,12 +112,13 @@ impl BelljarConfig {
     }
 
     /// Remove a property from the configuration.
-    pub(crate) fn remove_property(&mut self, domain: &str) -> Option<BelljarProperty> {
+    pub fn remove_property(&mut self, domain: &str) -> Option<BelljarProperty> {
         self.properties.remove(domain)
     }
 
+    /// Get a reference to a property in the configuration.
     #[cfg(test)]
-    pub(crate) fn get_property(&self, domain: &str) -> Option<&BelljarProperty> {
+    pub fn get_property(&self, domain: &str) -> Option<&BelljarProperty> {
         self.properties.get(domain)
     }
 }
@@ -146,7 +147,7 @@ impl BelljarConfigAccess for BelljarConfig {
 ///
 /// This represents a single domain's configuration within the Belljar config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct BelljarProperty {
+pub struct BelljarProperty {
     /// Origin server URL (e.g., "<http://172.236.35.46>")
     pub origin: String,
 
@@ -164,7 +165,7 @@ pub(crate) struct BelljarProperty {
 
 impl BelljarProperty {
     /// Create a new Belljar property configuration with the given origin.
-    pub(crate) fn new(origin: impl Into<String>) -> Self {
+    pub fn new(origin: impl Into<String>) -> Self {
         Self {
             origin: origin.into(),
             aliases: None,
@@ -173,7 +174,8 @@ impl BelljarProperty {
     }
 
     /// Set aliases for this property.
-    pub(crate) fn with_aliases(mut self, aliases: Vec<String>) -> Self {
+    #[must_use]
+    pub fn with_aliases(mut self, aliases: Vec<String>) -> Self {
         self.aliases = Some(aliases);
         self
     }

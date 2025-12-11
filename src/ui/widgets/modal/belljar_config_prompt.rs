@@ -7,7 +7,8 @@ use ratatui::widgets::{Block, Paragraph};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::{BelljarConfig, BelljarConfigAccess, Property};
+use vestacp_lite::models::{BelljarConfig, BelljarConfigAccess, Property};
+
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
 /// Modal for prompting the user to configure Belljar settings.

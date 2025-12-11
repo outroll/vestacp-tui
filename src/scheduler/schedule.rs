@@ -26,7 +26,7 @@ pub struct Schedule {
 
 impl Schedule {
     /// Monthly schedule - runs on 1st of each month at 2 AM, expires after 3 months (90 days)
-    pub(crate) fn monthly() -> Self {
+    pub fn monthly() -> Self {
         Self {
             cron: cron::Schedule::from_str("0 0 2 1 * * *")
                 .expect("Invalid hardcoded cron expression"),
@@ -37,7 +37,7 @@ impl Schedule {
     }
 
     /// Weekly schedule - runs every Sunday at 2 AM, expires after 3 weeks (21 days)
-    pub(crate) fn weekly() -> Self {
+    pub fn weekly() -> Self {
         Self {
             cron: cron::Schedule::from_str("0 0 2 * * THU *")
                 .expect("Invalid hardcoded cron expression"),
@@ -48,7 +48,7 @@ impl Schedule {
     }
 
     /// Daily schedule - runs every day at 2 AM, expires after 7 days
-    pub(crate) fn daily() -> Self {
+    pub fn daily() -> Self {
         Self {
             cron: cron::Schedule::from_str("0 0 2 * * * *")
                 .expect("Invalid hardcoded cron expression"),
@@ -59,7 +59,7 @@ impl Schedule {
     }
 
     /// Custom schedule with user-defined cron expression and expiry
-    pub(crate) fn custom(cron: cron::Schedule, expire_days: u64) -> Self {
+    pub fn custom(cron: cron::Schedule, expire_days: u64) -> Self {
         Self {
             cron,
             expire_days,
@@ -69,7 +69,7 @@ impl Schedule {
     }
 
     /// Get expiration timestamp for a snapshot created now
-    pub(crate) fn expiration_timestamp(&self) -> String {
+    pub fn expiration_timestamp(&self) -> String {
         let now = SystemTime::now();
         let expire_duration = Duration::from_secs(self.expire_days * 24 * 3600);
         let expire_time = now + expire_duration;
@@ -115,7 +115,7 @@ impl std::hash::Hash for InstanceSchedule {
 
 impl InstanceSchedule {
     /// Create a new snapshot schedule with a specified ID
-    pub(crate) fn new_with_id(
+    pub fn new_with_id(
         name: String,
         instance_name: String,
         period: Schedule,
@@ -134,7 +134,7 @@ impl InstanceSchedule {
     }
 
     /// Create a new snapshot schedule
-    pub(crate) fn new(
+    pub fn new(
         name: String,
         property_domain: &str,
         instance_name: String,
@@ -152,7 +152,7 @@ impl InstanceSchedule {
         Self::new_with_id(name, instance_name, period, destination, id)
     }
 
-    pub(crate) fn next_upcoming_time(&self, time: &DateTime<Utc>) -> Option<DateTime<Utc>> {
+    pub fn next_upcoming_time(&self, time: &DateTime<Utc>) -> Option<DateTime<Utc>> {
         self.schedule.cron.after(time).next()
     }
 }

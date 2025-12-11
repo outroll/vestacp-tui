@@ -4,7 +4,7 @@ use crossterm::event::{Event, EventStream, MouseEvent, MouseEventKind};
 use futures::{FutureExt, StreamExt};
 use tokio::{sync::mpsc, task::JoinHandle};
 
-use crate::self_update::CustomRelease;
+use vestacp_lite::self_update::CustomRelease;
 
 #[derive(Debug, Clone)]
 pub(crate) enum EventKind {

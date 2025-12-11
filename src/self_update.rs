@@ -5,7 +5,7 @@ use tracing::{error, info, warn};
 
 /// Struct for your custom release endpoint response
 #[derive(Clone, Debug, serde::Deserialize)]
-pub(crate) struct CustomRelease {
+pub struct CustomRelease {
     pub version: String,
     pub download_url: String,
 }
@@ -17,8 +17,7 @@ pub(crate) struct CustomRelease {
 /// # Errors
 ///
 /// Returns an error if the network request fails or the response cannot be parsed.
-pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn std::error::Error>>
-{
+pub async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn std::error::Error>> {
     const PKG_NAME: &str = env!("CARGO_PKG_NAME");
     const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
     info!("Checking for updates...");
@@ -63,7 +62,7 @@ pub(crate) async fn check_for_update() -> Result<Option<CustomRelease>, Box<dyn 
 /// # Errors
 ///
 /// Returns an error if the download fails, the binary cannot be replaced, or the new process cannot be started.
-pub(crate) async fn download_and_apply_update(
+pub async fn download_and_apply_update(
     release: CustomRelease,
 ) -> Result<(), Box<dyn std::error::Error>> {
     const PKG_NAME: &str = env!("CARGO_PKG_NAME");

@@ -5,7 +5,6 @@ use itertools::Itertools as _;
 use ratatui::layout::Position;
 use tracing::{debug, info};
 
-use crate::models::{TEMPLATES, Template};
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
@@ -13,6 +12,7 @@ use crate::ui::widgets::modal::{
     ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal, SmallScreen,
     SnapshotSelection,
 };
+use vestacp_lite::models::{TEMPLATES, Template};
 
 impl State {
     /// Handle input events and update the UI state accordingly.
@@ -354,7 +354,9 @@ impl State {
         let properties: Vec<_> = self.properties.properties().cloned().collect();
         let settings = self.settings.clone();
         self.spawn_tracked(async move {
-            if let Err(e) = crate::models::Property::save_properties(&properties, &settings).await {
+            if let Err(e) =
+                vestacp_lite::models::Property::save_properties(&properties, &settings).await
+            {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }
         });

@@ -15,7 +15,7 @@ pub struct InstanceSnapshot {
 
 /// Request structure for creating a new snapshot.
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct CreateSnapshotRequest {
+pub struct CreateSnapshotRequest {
     /// Snapshot name
     pub name: String,
     /// What compression algorithm to use
@@ -34,7 +34,7 @@ pub(crate) struct CreateSnapshotRequest {
 
 impl CreateSnapshotRequest {
     /// Creates a simple snapshot request with just a name.
-    pub(crate) fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             compression_algorithm: Some("gzip".to_string()),
@@ -47,7 +47,7 @@ impl CreateSnapshotRequest {
 
 /// Response from snapshot creation operation
 #[derive(Debug, Deserialize, Serialize, Clone)]
-pub(crate) struct CreateSnapshotResponse {
+pub struct CreateSnapshotResponse {
     pub id: String,
     pub status: String,
     pub status_code: i32,

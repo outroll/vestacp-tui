@@ -9,8 +9,9 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::models::{S3Authentication, S3Destination};
-use crate::s3::test_s3_connection;
+use vestacp_lite::models::{S3Authentication, S3Destination};
+use vestacp_lite::s3::test_s3_connection;
+
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
 /// Modal for managing S3 destination configurations.
@@ -137,7 +138,7 @@ impl DestinationForm {
 )]
 impl S3DestinationsModal {
     /// Creates a new S3 destinations modal.
-    pub(crate) fn new(settings: &crate::models::Settings) -> Self {
+    pub(crate) fn new(settings: &vestacp_lite::models::Settings) -> Self {
         let destination_ids: Vec<String> = settings
             .s3_destinations
             .iter()
@@ -347,7 +348,12 @@ impl S3DestinationsModal {
         }
     }
 
-    fn render_list(&mut self, area: Rect, buf: &mut Buffer, settings: &crate::models::Settings) {
+    fn render_list(
+        &mut self,
+        area: Rect,
+        buf: &mut Buffer,
+        settings: &vestacp_lite::models::Settings,
+    ) {
         Clear.render(area, buf);
 
         if settings.s3_destinations.is_empty() {

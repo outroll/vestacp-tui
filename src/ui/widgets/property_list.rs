@@ -7,10 +7,10 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Wrap};
 
-use crate::models::Property;
-use crate::models::status::InstanceStatus;
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
+use vestacp_lite::models::Property;
+use vestacp_lite::models::status::InstanceStatus;
 
 #[derive(Debug, Default, Clone)]
 pub struct PropertyList {

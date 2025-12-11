@@ -1,25 +1,27 @@
+//! Data models for the vestacp-lite application.
+
 use thiserror::Error;
 
-pub(crate) mod backup;
-pub(crate) mod s3_destination;
-pub(crate) mod snapshot;
-pub(crate) mod status;
+pub mod backup;
+pub mod s3_destination;
+pub mod snapshot;
+pub mod status;
 
-pub(crate) use backup::{BackupDestination, BackupMetadata, BackupType};
-pub(crate) use s3_destination::{S3Authentication, S3Destination};
+pub use backup::{BackupDestination, BackupMetadata, BackupType};
+pub use s3_destination::{S3Authentication, S3Destination};
 
 mod template;
-pub(crate) use template::{InstanceTemplateError, TEMPLATES, Template};
+pub use template::{InstanceTemplate, InstanceTemplateError, TEMPLATES, Template};
 mod property;
-pub(crate) use property::Property;
+pub use property::{Property, PropertyCreationError};
 mod instance;
-pub(crate) use instance::Instance;
+pub use instance::Instance;
 mod settings;
-pub(crate) use settings::{AutoUpdateSetting, Settings};
+pub use settings::{AutoUpdateSetting, Settings};
 mod save_file;
-pub(crate) use save_file::SaveFile;
-pub(crate) mod belljar;
-pub(crate) use belljar::{BelljarConfig, BelljarConfigAccess, BelljarError, BelljarProperty};
+pub use save_file::SaveFile;
+pub mod belljar;
+pub use belljar::{BelljarConfig, BelljarConfigAccess, BelljarError, BelljarProperty};
 
 /// Error types for persistence operations.
 ///
