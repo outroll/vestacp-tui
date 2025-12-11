@@ -1,73 +1,19 @@
-[package]
-name = "vestacp-lite"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.85.0"
-build = "build.rs"
+[workspace]
+members = ["crates/lib", "crates/bin"]
+resolver = "3"
 
-[lib]
-name = "vestacp_lite"
-path = "src/lib.rs"
-
-[[bin]]
-name = "vestacp-lite"
-path = "src/main.rs"
-
-[dependencies]
-ratatui = { version = "0.29", features = ["unstable-widget-ref"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-rand = "0.9"
-tracing = "0.1.41"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tui-input = { version = "0.14", features = [
-  "crossterm",
-], default-features = false }
-thiserror = "2.0"
-itertools = "0.14.0"
-reqwest = { version = "0.12", features = [
-  "json",
-  "rustls-tls",
-  "http2",
-  "blocking",
-], default-features = false }
-regex = "1.11"
-chrono = { version = "0.4", features = ["serde"] }
-cron = { version = "0.15", features = ["serde"] }
-bincode = "1.3"
-nix = { version = "0.30", features = ["process"] }
-tokio = { version = "1.48", features = [
-  "rt-multi-thread",
-  "net",
-  "io-util",
-  "time",
-  "fs",
-  "process",
-  "macros",
-] }
-crossterm = { version = "0.29.0", features = ["event-stream"] }
-futures = "0.3"
-self-replace = "1.5.0"
-async-trait = "0.1"
-aws-config = { version = "1.8", features = ["behavior-version-latest"] }
-aws-sdk-s3 = "1.116"
-flate2 = "1.0"
-
-[dev-dependencies]
-tempfile = "3.8"
-
-[lints.rust]
+[workspace.lints.rust]
 unreachable_pub = "warn"
 missing_docs = "warn"
 unused_crate_dependencies = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 pedantic = "warn"
 perf = "deny"
 
-[profile.release]
-strip = true
-
-[lints.rustdoc]
+[workspace.lints.rustdoc]
 missing_crate_level_docs = "warn"
 unescaped_backticks = "warn"
+
+[profile.release]
+strip = true
