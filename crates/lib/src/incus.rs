@@ -105,7 +105,7 @@ fn command() -> Command {
 /// # Examples
 ///
 /// ```
-/// # use vestacp_tui_lib::incus::clean_identifier;
+/// # use vestacp::incus::clean_identifier;
 /// assert_eq!(clean_identifier("My Web App!"), "MyWebApp");
 /// assert_eq!(clean_identifier("test_123"), "test123");
 /// assert_eq!(clean_identifier("my-container"), "my-container");
@@ -131,9 +131,9 @@ pub fn clean_identifier(input_string: &str) -> String {
 /// # Examples
 ///
 /// ```ignore
-/// # use vestacp_tui_lib::incus::delete_instance;
+/// # use vestacp::incus::delete_instance;
 /// delete_instance("my-instance").await?;
-/// # Ok::<(), vestacp_tui_lib::incus::IncusError>(())
+/// # Ok::<(), vestacp::incus::IncusError>(())
 /// ```
 #[tracing::instrument(err)]
 pub async fn delete_instance(instance_name: &str) -> Result<(), IncusError> {
@@ -191,10 +191,10 @@ pub async fn delete_instance(instance_name: &str) -> Result<(), IncusError> {
 /// # Examples
 ///
 /// ```ignore
-/// # use vestacp_tui_lib::incus::launch_instance;
+/// # use vestacp::incus::launch_instance;
 /// let yaml_config = "cpu: 2\nmemory: 4GB";
 /// launch_instance("ubuntu:22.04", "my-instance", yaml_config).await?;
-/// # Ok::<(), vestacp_tui_lib::incus::IncusError>(())
+/// # Ok::<(), vestacp::incus::IncusError>(())
 /// ```
 #[tracing::instrument(skip(yaml_config), err)]
 pub async fn launch_instance(

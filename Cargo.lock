@@ -3103,26 +3103,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vestacp-tui"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "crossterm 0.29.0",
- "futures",
- "itertools 0.14.0",
- "rand",
- "ratatui",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tui-input",
- "vestacp-tui-lib",
-]
-
-[[package]]
-name = "vestacp-tui-lib"
+name = "vestacp"
 version = "0.1.0"
 dependencies = [
  "aws-config",
@@ -3142,6 +3123,25 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "vestacp-tui"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "crossterm 0.29.0",
+ "futures",
+ "itertools 0.14.0",
+ "rand",
+ "ratatui",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tui-input",
+ "vestacp",
 ]
 
 [[package]]

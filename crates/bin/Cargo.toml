@@ -6,7 +6,7 @@ rust-version = "1.85.0"
 build = "build.rs"
 
 [dependencies]
-vestacp-tui-lib = { path = "../lib" }
+vestacp = { path = "../lib" }
 ratatui = { version = "0.29", features = ["unstable-widget-ref"] }
 rand = "0.9"
 tracing = "0.1.41"

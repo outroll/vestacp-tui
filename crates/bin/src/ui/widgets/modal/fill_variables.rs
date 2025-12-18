@@ -12,9 +12,9 @@ use ratatui::widgets::{Block, Row, Table, TableState};
 use tracing::error;
 use tui_input::{Input, backend::crossterm::EventHandler as _};
 
-use vestacp_tui_lib::incus::clean_identifier;
-use vestacp_tui_lib::models::{Instance, Property};
-use vestacp_tui_lib::util::Cursor;
+use vestacp::incus::clean_identifier;
+use vestacp::models::{Instance, Property};
+use vestacp::util::Cursor;
 
 use crate::state::Focus;
 use crate::ui::widgets::modal::{
@@ -226,7 +226,7 @@ impl Modal for FillVariables {
                 error!(?self.property.instances);
 
                 // Check if Belljar config exists
-                use vestacp_tui_lib::models::BelljarConfig;
+                use vestacp::models::BelljarConfig;
                 let needs_email = !self.property.domain.is_empty()
                     && !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists();
 
@@ -251,8 +251,7 @@ impl Modal for FillVariables {
                         // Add to list and save
                         props.push(property.clone());
                         if let Err(e) =
-                            vestacp_tui_lib::models::Property::save_properties(&props, &settings)
-                                .await
+                            vestacp::models::Property::save_properties(&props, &settings).await
                         {
                             tracing::error!(?e, "Failed to save properties");
                             return;
@@ -272,7 +271,7 @@ impl Modal for FillVariables {
                 let property = self.property.clone();
 
                 state.background_task_tracker.spawn(async move {
-                    use vestacp_tui_lib::models::{BelljarConfig, BelljarConfigAccess};
+                    use vestacp::models::{BelljarConfig, BelljarConfigAccess};
                     let mut property = property;
 
                     // Create instances
@@ -284,7 +283,7 @@ impl Modal for FillVariables {
                     // Add to list and save
                     props.push(property.clone());
                     if let Err(e) =
-                        vestacp_tui_lib::models::Property::save_properties(&props, &settings).await
+                        vestacp::models::Property::save_properties(&props, &settings).await
                     {
                         tracing::error!(?e, "Failed to save properties");
                         return;

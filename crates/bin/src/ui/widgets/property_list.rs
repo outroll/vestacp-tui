@@ -9,8 +9,8 @@ use ratatui::widgets::{Paragraph, Row, StatefulWidget, Table, TableState, Wrap};
 
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
-use vestacp_tui_lib::models::Property;
-use vestacp_tui_lib::models::status::InstanceStatus;
+use vestacp::models::Property;
+use vestacp::models::status::InstanceStatus;
 
 #[derive(Debug, Default, Clone)]
 pub struct PropertyList {

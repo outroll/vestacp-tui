@@ -5,8 +5,8 @@ use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
 use tracing::error;
 
-use vestacp_tui_lib::models::Instance;
-use vestacp_tui_lib::models::snapshot::InstanceSnapshot;
+use vestacp::models::Instance;
+use vestacp::models::snapshot::InstanceSnapshot;
 
 use crate::ui::widgets::modal::Modal;
 use crate::ui::widgets::modal::{ModalAction, ModalStateAccess, modal_block};

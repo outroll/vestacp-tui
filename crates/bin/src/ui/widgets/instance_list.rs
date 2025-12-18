@@ -10,9 +10,9 @@ use tracing::trace;
 
 use crate::state::Focus;
 use crate::ui::clickable::{Clickable, ClickableItem, ClickableStateAccess};
-use vestacp_tui_lib::models::snapshot::InstanceSnapshot;
-use vestacp_tui_lib::models::status::InstanceStatus;
-use vestacp_tui_lib::models::{Instance, Property};
+use vestacp::models::snapshot::InstanceSnapshot;
+use vestacp::models::status::InstanceStatus;
+use vestacp::models::{Instance, Property};
 
 #[derive(Debug, Default, Clone)]
 pub struct InstanceTable {

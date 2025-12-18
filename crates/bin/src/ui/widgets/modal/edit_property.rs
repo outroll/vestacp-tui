@@ -13,7 +13,7 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_tui_lib::models::Property;
+use vestacp::models::Property;
 
 use crate::dbg;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
@@ -182,13 +182,13 @@ impl Modal for EditProperty {
                 let property = self.property.clone();
                 state.background_task_tracker.spawn(async move {
                     // Save properties
-                    if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
+                    if let Err(e) = vestacp::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save edited property: {}", e);
                         return;
                     }
 
                     // Update Belljar config if it exists
-                    use vestacp_tui_lib::models::{BelljarConfig, BelljarConfigAccess};
+                    use vestacp::models::{BelljarConfig, BelljarConfigAccess};
                     if let Ok(config) =
                         BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
                         && let Err(e) = property.upsert_belljar_config(&config.email).await

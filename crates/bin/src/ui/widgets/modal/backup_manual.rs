@@ -11,9 +11,9 @@ use tracing::{debug, error};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_tui_lib::models::snapshot::{CreateSnapshotRequest, InstanceSnapshot};
-use vestacp_tui_lib::models::{BackupMetadata, BackupType};
-use vestacp_tui_lib::s3;
+use vestacp::models::snapshot::{CreateSnapshotRequest, InstanceSnapshot};
+use vestacp::models::{BackupMetadata, BackupType};
+use vestacp::s3;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
@@ -46,10 +46,7 @@ enum BackupFormField {
 
 impl BackupManualModal {
     /// Creates a new manual backup modal for the given instance.
-    pub(crate) fn new(
-        instance_name: String,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) -> Self {
+    pub(crate) fn new(instance_name: String, settings: &vestacp::models::Settings) -> Self {
         // Pre-select last used backup type and S3 destination
         let backup_type = settings.last_backup_type.unwrap_or(BackupType::Snapshot);
         let selected_s3_destination = if backup_type == BackupType::Backup {
@@ -82,7 +79,7 @@ impl BackupManualModal {
         }
     }
 
-    fn handle_navigation(&mut self, event: &Event, settings: &vestacp_tui_lib::models::Settings) {
+    fn handle_navigation(&mut self, event: &Event, settings: &vestacp::models::Settings) {
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Up, ..
@@ -238,7 +235,7 @@ impl BackupManualModal {
         instance_name: &str,
         backup_name: &str,
         s3_destination_id: &str,
-        settings: &vestacp_tui_lib::models::Settings,
+        settings: &vestacp::models::Settings,
     ) -> Result<(), Box<dyn std::error::Error + Send>> {
         // Find S3 destination
         let s3_dest = settings
@@ -291,12 +288,7 @@ impl BackupManualModal {
         Ok(())
     }
 
-    fn render_form(
-        &mut self,
-        area: Rect,
-        buf: &mut Buffer,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) {
+    fn render_form(&mut self, area: Rect, buf: &mut Buffer, settings: &vestacp::models::Settings) {
         Clear.render(area, buf);
 
         let chunks = Layout::vertical([
@@ -446,11 +438,7 @@ impl Modal for BackupManualModal {
 
         // Clone settings to avoid borrow issues
         // FIXME: Need proper way to access settings
-        self.render_form(
-            inner,
-            f.buffer_mut(),
-            &vestacp_tui_lib::models::Settings::default(),
-        );
+        self.render_form(inner, f.buffer_mut(), &vestacp::models::Settings::default());
 
         // Show error if any
         if let Some(error) = &self.error_message {

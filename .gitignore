@@ -13,8 +13,9 @@ target/
 vestacp_tui.json
 *.log
 
-# Belljar config (but keep example)
+# Belljar config and binary (but keep example config)
 belljar/config.json
+belljar/belljard
 
 CLAUDE.md
 result

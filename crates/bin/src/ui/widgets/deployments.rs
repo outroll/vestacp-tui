@@ -3,7 +3,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Row, Table, TableState, Widget};
 
-use vestacp_tui_lib::models::Deployment;
+use vestacp::models::Deployment;
 
 pub struct Deployments<'a> {
     pub deployments: &'a [Deployment],

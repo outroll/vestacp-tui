@@ -164,7 +164,7 @@ impl Property {
     /// # Examples
     ///
     /// ```
-    /// # use vestacp_tui_lib::models::Property;
+    /// # use vestacp::models::Property;
     /// let aliases: Vec<String> = Property::parse_semi_separated("www.example.com; api.example.com; ").collect();
     /// assert_eq!(aliases, vec!["www.example.com", "api.example.com"]);
     /// ```

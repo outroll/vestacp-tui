@@ -14,9 +14,9 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_tui_lib::models::{BackupDestination, Property};
-use vestacp_tui_lib::scheduler::InstanceSchedule;
-use vestacp_tui_lib::scheduler::schedule::Schedule;
+use vestacp::models::{BackupDestination, Property};
+use vestacp::scheduler::InstanceSchedule;
+use vestacp::scheduler::schedule::Schedule;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
@@ -102,11 +102,7 @@ impl ScheduleForm {
         self.focused_field = FormField::Name;
     }
 
-    fn load_from(
-        &mut self,
-        schedule: &InstanceSchedule,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) {
+    fn load_from(&mut self, schedule: &InstanceSchedule, settings: &vestacp::models::Settings) {
         self.name = Input::default().with_value(schedule.name.clone());
         self.backup_type = schedule.destination.clone();
 
@@ -142,7 +138,7 @@ impl ScheduleForm {
             Schedule::weekly(),
             Schedule::daily(),
             Schedule::custom(
-                vestacp_tui_lib::cron::Schedule::from_str("0 0 2 * * * *")
+                vestacp::cron::Schedule::from_str("0 0 2 * * * *")
                     .expect("Hardcoded schedule cron failed to parse"),
                 7,
             ),
@@ -212,7 +208,7 @@ impl SchedulerModal {
         }
     }
 
-    fn handle_form_events(&mut self, event: &Event, settings: &vestacp_tui_lib::models::Settings) {
+    fn handle_form_events(&mut self, event: &Event, settings: &vestacp::models::Settings) {
         let is_custom_period = self.form.period_selection.selected() == Some(3);
         let is_s3_backup = matches!(self.form.backup_type, BackupDestination::S3 { .. });
 
@@ -377,7 +373,7 @@ impl SchedulerModal {
                     return Ok(ModalAction::None);
                 }
 
-                let cron = match vestacp_tui_lib::cron::Schedule::from_str(cron_str) {
+                let cron = match vestacp::cron::Schedule::from_str(cron_str) {
                     Ok(cron) => cron,
                     Err(e) => {
                         self.error_message = Some(format!("Invalid cron expression: {e}"));
@@ -480,7 +476,7 @@ impl SchedulerModal {
         let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
         state.background_task_tracker.spawn(async move {
-            if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
+            if let Err(e) = vestacp::persistence::save(&props, &settings).await {
                 error!("Failed to save property after scheduler update: {}", e);
             }
         });
@@ -612,12 +608,7 @@ impl SchedulerModal {
         StatefulWidget::render(list, area, buf, &mut self.list_state);
     }
 
-    fn render_form(
-        &mut self,
-        area: Rect,
-        buf: &mut Buffer,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) {
+    fn render_form(&mut self, area: Rect, buf: &mut Buffer, settings: &vestacp::models::Settings) {
         Clear.render(area, buf);
 
         let _title = match &self.view {
@@ -891,11 +882,7 @@ impl Modal for SchedulerModal {
             }
             SchedulerView::Create | SchedulerView::Edit { .. } => {
                 // Need settings reference - will use default for now
-                self.render_form(
-                    area,
-                    f.buffer_mut(),
-                    &vestacp_tui_lib::models::Settings::default(),
-                );
+                self.render_form(area, f.buffer_mut(), &vestacp::models::Settings::default());
             }
         }
 

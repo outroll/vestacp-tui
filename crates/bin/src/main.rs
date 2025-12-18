@@ -10,7 +10,7 @@ use crossterm::terminal::{
 use ratatui::prelude::*;
 use tracing::{debug, error, info, warn};
 
-use vestacp_tui_lib::models::PersistencyError;
+use vestacp::models::PersistencyError;
 
 use crate::state::State;
 
@@ -101,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Initialize templates
-    if let Err(err) = vestacp_tui_lib::models::Template::initialize_templates().await {
+    if let Err(err) = vestacp::models::Template::initialize_templates().await {
         warn!(
             ?err,
             "Failed to initialize templates, continuing with empty collection"
@@ -113,10 +113,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
-    let (properties, settings) = match vestacp_tui_lib::persistence::load().await {
+    let (properties, settings) = match vestacp::persistence::load().await {
         Err(PersistencyError::IO(err)) if err.kind() == std::io::ErrorKind::NotFound => {
             warn!("No save file found. Starting with no properties and default settings.");
-            (vec![], vestacp_tui_lib::models::Settings::default())
+            (vec![], vestacp::models::Settings::default())
         }
         Err(err) => {
             return Err(Box::new(err));
@@ -146,7 +146,7 @@ async fn run_tui() -> Result<(), Box<dyn std::error::Error>> {
     // Check if an update should be applied
     if let Some(release) = state.pending_update {
         info!("Applying pending update to version {}", release.version);
-        if let Err(err) = vestacp_tui_lib::self_update::download_and_apply_update(release).await {
+        if let Err(err) = vestacp::self_update::download_and_apply_update(release).await {
             error!(?err, "Failed to apply update");
             return Err(err);
         }

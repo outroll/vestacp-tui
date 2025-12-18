@@ -4,7 +4,7 @@ use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use vestacp_tui_lib::models::AutoUpdateSetting;
+use vestacp::models::AutoUpdateSetting;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 

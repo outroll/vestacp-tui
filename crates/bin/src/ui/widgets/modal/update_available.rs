@@ -4,8 +4,8 @@ use ratatui::layout::{Constraint, Flex, Layout};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use vestacp_tui_lib::models::AutoUpdateSetting;
-use vestacp_tui_lib::self_update::CustomRelease;
+use vestacp::models::AutoUpdateSetting;
+use vestacp::self_update::CustomRelease;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
@@ -41,7 +41,7 @@ impl UpdateAvailable {
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
                 state.background_task_tracker.spawn(async move {
-                    if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
+                    if let Err(e) = vestacp::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save settings after autoupdate change: {}", e);
                     }
                 });
@@ -61,7 +61,7 @@ impl UpdateAvailable {
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
                 state.background_task_tracker.spawn(async move {
-                    if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
+                    if let Err(e) = vestacp::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save settings after autoupdate change: {}", e);
                     }
                 });

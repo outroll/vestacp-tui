@@ -65,7 +65,7 @@ impl Modal for BackupChoiceModal {
                 return Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
                     super::BackupManualModal::new(
                         self.instance_name.clone(),
-                        &vestacp_tui_lib::models::Settings::default(),
+                        &vestacp::models::Settings::default(),
                     ),
                 ))));
             }
@@ -85,7 +85,7 @@ impl Modal for BackupChoiceModal {
                         Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
                             super::BackupManualModal::new(
                                 self.instance_name.clone(),
-                                &vestacp_tui_lib::models::Settings::default(),
+                                &vestacp::models::Settings::default(),
                             ),
                         ))))
                     }
