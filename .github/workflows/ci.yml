@@ -19,7 +19,7 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v21
         with:
-          use-flakehub: false
+          determinate: false
 
       - uses: DeterminateSystems/magic-nix-cache-action@v13
         with:
@@ -78,7 +78,7 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v21
         with:
-          use-flakehub: false
+          determinate: false
 
       - uses: DeterminateSystems/magic-nix-cache-action@v13
         with:
