@@ -8,7 +8,10 @@ set -eu
 # Configuration
 BINARY_NAME="vestacp-tui"
 INSTALL_DIR="/usr/local/bin"
+BELLJAR_DIR="${BELLJAR_DIR:-/opt/belljar}"
 RELEASE_URL="${VESTACP_RELEASE_URL:-http://localhost:3000/releases/latest}"
+BELLJAR_BASE_URL="https://get.vestacp.com/belljar"
+BELLJAR_METADATA_URL="${BELLJAR_BASE_URL}/belljard.json"
 
 # Colors
 RED='\033[0;31m'
@@ -66,13 +69,22 @@ get_install_cmd() {
     esac
 }
 
-# Detect architecture
+# Detect architecture for vestacp-tui
 detect_arch() {
     case "$(uname -m)" in
         x86_64|amd64) echo "x86_64" ;;
         aarch64|arm64) echo "aarch64" ;;
         armv7l) echo "armv7" ;;
         *) print_error "Unsupported architecture: $(uname -m)"; exit 1 ;;
+    esac
+}
+
+# Detect architecture for belljar (uses different naming)
+detect_belljar_arch() {
+    case "$(uname -m)" in
+        x86_64|amd64) echo "amd64" ;;
+        aarch64|arm64) echo "arm64" ;;
+        *) print_error "Unsupported architecture for belljar: $(uname -m)"; exit 1 ;;
     esac
 }
 
@@ -109,6 +121,111 @@ json_get() {
     grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | sed 's/.*"\([^"]*\)".*/\1/' | head -n 1
 }
 
+# Install belljar
+install_belljar() {
+    printf "\n${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
+    print_info "Installing Belljar - Reverse Proxy with Auto SSL"
+    printf "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n\n"
+
+    print_info "Belljar provides:"
+    printf "  ${GREEN}✓${NC} Automatic Let's Encrypt SSL certificates\n"
+    printf "  ${GREEN}✓${NC} Zero-config HTTPS for your containers\n"
+    printf "  ${GREEN}✓${NC} Production-ready reverse proxy\n"
+    printf "\n"
+
+    # Detect architecture
+    BELLJAR_ARCH=$(detect_belljar_arch)
+    print_info "Architecture: $BELLJAR_ARCH"
+
+    # Fetch metadata
+    print_info "Fetching belljar metadata..."
+    BELLJAR_JSON=$(download "$BELLJAR_METADATA_URL") || {
+        print_error "Failed to fetch belljar metadata from $BELLJAR_METADATA_URL"
+        return 1
+    }
+
+    BELLJAR_VERSION=$(echo "$BELLJAR_JSON" | json_get "version")
+    if [ -z "$BELLJAR_VERSION" ]; then
+        print_error "Failed to parse belljar version"
+        return 1
+    fi
+    print_info "Belljar version: $BELLJAR_VERSION"
+
+    # Construct download URL
+    BELLJAR_URL="${BELLJAR_BASE_URL}/linux/${BELLJAR_ARCH}/belljard"
+    print_info "Belljar URL: $BELLJAR_URL"
+
+    # Check sudo requirement
+    SUDO=""
+    if [ ! -w "$(dirname "$BELLJAR_DIR")" ] && [ ! -w "$BELLJAR_DIR" ] 2>/dev/null; then
+        if command_exists sudo; then
+            SUDO="sudo"
+            print_warn "Requires sudo for belljar installation to $BELLJAR_DIR"
+        else
+            print_error "Cannot write to $BELLJAR_DIR and sudo unavailable"
+            return 1
+        fi
+    fi
+
+    # Create belljar directory
+    print_info "Creating belljar directory: $BELLJAR_DIR"
+    $SUDO mkdir -p "$BELLJAR_DIR" || {
+        print_error "Failed to create directory: $BELLJAR_DIR"
+        return 1
+    }
+
+    # Download belljar binary
+    BELLJAR_TEMP=$(mktemp)
+    print_info "Downloading belljar binary..."
+    if ! download "$BELLJAR_URL" "$BELLJAR_TEMP"; then
+        print_error "Failed to download belljar from $BELLJAR_URL"
+        rm -f "$BELLJAR_TEMP"
+        return 1
+    fi
+
+    # Install binary
+    print_info "Installing belljard to $BELLJAR_DIR/belljard..."
+    $SUDO mv "$BELLJAR_TEMP" "$BELLJAR_DIR/belljard" || {
+        print_error "Failed to install belljard"
+        rm -f "$BELLJAR_TEMP"
+        return 1
+    }
+    $SUDO chmod +x "$BELLJAR_DIR/belljard"
+
+    printf "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
+    print_info "Belljar installation complete!"
+    printf "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n\n"
+
+    print_info "Binary installed: $BELLJAR_DIR/belljard"
+
+    # Check for config file
+    if [ ! -f "$BELLJAR_DIR/config.json" ]; then
+        printf "\n${YELLOW}Next steps:${NC}\n"
+        printf "  1. Run ${GREEN}vestacp-tui${NC} to manage containers and configure belljar\n"
+        printf "  2. vestacp-tui will automatically create ${GREEN}$BELLJAR_DIR/config.json${NC}\n"
+        printf "  3. Start belljard to enable HTTPS with automatic SSL\n"
+        printf "\n"
+        print_info "vestacp-tui provides a UI to configure belljar domains and SSL settings"
+    else
+        printf "\n${GREEN}Config found!${NC} You can manage it via vestacp-tui or edit directly.\n"
+    fi
+
+    # Offer to run belljard
+    printf "\nRun belljard now? [Y/n]: "
+    read -r run_now
+    case "$run_now" in
+        n|N)
+            print_info "To start belljard later: ${GREEN}cd $BELLJAR_DIR && sudo ./belljard${NC}"
+            ;;
+        *)
+            print_info "Starting belljard..."
+            cd "$BELLJAR_DIR" && $SUDO ./belljard
+            ;;
+    esac
+
+    return 0
+}
+
 # Main installation
 main() {
     print_info "Starting vestacp-tui installer..."
@@ -138,15 +255,35 @@ main() {
     print_info "Release URL: $RELEASE_URL"
 
     # Ask user what they want to do
-    printf "\nWhat would you like to do?\n"
-    printf "  1) Install to %s (default)\n" "$INSTALL_DIR"
-    printf "  2) Download only\n"
-    printf "Enter choice [1-2]: "
+    printf "\n${GREEN}Belljar${NC} is a reverse proxy with automatic Let's Encrypt SSL certificates.\n"
+    printf "It works seamlessly with vestacp-tui for production deployments.\n"
+    printf "\nWhat would you like to install?\n"
+    printf "  1) vestacp-tui + ${GREEN}belljar${NC} (recommended for production)\n"
+    printf "  2) vestacp-tui only\n"
+    printf "  3) belljar only\n"
+    printf "  4) Download vestacp-tui only (no install)\n"
+    printf "Enter choice [1-4] (default: 1): "
     read -r choice
 
     case "$choice" in
+        1|"")
+            MODE="install"
+            INSTALL_BELLJAR=true
+            print_info "Installing vestacp-tui + belljar (recommended)"
+            ;;
         2)
+            MODE="install"
+            INSTALL_BELLJAR=false
+            print_info "Installing vestacp-tui only"
+            ;;
+        3)
+            MODE="belljar_only"
+            INSTALL_BELLJAR=true
+            print_info "Installing belljar only"
+            ;;
+        4)
             MODE="download"
+            INSTALL_BELLJAR=false
             DOWNLOAD_DIR="${VESTACP_DOWNLOAD_DIR:-$(pwd)/vestacp-tui}"
 
             # Check if directory already exists
@@ -159,15 +296,17 @@ main() {
             print_info "Download mode selected"
             print_info "Output directory: $DOWNLOAD_DIR"
             ;;
-        1|"")
-            MODE="install"
-            print_info "Install mode selected"
-            ;;
         *)
             print_error "Invalid choice"
             exit 1
             ;;
     esac
+
+    # Handle belljar-only installation
+    if [ "$MODE" = "belljar_only" ]; then
+        install_belljar
+        exit $?
+    fi
 
     # Fetch release info
     print_info "Fetching release information..."
@@ -260,6 +399,12 @@ main() {
             print_warn "$BINARY_NAME not in PATH"
             print_info "Run directly: $INSTALL_DIR/$BINARY_NAME"
         fi
+    fi
+
+    # Install belljar if requested
+    if [ "$INSTALL_BELLJAR" = true ]; then
+        printf "\n"
+        install_belljar
     fi
 }
 
