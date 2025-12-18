@@ -53,7 +53,7 @@ pub(crate) use backup_manual::BackupManualModal;
 mod backup_choice;
 pub(crate) use backup_choice::BackupChoiceModal;
 
-use vestacp_lite_lib::background_task_tracker::BackgroundTaskTracker;
+use vestacp_tui_lib::background_task_tracker::BackgroundTaskTracker;
 
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
@@ -68,14 +68,14 @@ pub(crate) enum ModalAction {
     /// Close this modal and focus on another element
     TransitionTo(Focus),
     /// Exit the application to apply an update
-    ApplyUpdate(vestacp_lite_lib::self_update::CustomRelease),
+    ApplyUpdate(vestacp_tui_lib::self_update::CustomRelease),
 }
 
 /// A subset of State that modals can mutate
 #[derive(Debug)]
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
-    pub settings: &'a mut vestacp_lite_lib::models::Settings,
+    pub settings: &'a mut vestacp_tui_lib::models::Settings,
     pub background_task_tracker: &'a BackgroundTaskTracker,
 }
 

@@ -160,7 +160,7 @@ pub struct BelljarProperty {
     /// Optional routing and security rules
     ///
     /// Note: This is preserved during merges but not automatically generated
-    /// by vestacp-lite. Users can manually edit this in the config file.
+    /// by vestacp-tui. Users can manually edit this in the config file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<serde_json::Value>,
 }

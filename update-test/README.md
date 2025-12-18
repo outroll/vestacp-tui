@@ -1,6 +1,6 @@
 # Update Test Server
 
-A simple HTTP server to test the self-update functionality of vestacp-lite.
+A simple HTTP server to test the self-update functionality of vestacp-tui.
 
 ## What it does
 
@@ -26,7 +26,7 @@ The server serves the `bat` (a modern `cat`) binary as version `999.0.0` to test
 
 3. The server will run on `http://localhost:3000`
 
-4. In another terminal, run vestacp-lite to test the update:
+4. In another terminal, run vestacp-tui to test the update:
    ```bash
    cd ..
    cargo run
@@ -34,20 +34,20 @@ The server serves the `bat` (a modern `cat`) binary as version `999.0.0` to test
 
 ## How it works
 
-When vestacp-lite starts:
+When vestacp-tui starts:
 1. It queries `http://localhost:3000/releases/latest`
 2. Gets JSON response: `{"version": "999.0.0", "download_url": "http://localhost:3000/download/binary"}`
 3. Compares `999.0.0` with current version (0.1.0)
 4. Downloads the binary from the download_url
 5. Replaces itself with the downloaded binary
-6. The app is now running `bat` instead of vestacp-lite!
+6. The app is now running `bat` instead of vestacp-tui!
 
 ## Testing
 
 After the update completes, you can verify it worked by running:
 ```bash
-./target/debug/vestacp-lite --help
-# Should behave like bat, and display bat --help, not show vestacp-lite help
+./target/debug/vestacp-tui --help
+# Should behave like bat, and display bat --help, not show vestacp-tui help
 ```
 
 ## Notes

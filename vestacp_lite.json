@@ -1,0 +1,50 @@
+{
+  "properties": [
+    {
+      "aliases": [],
+      "custom_params": "",
+      "deployment_key": null,
+      "domain": "",
+      "instances": [
+        {
+          "name": "as-php83-nginx",
+          "schedules": [],
+          "template": {
+            "image": "alpine/3.20/cloud",
+            "name": "php8.3-nginx",
+            "url": "http://localhost:8000/php-nginx.yaml"
+          },
+          "variables": {
+            "cpu": "2",
+            "listen_port": "93",
+            "memory": "4GB"
+          }
+        },
+        {
+          "name": "as-mariadb",
+          "schedules": [],
+          "template": {
+            "image": "alpine/3.20/cloud",
+            "name": "mariadb",
+            "url": "http://localhost:8000/mariadb.yaml"
+          },
+          "variables": {
+            "cpu": "2",
+            "db_name": "prod_db",
+            "db_password": "[redacted]",
+            "db_port": "3372",
+            "db_root_password": "[redacted]",
+            "db_user": "prod_user",
+            "memory": "4GB"
+          }
+        }
+      ],
+      "name": "as",
+      "template": "php8.3-nginx"
+    }
+  ],
+  "settings": {
+    "autoupdate": "prompt"
+  },
+  "version": "0.1.0"
+}

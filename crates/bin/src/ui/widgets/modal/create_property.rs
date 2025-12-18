@@ -12,8 +12,8 @@ use tracing::error;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_lite_lib::models::{Instance, Property, PropertyCreationError, Template};
-use vestacp_lite_lib::util::Cursor;
+use vestacp_tui_lib::models::{Instance, Property, PropertyCreationError, Template};
+use vestacp_tui_lib::util::Cursor;
 
 use crate::state::Focus;
 use crate::ui::widgets::modal::{
@@ -154,7 +154,7 @@ impl CreateProperty {
 
         // Check if Belljar config exists - if not and property has a domain, we need email
         if !property.domain.is_empty() {
-            use vestacp_lite_lib::models::BelljarConfig;
+            use vestacp_tui_lib::models::BelljarConfig;
             if !std::path::Path::new(BelljarConfig::CONFIG_PATH).exists() {
                 tracing::debug!("Belljar config not found, will prompt for email");
                 return Ok(PropertyCreationStatus::NeedEmail(property));
@@ -303,7 +303,7 @@ impl Modal for CreateProperty {
 
                             // Add to list and save
                             props.push(property.clone());
-                            if let Err(e) = vestacp_lite_lib::models::Property::save_properties(
+                            if let Err(e) = vestacp_tui_lib::models::Property::save_properties(
                                 &props, &settings,
                             )
                             .await
@@ -329,11 +329,11 @@ impl Modal for CreateProperty {
                         // Spawn async property finalization
                         state.background_task_tracker.spawn(async move {
                             // Check if Belljar config exists to get email
-                            use vestacp_lite_lib::models::{BelljarConfig, BelljarConfigAccess};
+                            use vestacp_tui_lib::models::{BelljarConfig, BelljarConfigAccess};
                             let email_result = BelljarConfig::load_from_file(BelljarConfig::CONFIG_PATH).await
                                 .map(|config| config.email)
                                 .map_err(|e| {
-                                    if matches!(e, vestacp_lite_lib::models::BelljarError::IO(ref io_e) if io_e.kind() == std::io::ErrorKind::NotFound) {
+                                    if matches!(e, vestacp_tui_lib::models::BelljarError::IO(ref io_e) if io_e.kind() == std::io::ErrorKind::NotFound) {
                                         // Config doesn't exist - we need email from user
                                         // For now, skip Belljar config creation
                                         tracing::warn!("Belljar config not found, skipping Belljar integration");
@@ -352,7 +352,7 @@ impl Modal for CreateProperty {
                             // Add to list and save
                             props.push(property.clone());
                             if let Err(e) =
-                                vestacp_lite_lib::models::Property::save_properties(&props, &settings).await
+                                vestacp_tui_lib::models::Property::save_properties(&props, &settings).await
                             {
                                 tracing::error!(?e, "Failed to save properties");
                                 return;

@@ -1,4 +1,4 @@
-//! Data models for the vestacp-lite application.
+//! Data models for the vestacp-tui application.
 
 use thiserror::Error;
 

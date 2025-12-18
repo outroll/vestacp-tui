@@ -10,7 +10,7 @@ target/
 *.pdb
 
 # Project files
-vestacp_lite.json
+vestacp_tui.json
 *.log
 
 # Belljar config (but keep example)

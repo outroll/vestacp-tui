@@ -1,12 +1,12 @@
 #!/bin/sh
-# Installer for vestacp-lite
+# Installer for vestacp-tui
 # Copyright (c) 2025 Outroll Ltd. All rights reserved.
-# https://github.com/outroll/vestacp-lite
+# https://github.com/outroll/vestacp-tui
 
 set -eu
 
 # Configuration
-BINARY_NAME="vestacp-lite"
+BINARY_NAME="vestacp-tui"
 INSTALL_DIR="/usr/local/bin"
 RELEASE_URL="${VESTACP_RELEASE_URL:-http://localhost:3000/releases/latest}"
 
@@ -111,7 +111,7 @@ json_get() {
 
 # Main installation
 main() {
-    print_info "Starting vestacp-lite installer..."
+    print_info "Starting vestacp-tui installer..."
 
     # Check tar
     if ! command_exists tar; then
@@ -127,7 +127,7 @@ main() {
     # Check Incus
     if ! command_exists incus; then
         print_warn "Incus is not installed or not configured in \$PATH"
-        print_info "vestacp-lite requires Incus to manage containers"
+        print_info "vestacp-tui requires Incus to manage containers"
         print_info "Visit: https://linuxcontainers.org/incus/docs/main/installing/"
         exit 1
     fi
@@ -147,7 +147,7 @@ main() {
     case "$choice" in
         2)
             MODE="download"
-            DOWNLOAD_DIR="${VESTACP_DOWNLOAD_DIR:-$(pwd)/vestacp-lite}"
+            DOWNLOAD_DIR="${VESTACP_DOWNLOAD_DIR:-$(pwd)/vestacp-tui}"
 
             # Check if directory already exists
             if [ -e "$DOWNLOAD_DIR" ]; then

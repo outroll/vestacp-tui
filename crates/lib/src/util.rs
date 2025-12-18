@@ -9,7 +9,7 @@
 ///
 /// ```
 /// # use std::process::Command;
-/// # use vestacp_lite_lib::util::command_to_vec;
+/// # use vestacp_tui_lib::util::command_to_vec;
 /// let mut cmd = Command::new("incus");
 /// cmd.arg("list").arg("--format=json");
 ///
@@ -60,7 +60,7 @@ impl CommandLike for tokio::process::Command {
 /// # Examples
 ///
 /// ```
-/// # use vestacp_lite_lib::util::Cursor;
+/// # use vestacp_tui_lib::util::Cursor;
 /// let items = vec!["apple", "banana", "cherry"];
 /// let mut cursor = Cursor::new(items);
 ///
@@ -90,7 +90,7 @@ where
     /// # Examples
     ///
     /// ```
-    /// # use vestacp_lite_lib::util::Cursor;
+    /// # use vestacp_tui_lib::util::Cursor;
     /// let cursor = Cursor::new(vec![1, 2, 3]);
     /// assert_eq!(cursor.current(), Some(&1));
     /// ```

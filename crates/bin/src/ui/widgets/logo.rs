@@ -39,7 +39,7 @@ impl Widget for &mut Logo {
     where
         Self: Sized,
     {
-        Paragraph::new(Span::raw(format!("VestaCP Lite")).bold().magenta())
+        Paragraph::new(Span::raw(format!("VestaCP tui")).bold().magenta())
             .centered()
             // .block(Block::bordered())
             .render(area, buf);

@@ -11,9 +11,9 @@ use tracing::{debug, error};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_lite_lib::models::{Property, SaveFile};
-use vestacp_lite_lib::scheduler::InstanceSchedule;
-use vestacp_lite_lib::scheduler::schedule::Schedule;
+use vestacp_tui_lib::models::{Property, SaveFile};
+use vestacp_tui_lib::scheduler::InstanceSchedule;
+use vestacp_tui_lib::scheduler::schedule::Schedule;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
 
@@ -297,7 +297,7 @@ impl SchedulerModal {
             &self.property_domain,
             self.instance_id.clone(),
             period,
-            vestacp_lite_lib::models::BackupDestination::LocalSnapshot, // Default to local snapshots for now
+            vestacp_tui_lib::models::BackupDestination::LocalSnapshot, // Default to local snapshots for now
         );
 
         if let Some(property) = state.properties.selected_mut()
@@ -313,7 +313,7 @@ impl SchedulerModal {
         let props = state.properties.properties().cloned().collect::<Vec<_>>();
         let settings = state.settings.clone();
         state.background_task_tracker.spawn(async move {
-            if let Err(e) = vestacp_lite_lib::persistence::save(&props, &settings).await {
+            if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
                 error!("Failed to save property after scheduler update: {}", e);
             }
         });

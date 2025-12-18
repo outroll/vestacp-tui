@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a new feature or improvement for vestacp-lite
+about: Suggest a new feature or improvement for vestacp-tui
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''
@@ -13,7 +13,7 @@ assignees: ''
 ## Motivation / Use Case
 
 <!-- Why do you need this feature? What problem does it solve? -->
-<!-- How would it improve your workflow with vestacp-lite? -->
+<!-- How would it improve your workflow with vestacp-tui? -->
 
 ## Proposed Implementation
 

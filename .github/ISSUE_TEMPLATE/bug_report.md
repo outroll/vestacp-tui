@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a bug to help us improve vestacp-lite
+about: Report a bug to help us improve vestacp-tui
 title: '[BUG] '
 labels: bug
 assignees: ''
@@ -29,13 +29,13 @@ assignees: ''
 - **OS**: <!-- e.g., Ubuntu 24.04, Arch Linux, NixOS -->
 - **Terminal**: <!-- e.g., alacritty, kitty, gnome-terminal -->
 - **Terminal size**: <!-- e.g., 80x24, run `tput cols; tput lines` -->
-- **vestacp-lite version**: <!-- run `git describe --tags` or commit hash -->
+- **vestacp-tui version**: <!-- run `git describe --tags` or commit hash -->
 - **Incus version**: <!-- run `incus --version` -->
 - **Rust version**: <!-- if applicable. run `rustc --version` -->
 
 ## Logs/Output
 
-<!-- Include relevant logs, error messages, or screenshots. Run with `RUST_LOG=DEBUG vestacp-lite` to enable logging -->
+<!-- Include relevant logs, error messages, or screenshots. Run with `RUST_LOG=DEBUG vestacp-tui` to enable logging -->
 
 ```
 <!-- Paste terminal output or error messages here -->

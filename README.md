@@ -1,9 +1,9 @@
-# vestacp-lite
+# vestacp-tui
 
-A modern terminal user interface (TUI) for managing Incus containers. Built with Rust for speed and minimal system dependencies, vestacp-lite provides an intuitive interface for container lifecycle management, project organization, and configuration.
+A modern terminal user interface (TUI) for managing Incus containers. Built with Rust for speed and minimal system dependencies, vestacp-tui provides an intuitive interface for container lifecycle management, project organization, and configuration.
 
 
-![vestacp-lite in usage](https://github.com/user-attachments/assets/7e52e23c-bb94-4715-bf17-3b5f1ac8d61e)
+![vestacp-tui in usage](https://github.com/user-attachments/assets/7e52e23c-bb94-4715-bf17-3b5f1ac8d61e)
 
 
 ## Features
@@ -31,15 +31,15 @@ A modern terminal user interface (TUI) for managing Incus containers. Built with
 ### Installation
 
 ```bash
-git clone https://github.com/outroll/vestacp-lite.git
-cd vestacp-lite
+git clone https://github.com/outroll/vestacp-tui.git
+cd vestacp-tui
 cargo build --release
 ```
 
 ### Running
 
 ```bash
-./target/release/vestacp-lite
+./target/release/vestacp-tui
 ```
 
 **Navigation**:
@@ -68,7 +68,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for complete guidelines.
 
 ## Architecture
 
-vestacp-lite is structured as a TUI application built on:
+vestacp-tui is structured as a TUI application built on:
 - **ratatui**: Terminal UI framework
 - **tokio**: Async runtime for non-blocking operations
 - **reqwest**: HTTP client for Incus REST API communication
@@ -110,6 +110,6 @@ In summary: The source code is available for review, modification, and non-produ
 
 ## Support
 
-- **Issues**: [GitHub Issues](https://github.com/outroll/vestacp-lite/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/outroll/vestacp-lite/discussions) (if enabled)
+- **Issues**: [GitHub Issues](https://github.com/outroll/vestacp-tui/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/outroll/vestacp-tui/discussions) (if enabled)
 - **Documentation**: See [CONTRIBUTING.md](CONTRIBUTING.md) and inline code documentation

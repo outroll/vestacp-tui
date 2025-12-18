@@ -3,7 +3,7 @@
 Template Server
 Serves template definitions and related YAML configuration files via HTTP.
 Programmatically replaces relative URLs in index.json with absolute URLs based on the request host.
-Use VESTA_TEMPLATES_URL=http://localhost:8000/index.json to point VestaCP-lite to this server.
+Use VESTA_TEMPLATES_URL=http://localhost:8000/index.json to point VestaCP-tui to this server.
 """
 
 import json
