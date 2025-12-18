@@ -49,7 +49,7 @@ impl SaveFile {
     ///
     /// Returns a `PersistencyError` if the file cannot be parsed or written.
     pub async fn load() -> Result<Self, crate::models::PersistencyError> {
-        Self::load_from("vestacp_lite.json").await
+        Self::load_from("vestacp_tui.json").await
     }
 
     /// Loads the save file from a specific path.
@@ -85,7 +85,7 @@ impl SaveFile {
     ///
     /// Returns a `PersistencyError` if the data cannot be serialized or the file cannot be written.
     pub async fn save(&self) -> Result<(), crate::models::PersistencyError> {
-        self.save_to("vestacp_lite.json").await
+        self.save_to("vestacp_tui.json").await
     }
 
     /// Saves the save file to a specific path.

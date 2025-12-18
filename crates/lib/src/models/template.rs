@@ -31,7 +31,7 @@ pub static TEMPLATES: OnceCell<HashMap<String, Arc<RwLock<Template>>>> = OnceCel
 /// # Examples
 ///
 /// ```
-/// # use vestacp_lite_lib::models::Template;
+/// # use vestacp_tui_lib::models::Template;
 /// let template = Template {
 ///     name: "wordpress".to_string(),
 ///     description: "WordPress with MySQL".to_string(),
@@ -277,7 +277,7 @@ impl InstanceTemplate {
     /// # Examples
     ///
     /// ```
-    /// # use vestacp_lite_lib::models::InstanceTemplate;
+    /// # use vestacp_tui_lib::models::InstanceTemplate;
     /// let template = "cpu: {{cpu| default('2')}}\nmemory: {{memory| default('4GB')}}";
     /// let vars = InstanceTemplate::find_vars(template);
     ///

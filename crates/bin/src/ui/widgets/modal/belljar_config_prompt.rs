@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Paragraph};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use vestacp_lite_lib::models::{BelljarConfig, BelljarConfigAccess, Property};
+use vestacp_tui_lib::models::{BelljarConfig, BelljarConfigAccess, Property};
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 

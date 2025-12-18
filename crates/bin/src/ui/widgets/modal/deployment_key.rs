@@ -139,7 +139,7 @@ impl Modal for DeploymentKey {
                 let props = state.properties.properties().cloned().collect::<Vec<_>>();
                 let settings = state.settings.clone();
                 state.background_task_tracker.spawn(async move {
-                    if let Err(e) = vestacp_lite_lib::persistence::save(&props, &settings).await {
+                    if let Err(e) = vestacp_tui_lib::persistence::save(&props, &settings).await {
                         tracing::error!("Failed to save new property: {}", e);
                     }
                 });

@@ -28,7 +28,7 @@ pub(crate) enum ClientError {
              - File system permissions issues\n\
              \n\
              Troubleshooting:\n\
-             - Check 'vestacp-lite.log' for error messages\n\
+             - Check 'vestacp-tui.log' for error messages\n\
              - Try running with '--daemon' flag separately to see startup messages\n\
              - Ensure no other instance is running on port 127.0.0.1:34567"
     )]

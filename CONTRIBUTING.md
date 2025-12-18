@@ -1,6 +1,6 @@
-# Contributing to vestacp-lite
+# Contributing to vestacp-tui
 
-Thank you for your interest in contributing to vestacp-lite! This guide will help you get started with contributing to our terminal-based Incus container management tool.
+Thank you for your interest in contributing to vestacp-tui! This guide will help you get started with contributing to our terminal-based Incus container management tool.
 
 ## Table of Contents
 - [Getting Started](#getting-started)
@@ -25,7 +25,7 @@ Before writing code, please familiarize yourself with our [issue-first workflow]
 
 ### System Requirements
 
-vestacp-lite is designed with minimal system dependencies:
+vestacp-tui is designed with minimal system dependencies:
 
 - **Required**:
   - Rust (stable toolchain, managed via `rust-toolchain.toml`)
@@ -38,8 +38,8 @@ vestacp-lite is designed with minimal system dependencies:
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/outroll/vestacp-lite.git
-   cd vestacp-lite
+   git clone https://github.com/outroll/vestacp-tui.git
+   cd vestacp-tui
    ```
 
 2. **Choose your setup method**:

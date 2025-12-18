@@ -4,8 +4,8 @@ use std::time::Duration;
 use ratatui::DefaultTerminal;
 use ratatui::layout::Rect;
 
-use vestacp_lite_lib::background_task_tracker::BackgroundTaskTracker;
-use vestacp_lite_lib::models::{AutoUpdateSetting, Property, Settings};
+use vestacp_tui_lib::background_task_tracker::BackgroundTaskTracker;
+use vestacp_tui_lib::models::{AutoUpdateSetting, Property, Settings};
 
 use crate::event_handler::{EventHandler, EventKind};
 use crate::ui::widgets::modal::{ErrorMessage, Modal};
@@ -51,7 +51,7 @@ pub(crate) struct State {
     pub settings: Settings,
 
     /// Pending update to apply (will exit and update if Some)
-    pub(crate) pending_update: Option<vestacp_lite_lib::self_update::CustomRelease>,
+    pub(crate) pending_update: Option<vestacp_tui_lib::self_update::CustomRelease>,
 
     /// Tracks active background tasks for UI feedback
     pub(crate) background_task_tracker: BackgroundTaskTracker,
@@ -106,7 +106,7 @@ impl State {
         if self.settings.autoupdate != AutoUpdateSetting::Never {
             let sender = event_handler.sender();
             self.spawn_tracked(async move {
-                if let Ok(Some(release)) = vestacp_lite_lib::self_update::check_for_update().await {
+                if let Ok(Some(release)) = vestacp_tui_lib::self_update::check_for_update().await {
                     let _ = sender.send(EventKind::UpdateAvailable(release));
                 }
             });
@@ -165,7 +165,7 @@ impl State {
     /// Reloads properties and settings from disk, and updates instance status from Incus.
     async fn update(&mut self) {
         // Reload properties and settings from disk
-        match vestacp_lite_lib::persistence::load().await {
+        match vestacp_tui_lib::persistence::load().await {
             Ok((properties, settings)) => {
                 self.properties.reload(properties);
                 self.settings = settings;

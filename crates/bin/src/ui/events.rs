@@ -12,7 +12,7 @@ use crate::ui::widgets::modal::{
     ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal, SmallScreen,
     SnapshotSelection,
 };
-use vestacp_lite_lib::models::{TEMPLATES, Template};
+use vestacp_tui_lib::models::{TEMPLATES, Template};
 
 impl State {
     /// Handle input events and update the UI state accordingly.
@@ -355,7 +355,7 @@ impl State {
         let settings = self.settings.clone();
         self.spawn_tracked(async move {
             if let Err(e) =
-                vestacp_lite_lib::models::Property::save_properties(&properties, &settings).await
+                vestacp_tui_lib::models::Property::save_properties(&properties, &settings).await
             {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }

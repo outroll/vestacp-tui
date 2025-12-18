@@ -16,13 +16,13 @@ config:
       - php-pdo
       - php-zip
       - php-mysqli
-      - php-sqlite3
+      - php-sqtui3
       - php-pdo_pgsql
       - php-bcmath
       - php-gd
       - php-odbc
       - php-pdo_mysql
-      - php-pdo_sqlite
+      - php-pdo_sqtui
       - php-gettext
       - php-xml
       - php-xmlreader

@@ -94,18 +94,18 @@
             overlays = [ (import inputs.rust-overlay) ];
           };
 
-          packages.default = self'.packages.vestacp-lite;
+          packages.default = self'.packages.vestacp-tui;
           devShells.default = self'.devShells.stable;
 
           # No features used so far
-          packages.vestacp-lite = (rustPackage "");
+          packages.vestacp-tui = (rustPackage "");
           # Fully static binary for universal Linux distribution support
-          packages.vestacp-lite-static = (rustPackageStatic "");
+          packages.vestacp-tui-static = (rustPackageStatic "");
 
           # Cross-compilation targets for releases
-          packages.vestacp-lite-x86_64-unknown-linux-musl = self'.packages.vestacp-lite-static;
+          packages.vestacp-tui-x86_64-unknown-linux-musl = self'.packages.vestacp-tui-static;
 
-          packages.vestacp-lite-i686-unknown-linux-musl =
+          packages.vestacp-tui-i686-unknown-linux-musl =
             let
               crossPkgs = import inputs.nixpkgs {
                 inherit system;
@@ -129,7 +129,7 @@
                 dontAutoPatchelf = true;
               };
 
-          packages.vestacp-lite-aarch64-unknown-linux-musl =
+          packages.vestacp-tui-aarch64-unknown-linux-musl =
             let
               crossPkgs = import inputs.nixpkgs {
                 inherit system;

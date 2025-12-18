@@ -52,7 +52,7 @@ pub enum PropertyCreationError {
 }
 
 /// A property represents a deployable service consisting of one or more instances.
-/// The main unit of management in vestacp-lite.
+/// The main unit of management in vestacp-tui.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Property {
     /// The unique name of the property
@@ -157,14 +157,14 @@ mod serde_template_by_name {
 impl Property {
     /// Separator character used between aliases in configuration strings.
     pub const ALIASES_SEPARATOR: &str = ";";
-    const SAVE_PATH: &str = "vestacp_lite.json";
+    const SAVE_PATH: &str = "vestacp_tui.json";
 
     /// Parses a semicolon-separated string into a set of trimmed, non-empty strings.
     ///
     /// # Examples
     ///
     /// ```
-    /// # use vestacp_lite_lib::models::Property;
+    /// # use vestacp_tui_lib::models::Property;
     /// let aliases: Vec<String> = Property::parse_semi_separated("www.example.com; api.example.com; ").collect();
     /// assert_eq!(aliases, vec!["www.example.com", "api.example.com"]);
     /// ```
