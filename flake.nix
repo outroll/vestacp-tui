@@ -38,8 +38,7 @@
             python313
           ];
 
-          # Read from bin crate since that's what we're building
-          cargoToml = builtins.fromTOML (builtins.readFile ./crates/bin/Cargo.toml);
+          cargoToml = builtins.fromTOML (builtins.readFile ./Cargo.toml);
           msrv = cargoToml.package.rust-version;
 
           rustPackage =
