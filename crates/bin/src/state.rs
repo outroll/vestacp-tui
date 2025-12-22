@@ -160,6 +160,16 @@ impl State {
                         self.popup_message = Some(PopupMessage::error(err));
                     }
                 },
+                EventKind::BackupResult(result) => match result {
+                    Ok(msg) => {
+                        tracing::info!("Backup operation completed: {}", msg);
+                        self.popup_message = Some(PopupMessage::success(msg));
+                    }
+                    Err(err) => {
+                        tracing::error!(error = %err, "Backup operation failed");
+                        self.popup_message = Some(PopupMessage::error(err));
+                    }
+                },
             }
 
             self.update().await;

@@ -15,6 +15,8 @@ pub(crate) enum EventKind {
     UpdateAvailable(CustomRelease),
     /// Result of S3 connection test (Ok for success, Err with message for failure)
     S3TestResult(Result<(), String>),
+    /// Result of backup/snapshot creation (Ok with success message, Err with error message)
+    BackupResult(Result<String, String>),
 }
 
 #[derive(Debug)]

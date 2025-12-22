@@ -358,12 +358,9 @@ impl State {
         self.focus = Focus::Modal(Box::new(SettingsChanged::new(self.settings.autoupdate)));
 
         // Save settings to disk
-        let properties: Vec<_> = self.properties.properties().cloned().collect();
         let settings = self.settings.clone();
         self.spawn_tracked(async move {
-            if let Err(e) =
-                vestacp_tui_lib::models::Property::save_properties(&properties, &settings).await
-            {
+            if let Err(e) = settings.save().await {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }
         });

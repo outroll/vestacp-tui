@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{BackupType, S3Destination};
+use crate::models::{BackupType, PersistencyError, S3Destination, SaveFile};
 
 /// Auto-update behavior settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,4 +58,21 @@ pub struct Settings {
     /// Last used S3 destination ID (for UI convenience)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_s3_destination_id: Option<String>,
+}
+
+impl Settings {
+    /// Saves settings to disk, preserving existing properties.
+    ///
+    /// This method loads the current properties from the save file and
+    /// saves them along with the updated settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PersistencyError` if the file cannot be read, parsed,
+    /// or written.
+    pub async fn save(&self) -> Result<(), PersistencyError> {
+        let mut save_file = SaveFile::load().await?;
+        save_file.settings = self.clone();
+        save_file.save().await
+    }
 }

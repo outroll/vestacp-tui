@@ -42,8 +42,8 @@ static S3_FORM_MENU: &[MenuItem] = &[
 
 /// Modal for managing S3 destination configurations.
 pub(crate) struct S3DestinationsModal {
-    /// List of destination IDs
-    destination_ids: Vec<String>,
+    /// List of destinations (id, `display_name`)
+    destinations: Vec<(String, String)>,
     /// Currently selected destination in the list
     list_state: ListState,
     /// Form for creating/editing a destination
@@ -144,14 +144,14 @@ impl DestinationForm {
 impl S3DestinationsModal {
     /// Creates a new S3 destinations modal.
     pub(crate) fn new(settings: &vestacp_tui_lib::models::Settings) -> Self {
-        let destination_ids: Vec<String> = settings
+        let destinations: Vec<(String, String)> = settings
             .s3_destinations
             .iter()
-            .map(|d| d.id.clone())
+            .map(|d| (d.id.clone(), d.display_name()))
             .collect();
 
         Self {
-            destination_ids,
+            destinations,
             list_state: ListState::default(),
             form: DestinationForm::new(),
             view: S3ModalView::List,
@@ -164,10 +164,10 @@ impl S3DestinationsModal {
             Event::Key(KeyEvent {
                 code: KeyCode::Up, ..
             }) => {
-                if !self.destination_ids.is_empty() {
+                if !self.destinations.is_empty() {
                     let current = self.list_state.selected().unwrap_or(0);
                     let new_idx = if current == 0 {
-                        self.destination_ids.len() - 1
+                        self.destinations.len() - 1
                     } else {
                         current - 1
                     };
@@ -178,9 +178,9 @@ impl S3DestinationsModal {
                 code: KeyCode::Down,
                 ..
             }) => {
-                if !self.destination_ids.is_empty() {
+                if !self.destinations.is_empty() {
                     let current = self.list_state.selected().unwrap_or(0);
-                    let new_idx = if current >= self.destination_ids.len() - 1 {
+                    let new_idx = if current >= self.destinations.len() - 1 {
                         0
                     } else {
                         current + 1
@@ -296,12 +296,20 @@ impl S3DestinationsModal {
         }
 
         // Refresh destination list
-        self.destination_ids = state
+        self.destinations = state
             .settings
             .s3_destinations
             .iter()
-            .map(|d| d.id.clone())
+            .map(|d| (d.id.clone(), d.display_name()))
             .collect();
+
+        // Save to disk
+        let settings = state.settings.clone();
+        state.background_task_tracker.spawn(async move {
+            if let Err(e) = settings.save().await {
+                tracing::error!(error = %e, "Failed to save S3 destination");
+            }
+        });
 
         Ok(())
     }
@@ -321,17 +329,26 @@ impl S3DestinationsModal {
 
     fn delete_selected(&mut self, state: &mut ModalStateAccess<'_>) {
         if let Some(selected) = self.list_state.selected()
-            && let Some(id) = self.destination_ids.get(selected)
+            && let Some((id, _)) = self.destinations.get(selected)
         {
-            state.settings.s3_destinations.retain(|d| &d.id != id);
-            self.destination_ids.remove(selected);
+            let id = id.clone();
+            state.settings.s3_destinations.retain(|d| d.id != id);
+            self.destinations.remove(selected);
 
             // Adjust selection
-            if selected >= self.destination_ids.len() && !self.destination_ids.is_empty() {
-                self.list_state.select(Some(self.destination_ids.len() - 1));
-            } else if self.destination_ids.is_empty() {
+            if selected >= self.destinations.len() && !self.destinations.is_empty() {
+                self.list_state.select(Some(self.destinations.len() - 1));
+            } else if self.destinations.is_empty() {
                 self.list_state.select(None);
             }
+
+            // Save to disk
+            let settings = state.settings.clone();
+            state.background_task_tracker.spawn(async move {
+                if let Err(e) = settings.save().await {
+                    tracing::error!(error = %e, "Failed to save after S3 destination deletion");
+                }
+            });
         }
     }
 
@@ -507,7 +524,7 @@ impl Modal for S3DestinationsModal {
                 S3ModalView::List => {
                     // Edit selected destination
                     if let Some(selected) = self.list_state.selected()
-                        && let Some(id) = self.destination_ids.get(selected)
+                        && let Some((id, _)) = self.destinations.get(selected)
                         && let Some(dest) =
                             state.settings.s3_destinations.iter().find(|d| &d.id == id)
                     {
@@ -574,16 +591,16 @@ impl Modal for S3DestinationsModal {
 
         match &self.view {
             S3ModalView::List => {
-                if self.destination_ids.is_empty() {
+                if self.destinations.is_empty() {
                     Paragraph::new("No S3 destinations configured.\nPress 'n' to create one.")
                         .style(Style::default().fg(Color::Gray))
                         .centered()
                         .render(area, f.buffer_mut());
                 } else {
                     let items: Vec<ListItem> = self
-                        .destination_ids
+                        .destinations
                         .iter()
-                        .map(|id| ListItem::new(id.as_str()))
+                        .map(|(_, display_name)| ListItem::new(display_name.as_str()))
                         .collect();
 
                     let list = List::new(items)
@@ -619,7 +636,7 @@ impl Modal for S3DestinationsModal {
         let height = match &self.view {
             S3ModalView::List => {
                 // List items + border + empty state text
-                let items = self.destination_ids.len().max(2);
+                let items = self.destinations.len().max(2);
                 #[allow(clippy::cast_possible_truncation)]
                 let h = (items as u16 + 4).min(area.height - 4);
                 h
@@ -649,7 +666,7 @@ impl std::fmt::Debug for S3DestinationsModal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("S3DestinationsModal")
             .field("view", &self.view)
-            .field("destination_ids", &self.destination_ids)
+            .field("destinations", &self.destinations)
             .finish_non_exhaustive()
     }
 }
