@@ -30,6 +30,7 @@ static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
     MenuItem::Single(shift_key(KeyCode::Char('s')), "Schedules"),
     MenuItem::Single(shift_key(KeyCode::Char('r')), "Restore"),
+    MenuItem::Single(shift_key(KeyCode::Char('3')), "S3"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
 ];
@@ -49,6 +50,7 @@ static PROPERTIES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('e')), "Edit"),
     MenuItem::Single(key(KeyCode::Enter), "Select"),
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
+    MenuItem::Single(shift_key(KeyCode::Char('3')), "S3"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
 ];

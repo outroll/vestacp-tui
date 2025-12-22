@@ -4,6 +4,7 @@ use crossterm::event::{Event, EventStream, MouseEvent, MouseEventKind};
 use futures::{FutureExt, StreamExt};
 use tokio::{sync::mpsc, task::JoinHandle};
 
+use tracing::trace;
 use vestacp_tui_lib::self_update::CustomRelease;
 
 #[derive(Debug, Clone)]
@@ -30,33 +31,29 @@ impl EventHandler {
             let mut reader = EventStream::new();
             let mut interval = tokio::time::interval(tick_rate);
             loop {
-                let crossterm_event = reader.next().fuse();
                 tokio::select! {
-                  maybe_event = crossterm_event => {
-                    tracing::trace!(?maybe_event);
-                    match maybe_event {
-                      Some(Ok(event)) => {
-                        match event {
-
-                          Event::Mouse(MouseEvent {
+                    maybe_event = reader.next().fuse() => {
+                        match maybe_event {
+                            Some(Ok(Event::Mouse(MouseEvent {
                                 kind: MouseEventKind::Moved | MouseEventKind::Drag(..),
                                 ..
-                            }) => {
+                            }))) => {
                                 // Ignore spammy mouse movement events
                             }
-                          event => {
-                              tx.send(EventKind::Interaction(event)).unwrap();
-                        }}
-                      }
-                      Some(Err(err)) => {
-                        tx.send(EventKind::Error(err.to_string())).unwrap();
-                      }
-                      None => {},
+                            Some(Ok(event)) => {
+                                trace!(?event);
+                                tx.send(EventKind::Interaction(event)).unwrap();
+                            }
+
+                            Some(Err(err)) => {
+                                tx.send(EventKind::Error(err.to_string())).unwrap();
+                            }
+                            None => {},
+                            }
                     }
-                  },
-                  _ = interval.tick() => {
-                      tx.send(EventKind::Tick).unwrap();
-                  },
+                    _ = interval.tick() => {
+                        tx.send(EventKind::Tick).unwrap();
+                    },
                 }
             }
         });
