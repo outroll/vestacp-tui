@@ -35,7 +35,7 @@ impl Modal for BackupChoiceModal {
     async fn handle_event(
         &mut self,
         event: &Event,
-        _state: &mut ModalStateAccess,
+        state: &mut ModalStateAccess,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
         let Event::Key(key) = event else {
             return Ok(ModalAction::None);
@@ -63,10 +63,7 @@ impl Modal for BackupChoiceModal {
             KeyCode::Char('b' | 'B') => {
                 // Shortcut for Backup
                 return Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
-                    super::BackupManualModal::new(
-                        self.instance_name.clone(),
-                        &vestacp_tui_lib::models::Settings::default(),
-                    ),
+                    super::BackupManualModal::new(self.instance_name.clone(), state.settings),
                 ))));
             }
             KeyCode::Enter => {
@@ -85,7 +82,7 @@ impl Modal for BackupChoiceModal {
                         Ok(ModalAction::TransitionTo(Focus::Modal(Box::new(
                             super::BackupManualModal::new(
                                 self.instance_name.clone(),
-                                &vestacp_tui_lib::models::Settings::default(),
+                                state.settings,
                             ),
                         ))))
                     }

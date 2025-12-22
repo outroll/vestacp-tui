@@ -30,14 +30,9 @@ static INSTANCES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
     MenuItem::Single(shift_key(KeyCode::Char('s')), "Schedules"),
     MenuItem::Single(shift_key(KeyCode::Char('r')), "Restore"),
+    MenuItem::Single(shift_key(KeyCode::Char('3')), "S3"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
-];
-
-/// Menu actions for modal view
-static MODAL_ACTIONS: &[(KeyEvent, &str)] = &[
-    (key(KeyCode::Esc), "Close"),
-    (key(KeyCode::Enter), "Confirm"),
 ];
 
 /// Menu actions for properties view
@@ -49,6 +44,7 @@ static PROPERTIES_ACTIONS_MENU: &[MenuItem] = &[
     MenuItem::Single(key(KeyCode::Char('e')), "Edit"),
     MenuItem::Single(key(KeyCode::Enter), "Select"),
     MenuItem::Single(key(KeyCode::Char('b')), "Snapshot"),
+    MenuItem::Single(shift_key(KeyCode::Char('3')), "S3"),
     MenuItem::Single(shift_key(KeyCode::Char('u')), "Auto-Update"),
     MenuItem::Single(key(KeyCode::Char('q')), "Quit"),
 ];
@@ -61,7 +57,7 @@ impl State {
             modal.render_modal(f);
         }
 
-        if let Some(modal) = &mut self.error_message {
+        if let Some(modal) = &mut self.popup_message {
             modal.render_modal(f);
         }
 
@@ -97,13 +93,14 @@ fn render_header(f: &mut Frame, state: &mut State, area: Rect) {
             menu.title = "Actions";
             menu
         }
-        Focus::Modal(_) => {
+        Focus::Modal(modal) => {
+            let items = modal.menu_items();
             state
                 .menu
-                .get_or_insert_with(|| PaginatedMenu::new(MODAL_ACTIONS, "Actions"));
+                .get_or_insert_with(|| PaginatedMenu::from_items(items, "Actions"));
             let menu = state.menu.as_mut().unwrap();
-            menu.content = MODAL_ACTIONS;
-            menu.content_items = None;
+            menu.content_items = Some(items);
+            menu.content = &[];
             menu.title = "Actions";
             menu
         }

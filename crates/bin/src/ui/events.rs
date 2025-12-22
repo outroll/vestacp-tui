@@ -3,13 +3,15 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
+use tokio::sync::mpsc;
 use tracing::{debug, info};
 
+use crate::event_handler::EventKind;
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
-    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal, SmallScreen,
+    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty, Help, Modal, ModalAction,
+    ModalStateAccess, PopupMessage, S3DestinationsModal, SchedulerModal, SmallScreen,
     SnapshotSelection,
 };
 use vestacp_tui_lib::models::{TEMPLATES, Template};
@@ -19,13 +21,18 @@ impl State {
     ///
     /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
     /// It is not meant to make render calls
-    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) async fn handle_event(&mut self, event: &Event) {
+    #[tracing::instrument(skip(self, event_sender), level = tracing::Level::TRACE)]
+    pub(crate) async fn handle_event(
+        &mut self,
+        event: &Event,
+        event_sender: mpsc::UnboundedSender<EventKind>,
+    ) {
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
                 settings: &mut self.settings,
                 background_task_tracker: &self.background_task_tracker,
+                event_sender,
             };
             if self.small_screen {
                 let mut small_screen_modal = SmallScreen;
@@ -35,7 +42,7 @@ impl State {
                 {
                     Ok(action) => action,
                     Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
+                        self.popup_message = Some(PopupMessage::error(err.to_string()));
                         return;
                     }
                 };
@@ -45,18 +52,18 @@ impl State {
                 return;
             }
 
-            // An error message is basically the same as any other modal, but with higher priority.
-            if let Some(modal) = &mut self.error_message {
+            // A popup message is basically the same as any other modal, but with higher priority.
+            if let Some(modal) = &mut self.popup_message {
                 let action = match modal.handle_event(event, &mut modal_state).await {
                     Ok(action) => action,
                     Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
+                        self.popup_message = Some(PopupMessage::error(err.to_string()));
                         return;
                     }
                 };
                 match action {
                     ModalAction::None => {}
-                    ModalAction::Close => self.error_message = None,
+                    ModalAction::Close => self.popup_message = None,
                     ModalAction::TransitionTo(new_focus) => {
                         self.focus = new_focus;
                     }
@@ -74,7 +81,7 @@ impl State {
                     let action = match modal.handle_event(event, &mut modal_state).await {
                         Ok(action) => action,
                         Err(err) => {
-                            self.error_message = Some(ErrorMessage(err));
+                            self.popup_message = Some(PopupMessage::error(err.to_string()));
                             return;
                         }
                     };
@@ -193,17 +200,17 @@ impl State {
             KeyCode::Char('b') => {
                 self.handle_create_snapshot();
             }
-            KeyCode::Char('r' | 'R') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('r' | 'R') => {
                 self.handle_restore_snapshot().await;
             }
-            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('s' | 'S') => {
                 self.handle_schedule_snapshots();
             }
-            KeyCode::Char('3') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('3' | '#') => {
                 // Shift+3 = '#' key for S3 destinations management
                 self.handle_manage_s3_destinations();
             }
-            KeyCode::Char('u' | 'U') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('u' | 'U') => {
                 self.handle_toggle_autoupdate();
             }
             _ => {}
@@ -351,12 +358,9 @@ impl State {
         self.focus = Focus::Modal(Box::new(SettingsChanged::new(self.settings.autoupdate)));
 
         // Save settings to disk
-        let properties: Vec<_> = self.properties.properties().cloned().collect();
         let settings = self.settings.clone();
         self.spawn_tracked(async move {
-            if let Err(e) =
-                vestacp_tui_lib::models::Property::save_properties(&properties, &settings).await
-            {
+            if let Err(e) = settings.save().await {
                 tracing::error!(error = %e, "Failed to save settings after autoupdate toggle");
             }
         });

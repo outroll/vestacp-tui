@@ -1,30 +1,76 @@
+//! Popup message modal for displaying errors and success messages.
+
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::prelude::*;
 use ratatui::text::ToSpan as _;
 use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
-use thiserror::Error;
 
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
 
-#[derive(Error, Debug)]
-pub struct ErrorMessage(pub Box<dyn std::error::Error + Send>);
+/// The kind of popup message to display.
+#[derive(Debug, Clone, Copy)]
+enum PopupKind {
+    Error,
+    Success,
+}
 
-impl std::fmt::Display for ErrorMessage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
+/// A popup message modal that can display errors or success messages.
+#[derive(Debug)]
+pub struct PopupMessage {
+    message: String,
+    kind: PopupKind,
+}
+
+impl PopupMessage {
+    /// Creates an error popup with the given message.
+    #[must_use]
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: PopupKind::Error,
+        }
+    }
+
+    /// Creates a success popup with the given message.
+    #[must_use]
+    pub fn success(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: PopupKind::Success,
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match self.kind {
+            PopupKind::Error => "Error",
+            PopupKind::Success => "Success",
+        }
+    }
+
+    fn style(&self) -> Style {
+        match self.kind {
+            PopupKind::Error => Style::default().red().bold(),
+            PopupKind::Success => Style::default().green().bold(),
+        }
     }
 }
 
-impl Widget for &ErrorMessage {
+impl std::fmt::Display for PopupMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl Widget for &PopupMessage {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
     {
         let [paragraph_area, buttons_area] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-        Paragraph::new(self.to_string())
-            // To make sure we don't miss a stray line of text in the error message
+        Paragraph::new(self.message.as_str())
+            .style(self.style())
             .wrap(Wrap { trim: false })
             .render(paragraph_area, buf);
         Line::from_iter([
@@ -39,7 +85,7 @@ impl Widget for &ErrorMessage {
 
 #[allow(clippy::cast_possible_truncation)]
 #[async_trait]
-impl Modal for ErrorMessage {
+impl Modal for PopupMessage {
     async fn handle_event(
         &mut self,
         event: &Event,
@@ -59,9 +105,8 @@ impl Modal for ErrorMessage {
             self.popup_area(f.area()),
             Block::bordered()
                 .border_type(BorderType::Double)
-                .title("Error")
-                .bold()
-                .red(),
+                .title(self.title())
+                .style(self.style()),
             f.buffer_mut(),
         );
         self.render(area, f.buffer_mut());
@@ -74,14 +119,10 @@ impl Modal for ErrorMessage {
             x: area.width / (2 * WIDTH_RATIO),
             y: area.height / (2 * WIDTH_RATIO),
             width,
-            height: (
-                self.to_string().len() as u16 /
-                             (width - 2 /*borders*/)
-                          + 1 // Minimum
-                          + 2 // Vertical Borders
-                          + 1
-                // Footer buttons
-            )
+            height: (self.message.len() as u16 / (width - 2 /* borders */)
+                + 1  // Minimum
+                + 2  // Vertical Borders
+                + 1) // Footer buttons
             .min(area.height),
         }
     }

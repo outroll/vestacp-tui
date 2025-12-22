@@ -4,9 +4,9 @@
 
 use async_trait::async_trait;
 use chrono::Utc;
-use crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph};
 use tracing::{debug, error};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
@@ -15,7 +15,28 @@ use vestacp_tui_lib::models::snapshot::{CreateSnapshotRequest, InstanceSnapshot}
 use vestacp_tui_lib::models::{BackupMetadata, BackupType};
 use vestacp_tui_lib::s3;
 
+use crate::event_handler::EventKind;
+use crate::ui::widgets::MenuItem;
 use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
+
+/// Helper to create a `KeyEvent` with no modifiers
+const fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+/// Keys for navigation (up/down arrows)
+static NAVIGATE_KEYS: &[KeyEvent] = &[key(KeyCode::Up), key(KeyCode::Down)];
+
+/// Keys for toggling (left/right arrows)
+static TOGGLE_KEYS: &[KeyEvent] = &[key(KeyCode::Left), key(KeyCode::Right)];
+
+/// Menu items for backup manual modal
+static BACKUP_MANUAL_MENU: &[MenuItem] = &[
+    MenuItem::Multiple(NAVIGATE_KEYS, "Navigate"),
+    MenuItem::Multiple(TOGGLE_KEYS, "Toggle Type"),
+    MenuItem::Single(key(KeyCode::Enter), "Create"),
+    MenuItem::Single(key(KeyCode::Esc), "Cancel"),
+];
 
 /// Modal for creating manual backups or snapshots.
 pub(crate) struct BackupManualModal {
@@ -25,6 +46,8 @@ pub(crate) struct BackupManualModal {
     backup_type: BackupType,
     /// Selected S3 destination (if backup type is Backup)
     selected_s3_destination: Option<String>,
+    /// Cached S3 destinations (id, `display_name`)
+    s3_destinations: Vec<(String, String)>,
     /// S3 destination list state
     s3_list_state: ListState,
     /// Optional backup name
@@ -33,23 +56,20 @@ pub(crate) struct BackupManualModal {
     focused_field: BackupFormField,
     /// Error message
     error_message: Option<String>,
-    /// Operation in progress
-    operation_in_progress: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum BackupFormField {
     BackupType,
     S3Destination,
     BackupName,
+    CreateButton,
+    CancelButton,
 }
 
 impl BackupManualModal {
     /// Creates a new manual backup modal for the given instance.
-    pub(crate) fn new(
-        instance_name: String,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) -> Self {
+    pub(crate) fn new(instance_name: String, settings: &vestacp_tui_lib::models::Settings) -> Self {
         // Pre-select last used backup type and S3 destination
         let backup_type = settings.last_backup_type.unwrap_or(BackupType::Snapshot);
         let selected_s3_destination = if backup_type == BackupType::Backup {
@@ -58,14 +78,17 @@ impl BackupManualModal {
             None
         };
 
+        // Cache S3 destinations for rendering
+        let s3_destinations: Vec<(String, String)> = settings
+            .s3_destinations
+            .iter()
+            .map(|d| (d.id.clone(), d.display_name()))
+            .collect();
+
         let mut s3_list_state = ListState::default();
         if let Some(dest_id) = &selected_s3_destination {
             // Find index of selected destination
-            if let Some(idx) = settings
-                .s3_destinations
-                .iter()
-                .position(|d| &d.id == dest_id)
-            {
+            if let Some(idx) = s3_destinations.iter().position(|(id, _)| id == dest_id) {
                 s3_list_state.select(Some(idx));
             }
         }
@@ -74,69 +97,121 @@ impl BackupManualModal {
             instance_name,
             backup_type,
             selected_s3_destination,
+            s3_destinations,
             s3_list_state,
             backup_name: Input::default(),
             focused_field: BackupFormField::BackupType,
             error_message: None,
-            operation_in_progress: false,
         }
     }
 
-    fn handle_navigation(&mut self, event: &Event, settings: &vestacp_tui_lib::models::Settings) {
+    #[allow(clippy::too_many_lines)]
+    fn handle_navigation(&mut self, event: &Event) {
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Up, ..
             }) => {
+                // When focused on S3 list, navigate within the list first
+                if self.focused_field == BackupFormField::S3Destination {
+                    let current = self.s3_list_state.selected().unwrap_or(0);
+                    if current > 0 {
+                        self.s3_list_state.select(Some(current - 1));
+                        // Update selected destination
+                        if let Some((id, _)) = self.s3_destinations.get(current - 1) {
+                            self.selected_s3_destination = Some(id.clone());
+                        }
+                        return;
+                    }
+                }
                 self.focused_field = match self.focused_field {
-                    BackupFormField::BackupType => BackupFormField::BackupName,
+                    BackupFormField::BackupType => BackupFormField::CancelButton,
                     BackupFormField::S3Destination => BackupFormField::BackupType,
                     BackupFormField::BackupName => {
                         if self.backup_type == BackupType::Backup
-                            && !settings.s3_destinations.is_empty()
+                            && !self.s3_destinations.is_empty()
                         {
+                            // When entering S3 list from below, select last item
+                            let last_idx = self.s3_destinations.len().saturating_sub(1);
+                            self.s3_list_state.select(Some(last_idx));
+                            if let Some((id, _)) = self.s3_destinations.get(last_idx) {
+                                self.selected_s3_destination = Some(id.clone());
+                            }
                             BackupFormField::S3Destination
                         } else {
                             BackupFormField::BackupType
                         }
                     }
+                    BackupFormField::CreateButton => BackupFormField::BackupName,
+                    BackupFormField::CancelButton => BackupFormField::CreateButton,
                 };
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Down,
                 ..
             }) => {
+                // When focused on S3 list, navigate within the list first
+                if self.focused_field == BackupFormField::S3Destination {
+                    let current = self.s3_list_state.selected().unwrap_or(0);
+                    if current + 1 < self.s3_destinations.len() {
+                        self.s3_list_state.select(Some(current + 1));
+                        // Update selected destination
+                        if let Some((id, _)) = self.s3_destinations.get(current + 1) {
+                            self.selected_s3_destination = Some(id.clone());
+                        }
+                        return;
+                    }
+                }
                 self.focused_field = match self.focused_field {
                     BackupFormField::BackupType => {
                         if self.backup_type == BackupType::Backup
-                            && !settings.s3_destinations.is_empty()
+                            && !self.s3_destinations.is_empty()
                         {
+                            // When entering S3 list from above, select first item
+                            self.s3_list_state.select(Some(0));
+                            if let Some((id, _)) = self.s3_destinations.first() {
+                                self.selected_s3_destination = Some(id.clone());
+                            }
                             BackupFormField::S3Destination
                         } else {
                             BackupFormField::BackupName
                         }
                     }
                     BackupFormField::S3Destination => BackupFormField::BackupName,
-                    BackupFormField::BackupName => BackupFormField::BackupType,
+                    BackupFormField::BackupName => BackupFormField::CreateButton,
+                    BackupFormField::CreateButton => BackupFormField::CancelButton,
+                    BackupFormField::CancelButton => BackupFormField::BackupType,
                 };
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Left,
                 ..
-            }) if self.focused_field == BackupFormField::BackupType => {
-                self.backup_type = match self.backup_type {
-                    BackupType::Snapshot => BackupType::Backup,
-                    BackupType::Backup => BackupType::Snapshot,
-                };
-            }
+            }) => match self.focused_field {
+                BackupFormField::BackupType => {
+                    self.backup_type = match self.backup_type {
+                        BackupType::Snapshot => BackupType::Backup,
+                        BackupType::Backup => BackupType::Snapshot,
+                    };
+                }
+                BackupFormField::CancelButton => {
+                    self.focused_field = BackupFormField::CreateButton;
+                }
+                _ => {}
+            },
             Event::Key(KeyEvent {
                 code: KeyCode::Right,
                 ..
-            }) if self.focused_field == BackupFormField::BackupType => {
-                self.backup_type = match self.backup_type {
-                    BackupType::Snapshot => BackupType::Backup,
-                    BackupType::Backup => BackupType::Snapshot,
-                };
-            }
+            }) => match self.focused_field {
+                BackupFormField::BackupType => {
+                    self.backup_type = match self.backup_type {
+                        BackupType::Snapshot => BackupType::Backup,
+                        BackupType::Backup => BackupType::Snapshot,
+                    };
+                }
+                BackupFormField::CreateButton => {
+                    self.focused_field = BackupFormField::CancelButton;
+                }
+                _ => {}
+            },
             _ => {
                 if self.focused_field == BackupFormField::BackupName {
                     self.backup_name.handle_event(event);
@@ -150,10 +225,6 @@ impl BackupManualModal {
         &mut self,
         state: &mut ModalStateAccess<'_>,
     ) -> Result<ModalAction, Box<dyn std::error::Error + Send>> {
-        if self.operation_in_progress {
-            return Ok(ModalAction::None);
-        }
-
         // Validate
         if self.backup_type == BackupType::Backup {
             if state.settings.s3_destinations.is_empty() {
@@ -168,12 +239,10 @@ impl BackupManualModal {
             }
         }
 
-        self.operation_in_progress = true;
-
         // Generate backup name if empty
         let backup_name = if self.backup_name.value().trim().is_empty() {
             let timestamp = Utc::now().format("%Y%m%d-%H%M%S");
-            format!("manual-{timestamp}")
+            format!("{timestamp}-{}-manual", self.instance_name)
         } else {
             self.backup_name.value().trim().to_string()
         };
@@ -192,9 +261,10 @@ impl BackupManualModal {
         let backup_type = self.backup_type;
         let s3_destination_id = self.selected_s3_destination.clone();
         let settings = state.settings.clone();
+        let sender = state.event_sender.clone();
 
         state.background_task_tracker.spawn(async move {
-            match backup_type {
+            let result = match backup_type {
                 BackupType::Snapshot => {
                     // Create local snapshot
                     let request = CreateSnapshotRequest::new(&backup_name);
@@ -203,10 +273,9 @@ impl BackupManualModal {
                     {
                         Ok(_) => {
                             debug!("Snapshot {} created successfully", backup_name);
+                            Ok(format!("Snapshot '{backup_name}' created successfully"))
                         }
-                        Err(e) => {
-                            error!("Failed to create snapshot {}: {}", backup_name, e);
-                        }
+                        Err(e) => Err(format!("Failed to create snapshot: {e}")),
                     }
                 }
                 BackupType::Backup => {
@@ -221,13 +290,15 @@ impl BackupManualModal {
                     {
                         Ok(()) => {
                             debug!("Backup {} created and uploaded successfully", backup_name);
+                            Ok(format!(
+                                "Backup '{backup_name}' uploaded to S3 successfully"
+                            ))
                         }
-                        Err(e) => {
-                            error!("Failed to create/upload backup {}: {}", backup_name, e);
-                        }
+                        Err(e) => Err(format!("Failed to create/upload backup: {e}")),
                     }
                 }
-            }
+            };
+            let _ = sender.send(EventKind::BackupResult(result));
         });
 
         // Close modal immediately - operation continues in background
@@ -291,19 +362,24 @@ impl BackupManualModal {
         Ok(())
     }
 
-    fn render_form(
-        &mut self,
-        area: Rect,
-        buf: &mut Buffer,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) {
+    fn render_button(&self, area: Rect, buf: &mut Buffer, label: &str, field: BackupFormField) {
+        let line = if self.focused_field == field {
+            Line::styled(label, Style::default().black().on_yellow().bold())
+        } else {
+            Line::raw(label)
+        };
+        Paragraph::new(line).centered().render(area, buf);
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn render_form(&mut self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
 
         let chunks = Layout::vertical([
             Constraint::Length(3), // backup type
             Constraint::Length(6), // S3 destination (conditional)
             Constraint::Length(3), // backup name
-            Constraint::Length(3), // help text
+            Constraint::Length(1), // buttons row
         ])
         .split(area);
 
@@ -331,7 +407,7 @@ impl BackupManualModal {
 
         // S3 destination selector (only if Backup type)
         if self.backup_type == BackupType::Backup {
-            if settings.s3_destinations.is_empty() {
+            if self.s3_destinations.is_empty() {
                 Block::default()
                     .borders(Borders::ALL)
                     .title("S3 Destination")
@@ -346,10 +422,10 @@ impl BackupManualModal {
                         buf,
                     );
             } else {
-                let items: Vec<ListItem> = settings
+                let items: Vec<ListItem> = self
                     .s3_destinations
                     .iter()
-                    .map(|dest| ListItem::new(dest.display_name()))
+                    .map(|(_, display_name)| ListItem::new(display_name.as_str()))
                     .collect();
 
                 let list = List::new(items)
@@ -390,18 +466,30 @@ impl BackupManualModal {
             buf,
         );
 
-        // Help text
-        let help_text = if self.operation_in_progress {
-            "Creating backup in background..."
-        } else {
-            "[↑↓] Navigate  [←→] Toggle type  [Enter] Create  [Esc] Cancel"
-        };
-        Paragraph::new(help_text).centered().render(chunks[3], buf);
+        // Buttons row
+        let button_areas =
+            Layout::horizontal([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).split(chunks[3]);
+        self.render_button(
+            button_areas[0],
+            buf,
+            "[ Create ]",
+            BackupFormField::CreateButton,
+        );
+        self.render_button(
+            button_areas[1],
+            buf,
+            "[ Cancel ]",
+            BackupFormField::CancelButton,
+        );
     }
 }
 
 #[async_trait]
 impl Modal for BackupManualModal {
+    fn menu_items(&self) -> &'static [MenuItem<'static>] {
+        BACKUP_MANUAL_MENU
+    }
+
     async fn handle_event(
         &mut self,
         event: &Event,
@@ -411,11 +499,6 @@ impl Modal for BackupManualModal {
             self.error_message = None;
         }
 
-        if self.operation_in_progress {
-            // Don't process events while operation is in progress
-            return Ok(ModalAction::None);
-        }
-
         match event {
             Event::Key(KeyEvent {
                 code: KeyCode::Esc, ..
@@ -423,9 +506,39 @@ impl Modal for BackupManualModal {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
-            }) => self.create_backup(state).await,
+            }) => match self.focused_field {
+                BackupFormField::CreateButton => self.create_backup(state).await,
+                BackupFormField::CancelButton => Ok(ModalAction::Close),
+                BackupFormField::S3Destination => {
+                    // Select the highlighted S3 destination and move to next field
+                    if let Some(idx) = self.s3_list_state.selected() {
+                        if let Some((id, _)) = self.s3_destinations.get(idx) {
+                            self.selected_s3_destination = Some(id.clone());
+                        }
+                    }
+                    self.focused_field = BackupFormField::BackupName;
+                    Ok(ModalAction::None)
+                }
+                _ => {
+                    // Move to next field on Enter
+                    self.focused_field = match self.focused_field {
+                        BackupFormField::BackupType => {
+                            if self.backup_type == BackupType::Backup
+                                && !self.s3_destinations.is_empty()
+                            {
+                                BackupFormField::S3Destination
+                            } else {
+                                BackupFormField::BackupName
+                            }
+                        }
+                        BackupFormField::BackupName => BackupFormField::CreateButton,
+                        _ => self.focused_field,
+                    };
+                    Ok(ModalAction::None)
+                }
+            },
             _ => {
-                self.handle_navigation(event, state.settings);
+                self.handle_navigation(event);
                 Ok(ModalAction::None)
             }
         }
@@ -436,7 +549,9 @@ impl Modal for BackupManualModal {
 
         // Title
         let title = format!("Create Backup - {}", self.instance_name);
-        let block = Block::default().borders(Borders::ALL).title(title);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(title);
         block.render(area, f.buffer_mut());
 
         let inner = area.inner(Margin {
@@ -444,13 +559,7 @@ impl Modal for BackupManualModal {
             vertical: 1,
         });
 
-        // Clone settings to avoid borrow issues
-        // FIXME: Need proper way to access settings
-        self.render_form(
-            inner,
-            f.buffer_mut(),
-            &vestacp_tui_lib::models::Settings::default(),
-        );
+        self.render_form(inner, f.buffer_mut());
 
         // Show error if any
         if let Some(error) = &self.error_message {

@@ -1,7 +1,9 @@
 use async_trait::async_trait;
-use crossterm::event::Event;
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Clear};
+
+use super::MenuItem;
 
 mod help;
 pub(crate) use help::Help;
@@ -25,7 +27,7 @@ mod fill_variables;
 pub(crate) use fill_variables::FillVariables;
 
 mod error_message;
-pub(crate) use error_message::ErrorMessage;
+pub(crate) use error_message::PopupMessage;
 
 mod snapshot_selection;
 pub(crate) use snapshot_selection::SnapshotSelection;
@@ -53,8 +55,10 @@ pub(crate) use backup_manual::BackupManualModal;
 mod backup_choice;
 pub(crate) use backup_choice::BackupChoiceModal;
 
+use tokio::sync::mpsc;
 use vestacp_tui_lib::background_task_tracker::BackgroundTaskTracker;
 
+use crate::event_handler::EventKind;
 use crate::state::Focus;
 use crate::ui::widgets::PropertyList;
 
@@ -72,12 +76,33 @@ pub(crate) enum ModalAction {
 }
 
 /// A subset of State that modals can mutate
-#[derive(Debug)]
 pub(crate) struct ModalStateAccess<'a> {
     pub properties: &'a mut PropertyList,
     pub settings: &'a mut vestacp_tui_lib::models::Settings,
     pub background_task_tracker: &'a BackgroundTaskTracker,
+    pub event_sender: mpsc::UnboundedSender<EventKind>,
 }
+
+impl std::fmt::Debug for ModalStateAccess<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModalStateAccess")
+            .field("properties", &self.properties)
+            .field("settings", &self.settings)
+            .field("background_task_tracker", &self.background_task_tracker)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Helper to create a `KeyEvent` with no modifiers
+const fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+/// Default menu items for modals
+static DEFAULT_MODAL_MENU: &[MenuItem] = &[
+    MenuItem::Single(key(KeyCode::Esc), "Close"),
+    MenuItem::Single(key(KeyCode::Enter), "Confirm"),
+];
 
 /// A special kind of widget that can be rendered on top of the main UI. It,
 /// however, does not implement [`Widget`] or [`StatefulWidget`], because
@@ -107,6 +132,11 @@ pub(crate) trait Modal: std::fmt::Debug {
 
     fn get_cursor_position(&self, _area: Rect) -> Option<Position> {
         None
+    }
+
+    /// Returns menu items for the contextual menu. Override for custom actions.
+    fn menu_items(&self) -> &'static [MenuItem<'static>] {
+        DEFAULT_MODAL_MENU
     }
 }
 
