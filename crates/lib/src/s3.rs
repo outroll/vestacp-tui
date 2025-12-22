@@ -7,7 +7,7 @@ use std::path::Path;
 
 use aws_config::BehaviorVersion;
 use aws_sdk_s3::Client;
-use aws_sdk_s3::config::{Credentials, Region};
+use aws_sdk_s3::config::{Credentials, Region, RequestChecksumCalculation};
 use aws_sdk_s3::primitives::ByteStream;
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -34,10 +34,18 @@ pub enum S3Error {
 
 /// Creates an S3 client from a destination configuration.
 ///
+/// This function configures the client for compatibility with S3-compatible object
+/// storage providers (Linode, `DigitalOcean` Spaces, `MinIO`, Backblaze B2, etc.) by:
+///
+/// - **Path-style access**: Uses `bucket.endpoint/key` URL format instead of
+///   `endpoint/bucket/key`. Required by most S3-compatible providers.
+/// - **Disabled request checksums**: Prevents `XAmzContentSHA256Mismatch` errors
+///   that occur when providers don't correctly handle streaming SHA256 checksums.
+///
 /// # Errors
 ///
 /// Returns an error if the client cannot be configured or credentials are invalid.
-pub async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3Error> {
+pub async fn create_s3_client(destination: &S3Destination) -> Client {
     let region = Region::new(destination.region.clone());
 
     let S3Authentication::AccessKey {
@@ -59,9 +67,19 @@ pub async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3E
         config_loader = config_loader.endpoint_url(endpoint);
     }
 
-    let config = config_loader.load().await;
+    let sdk_config = config_loader.load().await;
 
-    Ok(Client::new(&config))
+    // Build S3-specific config with compatibility settings for S3-compatible providers
+    let s3_config = aws_sdk_s3::config::Builder::from(&sdk_config)
+        // Use path-style URLs (e.g., endpoint/bucket/key) instead of virtual-hosted style.
+        // Required for most S3-compatible providers like Linode, MinIO, DigitalOcean Spaces
+        .force_path_style(true)
+        // Disable automatic request checksum calculation to avoid XAmzContentSHA256Mismatch
+        // errors with S3-compatible providers that don't properly handle streaming checksums.
+        .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
+        .build();
+
+    Client::from_conf(s3_config)
 }
 
 /// Tests connection to an S3 destination by attempting to list bucket contents.
@@ -75,7 +93,7 @@ pub async fn test_s3_connection(destination: &S3Destination) -> Result<(), S3Err
         destination.bucket, destination.region
     );
 
-    let client = create_s3_client(destination).await?;
+    let client = create_s3_client(destination).await;
 
     // Try to list objects (with max 1 result to minimize overhead)
     client
@@ -142,9 +160,10 @@ pub async fn compress_and_upload(
     debug!("Compression complete, uploading to S3");
 
     // Upload compressed file to S3
-    let client = create_s3_client(destination).await?;
+    let client = create_s3_client(destination).await;
 
     let body = ByteStream::from_path(&compressed_path).await.map_err(|e| {
+        error!(?e, "Failed to read compressed file for upload");
         S3Error::Io(std::io::Error::other(format!(
             "Failed to read compressed file: {e}"
         )))
@@ -164,7 +183,10 @@ pub async fn compress_and_upload(
         .content_type("application/gzip")
         .send()
         .await
-        .map_err(|e| S3Error::S3Operation(format!("Failed to upload to S3: {e}")))?;
+        .map_err(|e| {
+            error!(?e, "Failed to upload to S3");
+            S3Error::S3Operation(format!("Failed to upload to S3: {e}"))
+        })?;
 
     info!(
         "Successfully uploaded to s3://{}/{}",
