@@ -8,7 +8,7 @@ use vestacp_tui_lib::background_task_tracker::BackgroundTaskTracker;
 use vestacp_tui_lib::models::{AutoUpdateSetting, Property, Settings};
 
 use crate::event_handler::{EventHandler, EventKind};
-use crate::ui::widgets::modal::{ErrorMessage, Modal};
+use crate::ui::widgets::modal::{Modal, PopupMessage};
 use crate::ui::widgets::{InstanceTable, Logo, PaginatedMenu, PropertyList, Throbber};
 
 #[derive(Debug, Default)]
@@ -28,8 +28,8 @@ pub(crate) struct State {
     pub properties: PropertyList,
     /// List of instances (containers) managed by the app.
     pub instances: InstanceTable,
-    /// An active error message
-    pub error_message: Option<ErrorMessage>,
+    /// An active popup message (error or success)
+    pub popup_message: Option<PopupMessage>,
 
     /// Flag informing that the user's screen may be too small.
     pub small_screen: bool,
@@ -72,7 +72,7 @@ impl State {
             properties,
             settings,
             focus: Focus::default(),
-            error_message: None,
+            popup_message: None,
             small_screen: false,
             logo: Logo::default(),
             throbber: Throbber::new(background_task_tracker.clone()),
@@ -124,7 +124,7 @@ impl State {
                     // Tick events trigger state updates (reload from disk, query Incus)
                 }
                 EventKind::Error(err) => {
-                    self.error_message = Some(ErrorMessage(Box::new(std::io::Error::other(err))));
+                    self.popup_message = Some(PopupMessage::error(err));
                     self.exit = true;
                 }
                 EventKind::UpdateAvailable(release) => {
@@ -149,22 +149,17 @@ impl State {
                         }
                     }
                 }
-                EventKind::S3TestResult(result) => {
-                    match result {
-                        Ok(()) => {
-                            tracing::info!("S3 connection test successful");
-                            // Show success message
-                            self.error_message = Some(ErrorMessage(Box::new(
-                                std::io::Error::other("S3 connection test successful!"),
-                            )));
-                        }
-                        Err(err) => {
-                            tracing::error!(error = %err, "S3 connection test failed");
-                            self.error_message =
-                                Some(ErrorMessage(Box::new(std::io::Error::other(err))));
-                        }
+                EventKind::S3TestResult(result) => match result {
+                    Ok(()) => {
+                        tracing::info!("S3 connection test successful");
+                        self.popup_message =
+                            Some(PopupMessage::success("S3 connection test successful!"));
                     }
-                }
+                    Err(err) => {
+                        tracing::error!(error = %err, "S3 connection test failed");
+                        self.popup_message = Some(PopupMessage::error(err));
+                    }
+                },
             }
 
             self.update().await;
@@ -189,7 +184,7 @@ impl State {
             }
             Err(err) => {
                 tracing::error!(error = %err, "Failed to reload properties and settings");
-                self.error_message = Some(ErrorMessage(Box::new(err)));
+                self.popup_message = Some(PopupMessage::error(err.to_string()));
             }
         }
 

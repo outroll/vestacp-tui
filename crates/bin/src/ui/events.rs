@@ -10,8 +10,8 @@ use crate::event_handler::EventKind;
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
-    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty, ErrorMessage, Help, Modal,
-    ModalAction, ModalStateAccess, S3DestinationsModal, SchedulerModal, SmallScreen,
+    ActionConfirmation, BackupChoiceModal, CreateProperty, EditProperty, Help, Modal, ModalAction,
+    ModalStateAccess, PopupMessage, S3DestinationsModal, SchedulerModal, SmallScreen,
     SnapshotSelection,
 };
 use vestacp_tui_lib::models::{TEMPLATES, Template};
@@ -42,7 +42,7 @@ impl State {
                 {
                     Ok(action) => action,
                     Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
+                        self.popup_message = Some(PopupMessage::error(err.to_string()));
                         return;
                     }
                 };
@@ -52,18 +52,18 @@ impl State {
                 return;
             }
 
-            // An error message is basically the same as any other modal, but with higher priority.
-            if let Some(modal) = &mut self.error_message {
+            // A popup message is basically the same as any other modal, but with higher priority.
+            if let Some(modal) = &mut self.popup_message {
                 let action = match modal.handle_event(event, &mut modal_state).await {
                     Ok(action) => action,
                     Err(err) => {
-                        self.error_message = Some(ErrorMessage(err));
+                        self.popup_message = Some(PopupMessage::error(err.to_string()));
                         return;
                     }
                 };
                 match action {
                     ModalAction::None => {}
-                    ModalAction::Close => self.error_message = None,
+                    ModalAction::Close => self.popup_message = None,
                     ModalAction::TransitionTo(new_focus) => {
                         self.focus = new_focus;
                     }
@@ -81,7 +81,7 @@ impl State {
                     let action = match modal.handle_event(event, &mut modal_state).await {
                         Ok(action) => action,
                         Err(err) => {
-                            self.error_message = Some(ErrorMessage(err));
+                            self.popup_message = Some(PopupMessage::error(err.to_string()));
                             return;
                         }
                     };

@@ -57,7 +57,7 @@ impl State {
             modal.render_modal(f);
         }
 
-        if let Some(modal) = &mut self.error_message {
+        if let Some(modal) = &mut self.popup_message {
             modal.render_modal(f);
         }
 

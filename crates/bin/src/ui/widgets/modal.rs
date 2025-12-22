@@ -27,7 +27,7 @@ mod fill_variables;
 pub(crate) use fill_variables::FillVariables;
 
 mod error_message;
-pub(crate) use error_message::ErrorMessage;
+pub(crate) use error_message::PopupMessage;
 
 mod snapshot_selection;
 pub(crate) use snapshot_selection::SnapshotSelection;
