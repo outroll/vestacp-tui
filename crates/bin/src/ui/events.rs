@@ -3,8 +3,10 @@ use std::sync::{Arc, RwLock};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use ratatui::layout::Position;
+use tokio::sync::mpsc;
 use tracing::{debug, info};
 
+use crate::event_handler::EventKind;
 use crate::state::{Focus, State};
 use crate::ui::clickable::{Clickable, ClickableStateAccess};
 use crate::ui::widgets::modal::{
@@ -19,13 +21,18 @@ impl State {
     ///
     /// `&Frame` is taken to allow for dynamic layout adjustments based on the current frame size, for example.
     /// It is not meant to make render calls
-    #[tracing::instrument(skip(self), level = tracing::Level::TRACE)]
-    pub(crate) async fn handle_event(&mut self, event: &Event) {
+    #[tracing::instrument(skip(self, event_sender), level = tracing::Level::TRACE)]
+    pub(crate) async fn handle_event(
+        &mut self,
+        event: &Event,
+        event_sender: mpsc::UnboundedSender<EventKind>,
+    ) {
         {
             let mut modal_state = ModalStateAccess {
                 properties: &mut self.properties,
                 settings: &mut self.settings,
                 background_task_tracker: &self.background_task_tracker,
+                event_sender,
             };
             if self.small_screen {
                 let mut small_screen_modal = SmallScreen;
@@ -193,17 +200,17 @@ impl State {
             KeyCode::Char('b') => {
                 self.handle_create_snapshot();
             }
-            KeyCode::Char('r' | 'R') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('r' | 'R') => {
                 self.handle_restore_snapshot().await;
             }
-            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('s' | 'S') => {
                 self.handle_schedule_snapshots();
             }
-            KeyCode::Char('3') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('3' | '#') => {
                 // Shift+3 = '#' key for S3 destinations management
                 self.handle_manage_s3_destinations();
             }
-            KeyCode::Char('u' | 'U') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            KeyCode::Char('u' | 'U') => {
                 self.handle_toggle_autoupdate();
             }
             _ => {}

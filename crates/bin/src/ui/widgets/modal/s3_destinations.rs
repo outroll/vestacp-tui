@@ -3,16 +3,42 @@
 #![allow(clippy::unused_async)]
 
 use async_trait::async_trait;
-use crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph};
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
 use vestacp_tui_lib::models::{S3Authentication, S3Destination};
 use vestacp_tui_lib::s3::test_s3_connection;
 
-use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess};
+use crate::event_handler::EventKind;
+use crate::ui::widgets::MenuItem;
+use crate::ui::widgets::modal::{Modal, ModalAction, ModalStateAccess, modal_block};
+
+/// Helper to create a `KeyEvent` with no modifiers
+const fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+/// Keys for navigation (up/down arrows)
+static NAVIGATE_KEYS: &[KeyEvent] = &[key(KeyCode::Up), key(KeyCode::Down)];
+
+/// Menu items for list view
+static S3_LIST_MENU: &[MenuItem] = &[
+    MenuItem::Multiple(NAVIGATE_KEYS, "Navigate"),
+    MenuItem::Single(key(KeyCode::Enter), "Edit"),
+    MenuItem::Single(key(KeyCode::Char('n')), "New"),
+    MenuItem::Single(key(KeyCode::Delete), "Delete"),
+    MenuItem::Single(key(KeyCode::Esc), "Close"),
+];
+
+/// Menu items for form view (create/edit)
+static S3_FORM_MENU: &[MenuItem] = &[
+    MenuItem::Multiple(NAVIGATE_KEYS, "Navigate"),
+    MenuItem::Single(key(KeyCode::Enter), "Select/Confirm"),
+    MenuItem::Single(key(KeyCode::Esc), "Cancel"),
+];
 
 /// Modal for managing S3 destination configurations.
 pub(crate) struct S3DestinationsModal {
@@ -26,8 +52,6 @@ pub(crate) struct S3DestinationsModal {
     view: S3ModalView,
     /// Error message to display
     error_message: Option<String>,
-    /// Test connection status
-    test_status: Option<TestStatus>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -41,33 +65,26 @@ enum S3ModalView {
 }
 
 #[derive(Debug)]
-enum TestStatus {
-    Testing,
-    Success,
-    Failed(String),
-}
-
-#[derive(Debug)]
 struct DestinationForm {
     name: Input,
     bucket: Input,
     region: Input,
     endpoint: Input,
-    auth_type: S3Authentication,
     access_key: Input,
     secret_key: Input,
     focused_field: FormField,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 enum FormField {
     Name,
     Bucket,
     Region,
     Endpoint,
-    AuthType,
     AccessKey,
     SecretKey,
+    TestButton,
+    SaveButton,
 }
 
 impl DestinationForm {
@@ -77,7 +94,6 @@ impl DestinationForm {
             bucket: Input::default(),
             region: Input::default().with_value("us-east-1".to_string()),
             endpoint: Input::default(),
-            auth_type: S3Authentication::Environment,
             access_key: Input::default(),
             secret_key: Input::default(),
             focused_field: FormField::Name,
@@ -89,16 +105,13 @@ impl DestinationForm {
         self.bucket = Input::default().with_value(dest.bucket.clone());
         self.region = Input::default().with_value(dest.region.clone());
         self.endpoint = Input::default().with_value(dest.endpoint.clone().unwrap_or_default());
-        self.auth_type = dest.auth.clone();
 
-        if let S3Authentication::AccessKey {
+        let S3Authentication::AccessKey {
             access_key,
             secret_key,
-        } = &dest.auth
-        {
-            self.access_key = Input::default().with_value(access_key.clone());
-            self.secret_key = Input::default().with_value(secret_key.clone());
-        }
+        } = &dest.auth;
+        self.access_key = Input::default().with_value(access_key.clone());
+        self.secret_key = Input::default().with_value(secret_key.clone());
     }
 
     fn clear(&mut self) {
@@ -106,22 +119,14 @@ impl DestinationForm {
     }
 
     fn to_destination(&self, id: String) -> S3Destination {
-        let mut dest = match &self.auth_type {
-            S3Authentication::Environment => S3Destination::new(
-                id,
-                self.name.value().to_string(),
-                self.bucket.value().to_string(),
-                self.region.value().to_string(),
-            ),
-            S3Authentication::AccessKey { .. } => S3Destination::new_with_keys(
-                id.clone(),
-                self.name.value().to_string(),
-                self.bucket.value().to_string(),
-                self.region.value().to_string(),
-                self.access_key.value().to_string(),
-                self.secret_key.value().to_string(),
-            ),
-        };
+        let mut dest = S3Destination::new_with_keys(
+            id,
+            self.name.value().to_string(),
+            self.bucket.value().to_string(),
+            self.region.value().to_string(),
+            self.access_key.value().to_string(),
+            self.secret_key.value().to_string(),
+        );
 
         if !self.endpoint.value().is_empty() {
             dest.endpoint = Some(self.endpoint.value().to_string());
@@ -151,7 +156,6 @@ impl S3DestinationsModal {
             form: DestinationForm::new(),
             view: S3ModalView::List,
             error_message: None,
-            test_status: None,
         }
     }
 
@@ -194,13 +198,14 @@ impl S3DestinationsModal {
                 code: KeyCode::Up, ..
             }) => {
                 self.form.focused_field = match self.form.focused_field {
-                    FormField::Name => FormField::SecretKey,
+                    FormField::Name => FormField::SaveButton,
                     FormField::Bucket => FormField::Name,
                     FormField::Region => FormField::Bucket,
                     FormField::Endpoint => FormField::Region,
-                    FormField::AuthType => FormField::Endpoint,
-                    FormField::AccessKey => FormField::AuthType,
+                    FormField::AccessKey => FormField::Endpoint,
                     FormField::SecretKey => FormField::AccessKey,
+                    FormField::TestButton => FormField::SecretKey,
+                    FormField::SaveButton => FormField::TestButton,
                 };
             }
             Event::Key(KeyEvent {
@@ -211,22 +216,11 @@ impl S3DestinationsModal {
                     FormField::Name => FormField::Bucket,
                     FormField::Bucket => FormField::Region,
                     FormField::Region => FormField::Endpoint,
-                    FormField::Endpoint => FormField::AuthType,
-                    FormField::AuthType => FormField::AccessKey,
+                    FormField::Endpoint => FormField::AccessKey,
                     FormField::AccessKey => FormField::SecretKey,
-                    FormField::SecretKey => FormField::Name,
-                };
-            }
-            Event::Key(KeyEvent {
-                code: KeyCode::Char(' '),
-                ..
-            }) if self.form.focused_field == FormField::AuthType => {
-                self.form.auth_type = match &self.form.auth_type {
-                    S3Authentication::Environment => S3Authentication::AccessKey {
-                        access_key: String::new(),
-                        secret_key: String::new(),
-                    },
-                    S3Authentication::AccessKey { .. } => S3Authentication::Environment,
+                    FormField::SecretKey => FormField::TestButton,
+                    FormField::TestButton => FormField::SaveButton,
+                    FormField::SaveButton => FormField::Name,
                 };
             }
             _ => {
@@ -244,17 +238,13 @@ impl S3DestinationsModal {
                     FormField::Endpoint => {
                         self.form.endpoint.handle_event(event);
                     }
-                    FormField::AccessKey
-                        if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) =>
-                    {
+                    FormField::AccessKey => {
                         self.form.access_key.handle_event(event);
                     }
-                    FormField::SecretKey
-                        if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) =>
-                    {
+                    FormField::SecretKey => {
                         self.form.secret_key.handle_event(event);
                     }
-                    _ => {}
+                    FormField::TestButton | FormField::SaveButton => {}
                 }
             }
         }
@@ -316,20 +306,17 @@ impl S3DestinationsModal {
         Ok(())
     }
 
-    async fn test_connection<'a>(&mut self, _state: &ModalStateAccess<'a>) {
-        self.test_status = Some(TestStatus::Testing);
-
+    fn test_connection<'a>(&self, state: &ModalStateAccess<'a>) {
         let id = chrono::Utc::now().timestamp().to_string();
         let destination = self.form.to_destination(id);
+        let sender = state.event_sender.clone();
 
-        match test_s3_connection(&destination).await {
-            Ok(()) => {
-                self.test_status = Some(TestStatus::Success);
-            }
-            Err(e) => {
-                self.test_status = Some(TestStatus::Failed(e.to_string()));
-            }
-        }
+        state.background_task_tracker.spawn(async move {
+            let result = test_s3_connection(&destination)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = sender.send(EventKind::S3TestResult(result));
+        });
     }
 
     fn delete_selected(&mut self, state: &mut ModalStateAccess<'_>) {
@@ -367,13 +354,7 @@ impl S3DestinationsModal {
         let items: Vec<ListItem> = settings
             .s3_destinations
             .iter()
-            .map(|dest| {
-                let auth_str = match &dest.auth {
-                    S3Authentication::Environment => "Env/IAM",
-                    S3Authentication::AccessKey { .. } => "Access Key",
-                };
-                ListItem::new(format!("{} - {} ({})", dest.name, dest.bucket, auth_str))
-            })
+            .map(|dest| ListItem::new(format!("{} - {}", dest.name, dest.bucket)))
             .collect();
 
         let list = List::new(items)
@@ -388,14 +369,9 @@ impl S3DestinationsModal {
         StatefulWidget::render(list, area, buf, &mut self.list_state);
     }
 
+    #[allow(clippy::too_many_lines)]
     fn render_form(&mut self, area: Rect, buf: &mut Buffer) {
         Clear.render(area, buf);
-
-        let _title = match &self.view {
-            S3ModalView::Create => "Create S3 Destination",
-            S3ModalView::Edit { .. } => "Edit S3 Destination",
-            S3ModalView::List => "S3 Destinations",
-        };
 
         // Split into form fields
         let chunks = Layout::vertical([
@@ -403,10 +379,9 @@ impl S3DestinationsModal {
             Constraint::Length(3), // bucket
             Constraint::Length(3), // region
             Constraint::Length(3), // endpoint
-            Constraint::Length(3), // auth type
             Constraint::Length(3), // access key
             Constraint::Length(3), // secret key
-            Constraint::Length(3), // help/status
+            Constraint::Length(3), // buttons
         ])
         .split(area);
 
@@ -433,63 +408,37 @@ impl S3DestinationsModal {
             &self.form.endpoint,
             FormField::Endpoint,
         );
-
-        // Auth type
-        let auth_text = match &self.form.auth_type {
-            S3Authentication::Environment => "[X] Environment/IAM  [ ] Access Key",
-            S3Authentication::AccessKey { .. } => "[ ] Environment/IAM  [X] Access Key",
-        };
-        Block::default()
-            .borders(Borders::ALL)
-            .title("Authentication")
-            .border_style(if self.form.focused_field == FormField::AuthType {
-                Style::default().yellow()
-            } else {
-                Style::default()
-            })
-            .render(chunks[4], buf);
-        Paragraph::new(auth_text).render(
-            chunks[4].inner(Margin {
-                horizontal: 1,
-                vertical: 1,
-            }),
+        self.render_input_field(
+            chunks[4],
             buf,
+            "Access Key",
+            &self.form.access_key,
+            FormField::AccessKey,
+        );
+        self.render_input_field(
+            chunks[5],
+            buf,
+            "Secret Key",
+            &self.form.secret_key,
+            FormField::SecretKey,
         );
 
-        // Conditional access key fields
-        if matches!(self.form.auth_type, S3Authentication::AccessKey { .. }) {
-            self.render_input_field(
-                chunks[5],
-                buf,
-                "Access Key",
-                &self.form.access_key,
-                FormField::AccessKey,
-            );
-            self.render_input_field(
-                chunks[6],
-                buf,
-                "Secret Key",
-                &self.form.secret_key,
-                FormField::SecretKey,
-            );
-        }
+        // Buttons
+        let [test_btn_area, save_btn_area] =
+            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+                .areas(chunks[6]);
 
-        // Help/status text
-        let help_text = if let Some(test_status) = &self.test_status {
-            match test_status {
-                TestStatus::Testing => "Testing connection...",
-                TestStatus::Success => "✓ Connection successful!",
-                TestStatus::Failed(err) => {
-                    return Paragraph::new(format!("✗ Test failed: {err}"))
-                        .style(Style::default().fg(Color::Red))
-                        .render(chunks[7], buf);
-                }
-            }
+        self.render_button(test_btn_area, buf, "[ Test ]", FormField::TestButton);
+        self.render_button(save_btn_area, buf, "[ Save ]", FormField::SaveButton);
+    }
+
+    fn render_button(&self, area: Rect, buf: &mut Buffer, label: &str, field: FormField) {
+        let line = if self.form.focused_field == field {
+            Line::styled(label, Style::default().black().on_yellow().bold())
         } else {
-            "[↑↓] Navigate  [Enter] Save  [t] Test Connection  [Esc] Cancel"
+            Line::raw(label)
         };
-
-        Paragraph::new(help_text).centered().render(chunks[7], buf);
+        Paragraph::new(line).centered().render(area, buf);
     }
 
     fn render_input_field(
@@ -530,7 +479,6 @@ impl Modal for S3DestinationsModal {
         // Clear error message on any event
         if matches!(event, Event::Key(_)) {
             self.error_message = None;
-            self.test_status = None;
         }
 
         match event {
@@ -568,24 +516,32 @@ impl Modal for S3DestinationsModal {
                     }
                 }
                 S3ModalView::Create | S3ModalView::Edit { .. } => {
-                    // Save destination
-                    match self.save_destination(state).await {
-                        Ok(()) => {
-                            self.form.clear();
-                            self.view = S3ModalView::List;
+                    match self.form.focused_field {
+                        FormField::SaveButton => {
+                            // Save destination
+                            match self.save_destination(state).await {
+                                Ok(()) => {
+                                    self.form.clear();
+                                    self.view = S3ModalView::List;
+                                }
+                                Err(err) => {
+                                    self.error_message = Some(err);
+                                }
+                            }
                         }
-                        Err(err) => {
-                            self.error_message = Some(err);
+                        FormField::TestButton => {
+                            self.test_connection(state);
+                        }
+                        _ => {
+                            // Move to next field on Enter
+                            self.handle_form_events(&Event::Key(KeyEvent::new(
+                                KeyCode::Down,
+                                KeyModifiers::NONE,
+                            )));
                         }
                     }
                 }
             },
-            Event::Key(KeyEvent {
-                code: KeyCode::Char('t'),
-                ..
-            }) if !matches!(self.view, S3ModalView::List) => {
-                self.test_connection(state).await;
-            }
             Event::Key(KeyEvent {
                 code: KeyCode::Delete,
                 ..
@@ -602,21 +558,27 @@ impl Modal for S3DestinationsModal {
     }
 
     fn render_modal(&mut self, f: &mut Frame) {
-        let area = self.popup_area(f.area());
+        let title = match &self.view {
+            S3ModalView::List => "S3 Destinations",
+            S3ModalView::Create => "Create S3 Destination",
+            S3ModalView::Edit { .. } => "Edit S3 Destination",
+        };
+
+        let area = modal_block(
+            self.popup_area(f.area()),
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .title(title),
+            f.buffer_mut(),
+        );
 
         match &self.view {
             S3ModalView::List => {
-                let [list_area, help_area] =
-                    Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(area);
-
-                // Render empty list - actual settings will be passed via a different mechanism
-                Clear.render(list_area, f.buffer_mut());
-
                 if self.destination_ids.is_empty() {
                     Paragraph::new("No S3 destinations configured.\nPress 'n' to create one.")
                         .style(Style::default().fg(Color::Gray))
                         .centered()
-                        .render(list_area, f.buffer_mut());
+                        .render(area, f.buffer_mut());
                 } else {
                     let items: Vec<ListItem> = self
                         .destination_ids
@@ -625,20 +587,11 @@ impl Modal for S3DestinationsModal {
                         .collect();
 
                     let list = List::new(items)
-                        .block(
-                            Block::default()
-                                .borders(Borders::ALL)
-                                .title("S3 Destinations"),
-                        )
                         .highlight_style(Style::default().black().on_yellow().bold())
                         .highlight_symbol("> ");
 
-                    StatefulWidget::render(list, list_area, f.buffer_mut(), &mut self.list_state);
+                    StatefulWidget::render(list, area, f.buffer_mut(), &mut self.list_state);
                 }
-
-                Paragraph::new("[↑↓] Navigate  [Enter] Edit  [n] New  [Del] Delete  [Esc] Close")
-                    .centered()
-                    .render(help_area, f.buffer_mut());
             }
             S3ModalView::Create | S3ModalView::Edit { .. } => {
                 self.render_form(area, f.buffer_mut());
@@ -662,21 +615,33 @@ impl Modal for S3DestinationsModal {
     }
 
     fn popup_area(&self, area: Rect) -> Rect {
-        let vertical = Layout::vertical([
-            Constraint::Percentage(10),
-            Constraint::Percentage(80),
-            Constraint::Percentage(10),
-        ])
-        .split(area);
+        // Calculate height based on view
+        let height = match &self.view {
+            S3ModalView::List => {
+                // List items + border + empty state text
+                let items = self.destination_ids.len().max(2);
+                #[allow(clippy::cast_possible_truncation)]
+                let h = (items as u16 + 4).min(area.height - 4);
+                h
+            }
+            S3ModalView::Create | S3ModalView::Edit { .. } => {
+                // 6 fields * 3 + buttons (3) + border (2) = 23
+                23_u16.min(area.height - 2)
+            }
+        };
 
-        let horizontal = Layout::horizontal([
-            Constraint::Percentage(10),
-            Constraint::Percentage(80),
-            Constraint::Percentage(10),
-        ])
-        .split(vertical[1]);
+        let width = (area.width * 3 / 4).min(60);
+        let x = (area.width.saturating_sub(width)) / 2;
+        let y = (area.height.saturating_sub(height)) / 2;
 
-        horizontal[1]
+        Rect::new(x, y, width, height)
+    }
+
+    fn menu_items(&self) -> &'static [MenuItem<'static>] {
+        match &self.view {
+            S3ModalView::List => S3_LIST_MENU,
+            S3ModalView::Create | S3ModalView::Edit { .. } => S3_FORM_MENU,
+        }
     }
 }
 

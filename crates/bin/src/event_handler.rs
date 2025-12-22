@@ -13,6 +13,8 @@ pub(crate) enum EventKind {
     Tick,
     Interaction(Event),
     UpdateAvailable(CustomRelease),
+    /// Result of S3 connection test (Ok for success, Err with message for failure)
+    S3TestResult(Result<(), String>),
 }
 
 #[derive(Debug)]
@@ -34,11 +36,12 @@ impl EventHandler {
                 tokio::select! {
                     maybe_event = reader.next().fuse() => {
                         match maybe_event {
+                            // Ignore spammy mouse movement events
                             Some(Ok(Event::Mouse(MouseEvent {
                                 kind: MouseEventKind::Moved | MouseEventKind::Drag(..),
                                 ..
-                            }))) => {
-                                // Ignore spammy mouse movement events
+                            }))) | None => {
+
                             }
                             Some(Ok(event)) => {
                                 trace!(?event);
@@ -48,8 +51,7 @@ impl EventHandler {
                             Some(Err(err)) => {
                                 tx.send(EventKind::Error(err.to_string())).unwrap();
                             }
-                            None => {},
-                            }
+                        }
                     }
                     _ = interval.tick() => {
                         tx.send(EventKind::Tick).unwrap();

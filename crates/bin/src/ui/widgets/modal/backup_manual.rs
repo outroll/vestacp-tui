@@ -46,10 +46,7 @@ enum BackupFormField {
 
 impl BackupManualModal {
     /// Creates a new manual backup modal for the given instance.
-    pub(crate) fn new(
-        instance_name: String,
-        settings: &vestacp_tui_lib::models::Settings,
-    ) -> Self {
+    pub(crate) fn new(instance_name: String, settings: &vestacp_tui_lib::models::Settings) -> Self {
         // Pre-select last used backup type and S3 destination
         let backup_type = settings.last_backup_type.unwrap_or(BackupType::Snapshot);
         let selected_s3_destination = if backup_type == BackupType::Backup {

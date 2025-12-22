@@ -21,12 +21,16 @@ impl Widget for &Help {
             ("d", "Delete Property"),
             ("e", "Edit Property Name"),
             ("b", "Create manual snapshot (with confirmation)"),
-            ("R", "Restore selected instance from snapshot"),
-            ("Shift+U", "Toggle auto-update setting"),
+            ("r", "Restore selected instance from snapshot"),
+            ("3", "Manage S3 destinations"),
+            ("u", "Toggle auto-update setting"),
             ("q", "Quit the application"),
             ("Up/Down", "Navigate"),
             ("Enter", "Select/Confirm"),
             ("Esc", "Cancel/Close Modal"),
+            ("", ""),
+            ("c-x", "Ctrl + x"),
+            ("s-x", "Shift + x"),
         ];
 
         let formatted_help_text: Vec<_> = help_text

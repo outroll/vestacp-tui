@@ -101,10 +101,11 @@ impl State {
         let tick_rate = Duration::from_millis(100);
 
         let mut event_handler = EventHandler::new(tick_rate);
+        let event_sender = event_handler.sender();
 
         // Check for updates in the background based on settings
         if self.settings.autoupdate != AutoUpdateSetting::Never {
-            let sender = event_handler.sender();
+            let sender = event_sender.clone();
             self.spawn_tracked(async move {
                 if let Ok(Some(release)) = vestacp_tui_lib::self_update::check_for_update().await {
                     let _ = sender.send(EventKind::UpdateAvailable(release));
@@ -117,7 +118,7 @@ impl State {
 
             match event {
                 EventKind::Interaction(event) => {
-                    self.handle_event(&event).await;
+                    self.handle_event(&event, event_sender.clone()).await;
                 }
                 EventKind::Tick => {
                     // Tick events trigger state updates (reload from disk, query Incus)
@@ -145,6 +146,22 @@ impl State {
                         AutoUpdateSetting::Never => {
                             // Should never reach here, but handle it anyway
                             tracing::warn!("Update available but autoupdate is set to Never");
+                        }
+                    }
+                }
+                EventKind::S3TestResult(result) => {
+                    match result {
+                        Ok(()) => {
+                            tracing::info!("S3 connection test successful");
+                            // Show success message
+                            self.error_message = Some(ErrorMessage(Box::new(
+                                std::io::Error::other("S3 connection test successful!"),
+                            )));
+                        }
+                        Err(err) => {
+                            tracing::error!(error = %err, "S3 connection test failed");
+                            self.error_message =
+                                Some(ErrorMessage(Box::new(std::io::Error::other(err))));
                         }
                     }
                 }

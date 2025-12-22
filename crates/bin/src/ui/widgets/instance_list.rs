@@ -350,7 +350,7 @@ impl Widget for &mut InstanceTable {
             return;
         };
 
-        tracing::trace!(?self.instance_status, "Rendering instance list");
+        // tracing::trace!(?self.instance_status, "Rendering instance list");
 
         if self.instance_status.is_empty() {
             Paragraph::new("No instances found on property.")

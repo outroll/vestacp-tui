@@ -40,40 +40,26 @@ pub enum S3Error {
 pub async fn create_s3_client(destination: &S3Destination) -> Result<Client, S3Error> {
     let region = Region::new(destination.region.clone());
 
-    // Build config based on authentication method
-    let config = match &destination.auth {
-        S3Authentication::Environment => {
-            // Use default credential chain (env vars, credentials file, IAM role)
-            let mut config_loader = aws_config::defaults(BehaviorVersion::latest()).region(region);
+    let S3Authentication::AccessKey {
+        access_key,
+        secret_key,
+    } = &destination.auth;
 
-            if let Some(endpoint) = &destination.endpoint {
-                config_loader = config_loader.endpoint_url(endpoint);
-            }
+    let credentials = Credentials::new(
+        access_key, secret_key, None, // session token
+        None, // expiry
+        "explicit",
+    );
 
-            config_loader.load().await
-        }
-        S3Authentication::AccessKey {
-            access_key,
-            secret_key,
-        } => {
-            // Use explicit credentials
-            let credentials = Credentials::new(
-                access_key, secret_key, None, // session token
-                None, // expiry
-                "explicit",
-            );
+    let mut config_loader = aws_config::defaults(BehaviorVersion::latest())
+        .region(region)
+        .credentials_provider(credentials);
 
-            let mut config_loader = aws_config::defaults(BehaviorVersion::latest())
-                .region(region)
-                .credentials_provider(credentials);
+    if let Some(endpoint) = &destination.endpoint {
+        config_loader = config_loader.endpoint_url(endpoint);
+    }
 
-            if let Some(endpoint) = &destination.endpoint {
-                config_loader = config_loader.endpoint_url(endpoint);
-            }
-
-            config_loader.load().await
-        }
-    };
+    let config = config_loader.load().await;
 
     Ok(Client::new(&config))
 }
@@ -98,7 +84,10 @@ pub async fn test_s3_connection(destination: &S3Destination) -> Result<(), S3Err
         .max_keys(1)
         .send()
         .await
-        .map_err(|e| S3Error::S3Operation(format!("Failed to list bucket contents: {e}")))?;
+        .map_err(|e| {
+            error!(?e);
+            S3Error::S3Operation(format!("Failed to list bucket contents: {e}"))
+        })?;
 
     info!(
         "Successfully connected to S3 bucket '{}'",
@@ -195,18 +184,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_s3_destination_environment_auth() {
-        let dest = S3Destination::new(
-            "test-id".to_string(),
-            "Test".to_string(),
-            "test-bucket".to_string(),
-            "us-east-1".to_string(),
-        );
-
-        assert!(matches!(dest.auth, S3Authentication::Environment));
-    }
-
-    #[test]
     fn test_s3_destination_access_key_auth() {
         let dest = S3Destination::new_with_keys(
             "test-id".to_string(),
@@ -217,16 +194,12 @@ mod tests {
             "secret456".to_string(),
         );
 
-        match dest.auth {
-            S3Authentication::AccessKey {
-                access_key,
-                secret_key,
-            } => {
-                assert_eq!(access_key, "access123");
-                assert_eq!(secret_key, "secret456");
-            }
-            S3Authentication::Environment => panic!("Expected AccessKey authentication"),
-        }
+        let S3Authentication::AccessKey {
+            access_key,
+            secret_key,
+        } = &dest.auth;
+        assert_eq!(access_key, "access123");
+        assert_eq!(secret_key, "secret456");
     }
 
     // Note: Actual S3 operations require AWS credentials and live service
