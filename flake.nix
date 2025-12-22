@@ -27,38 +27,17 @@
           # Package dependencies
           runtimeDeps = with pkgs; [ ];
           buildDeps = with pkgs; [
-            # pkg-config # used with -sys crates
+            # used with -sys crates. We're not gonna use any
+            # pkg-config
             rustPlatform.bindgenHook
           ];
           devDeps = with pkgs; [
-            gdb
             rust-analyzer
-            taplo # TOML toolkit
-            cargo-nextest # cool test runner
-            python313
           ];
 
           # Read from bin crate since that's what we're building
           cargoToml = builtins.fromTOML (builtins.readFile ./crates/bin/Cargo.toml);
           msrv = cargoToml.package.rust-version;
-
-          rustPackage =
-            features:
-            (pkgs.makeRustPlatform {
-              cargo = pkgs.rust-bin.stable.latest.minimal;
-              rustc = pkgs.rust-bin.stable.latest.minimal;
-            }).buildRustPackage
-              {
-                inherit (cargoToml.package) name version;
-                src = ./.;
-                cargoLock.lockFile = ./Cargo.lock;
-                buildFeatures = features;
-                buildInputs = runtimeDeps;
-                nativeBuildInputs = buildDeps;
-                # Uncomment if cargo tests require networking or otherwise
-                # don't play nicely with the Nix build sandbox:
-                # doCheck = false;
-              };
 
           # Fully static binary for all Linux distributions
           # Using pkgs.pkgsStatic provides musl libc and statically links everything
@@ -97,13 +76,11 @@
           packages.default = self'.packages.vestacp-tui;
           devShells.default = self'.devShells.stable;
 
-          # No features used so far
-          packages.vestacp-tui = (rustPackage "");
           # Fully static binary for universal Linux distribution support
-          packages.vestacp-tui-static = (rustPackageStatic "");
+          packages.vestacp-tui = (rustPackageStatic "");
 
           # Cross-compilation targets for releases
-          packages.vestacp-tui-x86_64-unknown-linux-musl = self'.packages.vestacp-tui-static;
+          packages.vestacp-tui-x86_64-unknown-linux-musl = self'.packages.vestacp-tui;
 
           packages.vestacp-tui-i686-unknown-linux-musl =
             let
