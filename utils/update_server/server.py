@@ -10,7 +10,7 @@ import os
 
 # Configuration
 PORT = 3000
-BINARY_FILE = "../target/vestacp-tui.tar.gz"  # Path to the binary to serve
+BINARY_FILE = "vestacp-tui.tar.gz"  # Path to the binary to serve
 NEW_VERSION = "999.0.0"
 
 
