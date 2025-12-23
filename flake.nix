@@ -33,6 +33,7 @@
           ];
           devDeps = with pkgs; [
             rust-analyzer
+            python3 # for dev test server and scripts
           ];
 
           # Read from bin crate since that's what we're building

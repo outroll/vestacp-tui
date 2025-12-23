@@ -30,6 +30,12 @@ A modern terminal user interface (TUI) for managing Incus containers. Built with
 
 ### Installation
 
+**Quick install** (downloads vestacp-tui and belljard):
+```bash
+curl -fsSL https://raw.githubusercontent.com/outroll/vestacp-tui/main/dist/install.sh | sh
+```
+
+**From source**:
 ```bash
 git clone https://github.com/outroll/vestacp-tui.git
 cd vestacp-tui

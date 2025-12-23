@@ -1,58 +1,68 @@
 # Update Test Server
 
-A simple HTTP server to test the self-update functionality of vestacp-tui.
+A simple HTTP server that mimics the GitHub Releases API for testing the installer locally.
 
 ## What it does
 
-This server simulates a release server that provides:
-1. Release metadata (version info and download URL) at `/releases/latest`
-2. The actual binary file at `/download/binary`
+This server simulates GitHub's releases API by providing:
+1. Release metadata at `/repos/outroll/vestacp-tui/releases/latest` (GitHub API format)
+2. Binary downloads at `/download/<filename>`
 
-The server serves the `bat` (a modern `cat`) binary as version `999.0.0` to test the update mechanism.
+The response format matches what the installer expects from GitHub:
+```json
+{
+  "tag_name": "v999.0.0",
+  "name": "Release v999.0.0",
+  "assets": [
+    {
+      "name": "vestacp-tui-x86_64-unknown-linux-musl.tar.gz",
+      "browser_download_url": "http://localhost:3000/download/vestacp-tui-x86_64-unknown-linux-musl.tar.gz"
+    },
+    {
+      "name": "vestacp-tui-aarch64-unknown-linux-musl.tar.gz",
+      "browser_download_url": "http://localhost:3000/download/vestacp-tui-aarch64-unknown-linux-musl.tar.gz"
+    }
+  ]
+}
+```
 
 ## Usage
 
-1. Make sure you're in the `update-test` directory:
-   ```bash
-   cd update-test
+1. Place your test binaries in this directory:
+   ```
+   vestacp-tui-x86_64-unknown-linux-musl.tar.gz
+   vestacp-tui-aarch64-unknown-linux-musl.tar.gz
    ```
 
 2. Start the server:
    ```bash
+   cd utils/update_server
    python3 server.py
-   # or
-   ./server.py
    ```
 
-3. The server will run on `http://localhost:3000`
-
-4. In another terminal, run vestacp-tui to test the update:
+3. Run the installer pointing to the local server:
    ```bash
-   cd ..
-   cargo run
+   VESTACP_RELEASE_URL=http://localhost:3000/repos/outroll/vestacp-tui/releases/latest sh dist/install.sh
    ```
 
-## How it works
+## Creating test binaries
 
-When vestacp-tui starts:
-1. It queries `http://localhost:3000/releases/latest`
-2. Gets JSON response: `{"version": "999.0.0", "download_url": "http://localhost:3000/download/binary"}`
-3. Compares `999.0.0` with current version (0.1.0)
-4. Downloads the binary from the download_url
-5. Replaces itself with the downloaded binary
-6. The app is now running `bat` instead of vestacp-tui!
-
-## Testing
-
-After the update completes, you can verify it worked by running:
+To create a test tarball from an existing build:
 ```bash
-./target/debug/vestacp-tui --help
-# Should behave like bat, and display bat --help, not show vestacp-tui help
+# From project root
+cargo build --release
+tar -czvf utils/update_server/vestacp-tui-x86_64-unknown-linux-musl.tar.gz -C target/release vestacp-tui
 ```
+
+## Configuration
+
+Edit `server.py` to change:
+- `PORT`: Server port (default: 3000)
+- `NEW_VERSION`: Version string to serve (default: 999.0.0)
+- `ARCH_FILES`: Architecture to filename mapping
 
 ## Notes
 
-- The server serves the `bat` binary as a test
-- Version is hardcoded to `999.0.0` to ensure it's always "newer"
-- Port is set to 3000 (matches the URL in `src/self_update.rs`)
+- Version is set to `999.0.0` to ensure it's always "newer" than any real version
+- The server automatically detects which files are present/missing on startup
 - Press Ctrl+C to stop the server
