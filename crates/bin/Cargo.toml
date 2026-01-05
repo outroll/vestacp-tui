@@ -17,7 +17,7 @@ tui-input = { version = "0.14", features = [
 thiserror = "2.0"
 itertools = "0.14.0"
 chrono = { version = "0.4", features = ["serde"] }
-tokio = { version = "1.48", features = [
+tokio = { version = "1.49", features = [
   "rt-multi-thread",
   "net",
   "io-util",
