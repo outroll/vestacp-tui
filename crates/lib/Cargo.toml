@@ -32,7 +32,7 @@ futures = "0.3"
 self-replace = "1.5.0"
 aws-config = { version = "1.8", features = ["behavior-version-latest"] }
 aws-sdk-s3 = "1.116"
-flate2 = "1.0"
+flate2 = "1.1"
 tracing = "0.1.44"
 
 [dev-dependencies]
